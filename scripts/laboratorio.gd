@@ -72,6 +72,11 @@ var previous_boost: bool = false
 var prev_e: bool = false
 var prev_r: bool = false
 var prev_n: bool = false
+var fullscreen_touch_id: int = -1
+var fullscreen_hint: String = ""
+var fullscreen_hint_until: int = 0
+var fullscreen_requested_at: int = -1
+var fullscreen_expected: bool = false
 var audio: Array[AudioStreamPlayer] = []
 # The dummy audio backend does not reliably release active WAV playback on headless exit.
 var audio_output_enabled: bool = true
@@ -235,7 +240,54 @@ func joy(id: int) -> Vector2:
 	var offset: Vector2 = touch_positions[id] - touch_origins[id]
 	return (offset / 66.0).limit_length(1.0)
 
+# Display-only control. Shared by the laboratory and campaign; never fires weapons.
+func fullscreen_rect() -> Rect2:
+	return Rect2(screen_size().x - 362.0, 12.0, 122.0, 44.0)
+
+func is_fullscreen() -> bool:
+	var mode: int = DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+func toggle_fullscreen() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var target: bool = not is_fullscreen()
+	fullscreen_expected = target
+	fullscreen_requested_at = Time.get_ticks_msec()
+	# Invoke synchronously from the input event, not a deferred physics update.
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if target else DisplayServer.WINDOW_MODE_WINDOWED)
+
+func display_hint() -> String:
+	if fullscreen_requested_at >= 0 and Time.get_ticks_msec() - fullscreen_requested_at > 900:
+		if fullscreen_expected and not is_fullscreen():
+			fullscreen_hint = "Tela cheia bloqueada. Abra o jogo diretamente no navegador."
+			fullscreen_hint_until = Time.get_ticks_msec() + 5000
+		fullscreen_requested_at = -1
+	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and fullscreen_rect().has_point(event.position):
+			if fullscreen_touch_id < 0: fullscreen_touch_id = event.index
+			get_viewport().set_input_as_handled()
+			return
+		if event.index == fullscreen_touch_id:
+			if not event.pressed:
+				fullscreen_touch_id = -1
+				# Touchend carries browser user activation on mobile.
+				if not event.canceled: toggle_fullscreen()
+			get_viewport().set_input_as_handled()
+			return
+	elif event is InputEventScreenDrag and event.index == fullscreen_touch_id:
+		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and fullscreen_rect().has_point(event.position):
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		touch_mode = true
 		var id: int = event.index
@@ -289,7 +341,7 @@ func read_controls() -> Vector2:
 		if id >= 0 and touch_positions.has(id):
 			var d: Vector2 = touch_positions[id] - touch_origins[id]
 			if d.length() > 18: aim = d.normalized()
-	var mouse_on_ui: bool = get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 240
+	var mouse_on_ui: bool = get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)

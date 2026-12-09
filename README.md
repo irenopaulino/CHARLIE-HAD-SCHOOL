@@ -56,3 +56,6 @@ Mobile: analógico esquerdo = deslocamento; analógico direito = direção e int
 A física é cinemática customizada em GDScript, não uma simulação estrutural com RigidBody2D. Os fragmentos são temporários; não são todos agarráveis. A arte é geométrica. Não há campanha, exportação Android ou Web nem publicação no GitHub. O executável do Godot não estava disponível no ambiente de criação; a execução real, importação e testes dentro da engine ainda precisam ser confirmados. O arquivo de teste é fornecido, não foi executado aqui.
 
 Teste local (após importar): `godot --headless --path . --script res://tests/smoke.gd`.
+
+## Tela cheia no celular / Web
+Toque **TELA CHEIA** no canto superior direito do HUD (ou F11 no PC). O botão alterna para **SAIR DA TELA** enquanto a tela cheia estiver ativa. Use o preset `Web` com Canvas Resize Policy = Adaptive; a janela usa stretch aspect expand, sem deformar a imagem. Recomenda-se jogar na horizontal. Reexporte o projeto a partir do commit atualizado. Caso a página seja incorporada em iframe, o host precisa permitir fullscreen (`allowfullscreen` ou `allow="fullscreen"`) e dimensionar o iframe para toda a tela; se a WebView bloquear, abra a URL do jogo diretamente no navegador. A aplicação não pode alterar permissões de um host externo. Testes headless não validam a permissão do navegador físico.

@@ -48,6 +48,19 @@ func _draw() -> void:
 		center_label(Vector2(s.x / 2, 26), "OBJETO CAPTURADO — E / AGARRAR PARA LANCAR", 16, Color("ffc079"))
 	if game.enemies.is_empty():
 		center_label(Vector2(s.x / 2, 90), "ARENA LIMPA  /  PROXIMA ONDA", 22, Color("ffc079"))
+	draw_fullscreen_control()
+
+func draw_fullscreen_control() -> void:
+	var rect: Rect2 = game.fullscreen_rect()
+	draw_rect(rect, Color("35424e"))
+	draw_rect(rect, Color("9eabb9"), false, 1.0)
+	var active: bool = game.is_fullscreen()
+	center_label(rect.get_center(), "SAIR DA TELA" if active else "TELA CHEIA", 14)
+	var hint: String = game.display_hint()
+	if not hint.is_empty():
+		var s: Vector2 = get_viewport_rect().size
+		draw_rect(Rect2(s.x * 0.5 - 250, 160, 500, 42), Color(0.04, 0.06, 0.09, 0.95))
+		center_label(Vector2(s.x * 0.5, 181), hint, 15, Color("ffc079"))
 
 func draw_joystick(base: Vector2, id: int, title: String, color: Color) -> void:
 	var c: Vector2 = base

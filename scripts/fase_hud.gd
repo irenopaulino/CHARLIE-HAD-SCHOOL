@@ -47,3 +47,5 @@ func _draw() -> void:
 		center_label(s * 0.5 + Vector2(0, 45), "R / REINICIAR para jogar novamente", 18)
 		draw_rect(Rect2(s.x - 122, 12, 110, 44), Color("35424e"))
 		center_label(Vector2(s.x - 67, 34), "REINICIAR")
+	# Draw last so the control is accessible even on victory or defeat overlays.
+	draw_fullscreen_control()
