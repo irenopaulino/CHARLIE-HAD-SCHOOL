@@ -21,8 +21,15 @@ Snapshot profundo de paredes/portões/relés, lista de inimigos vivos, posição
 O script de fase herda a mecânica V0.2. O laboratório mantém suas dimensões, ausência de dano e ondas originais. Portões e rocha são estruturas fixas e bloqueiam deslocamento, laser, raio e projéteis; obstáculos comuns continuam destrutíveis. A fase limita os inimigos a suas regiões e usa movimento separado por eixo. Não há gerador infinito na campanha. O projeto continua Godot 4.5/Compatibility.
 
 Executar:
-`godot --headless --path . --editor --import --quit`
+`godot --headless --path . --editor --import`
 `godot --headless --path . --script res://tests/smoke.gd`
 `godot --headless --path . --script res://tests/phase_smoke.gd`
+`godot --headless --path . --script res://tests/phase_integration.gd`
 
-Testes de jogo necessários: atravessar todos os portões a alta velocidade, morrer em cada arena, verificar dano e colisões, vencer sem usar dash/laser/raio individualmente, reiniciar após vitória, medir duração e FPS em PC/mobile. Meta de 10–15 min não é garantida: precisa de playtest e ajuste de ritmo. Nesta entrega a engine não estava disponível no ambiente, portanto não há confirmação de execução. Arte, áudio e balanceamento são provisórios; fase subaquática e chefe combinatório foram adiados para não expandir o escopo.
+Testes de jogo necessários: atravessar todos os portões a alta velocidade, morrer em cada arena, verificar dano e colisões, vencer sem usar dash/laser/raio individualmente, reiniciar após vitória, medir duração e FPS em PC/mobile. Meta de 10–15 min não é garantida: precisa de playtest e ajuste de ritmo. A engine Godot 4.5 stable foi executada pelo GitHub Actions. O teste local headless desativa somente a reprodução de áudio para evitar vazamento do backend dummy; a configuração e o áudio normal no jogo permanecem habilitados. Arte, áudio e balanceamento são provisórios; fase subaquática e chefe combinatório foram adiados para não expandir o escopo.
+
+## Auditoria realizada
+- [Execução GitHub Actions #48430845352](https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL/actions/runs/48430845352) sobre o commit `57d7e50fbcd0b68cb4777a10b8ef5e1821afc590`: 64 verificações bem-sucedidas (regressão do laboratório, smoke test da campanha e teste de integração), sem erros de script, falhas de asserção ou avisos de recursos no log final.
+- Auditoria geométrica independente: 14 verificações de conectividade e progressão por grade de 25 unidades com raio de 15, usando estruturas e portões (obstáculos rompíveis omitidos). Caminho entre todas as regiões confirmado e saídas fechadas não têm rota alternativa nessa modelagem.
+- Teste de integração determinístico, seed 42: controle tátil simulado, sem alterar vida, HP, posição, estágio ou portões diretamente. Vitória em 38,77 segundos de simulação, 69 inimigos derrotados e nenhuma morte. A fase prevê 76 inimigos, incluindo 8 opcionais. O bot usa mira precisa e combina laser/choque; o tempo não representa um playtest humano. A meta de duração de 10–15 minutos está **não atingida/validada**; não inflar HP ou corredores para compensar sem testar a diversão.
+- Ainda pendentes: teste humano do ritmo e desafio, áudio real (não reproduzido em headless), controles em aparelho físico, estabilidade/FPS em mobile e arte final. Não há garantia de ausência de defeitos não cobertos pelos testes.

@@ -13,6 +13,8 @@ PC: WASD/setas para levitar; Shift/Espaço para meteoro; mouse esquerdo laser, d
 - `godot --headless --path . --editor --import`
 - `godot --headless --path . --script res://tests/smoke.gd`
 - `godot --headless --path . --script res://tests/phase_smoke.gd`
+- `godot --headless --path . --script res://tests/phase_integration.gd`
+- [GitHub Actions — Godot 4.5](https://github.com/irenopaulino/CHARLIE-HAD-SCHOOL/actions/workflows/godot-tests.yml)
 
 Arte, áudio e balanceamento são provisórios; o objetivo é validar o loop completo da fase, não uma campanha final.
 
