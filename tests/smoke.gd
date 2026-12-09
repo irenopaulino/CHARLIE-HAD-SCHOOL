@@ -81,6 +81,15 @@ func run() -> void:
 	check(game.wrecks.is_empty() and game.rings.is_empty() and game.laser_contacts.is_empty(), "reset clears feedback")
 	check(is_equal_approx(game.hover_speed, 360.0) and is_equal_approx(game.meteor_speed, 1800.0), "approved movement speeds")
 	check(is_equal_approx(game.laser_dps, 255.0) and is_equal_approx(game.lightning_dps, 180.0), "approved weapon damage")
+	target = null
+	heavy = null
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.15).timeout
 	game.queue_free()
 	await process_frame
+	scene = null
+	call_deferred("finish")
+
+func finish() -> void:
 	quit(failures)

@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          for test in smoke phase_smoke; do
-            timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"
-            if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL:' "${test}.log"; then exit 1; fi
+          for test in smoke phase_smoke phase_integration; do
+            timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then exit 1; fi
           done

@@ -124,6 +124,15 @@ func run() -> void:
 	game.update_bullets(1.0 / 60.0)
 	check(game.health == 88.0, "relative sweep catches high-speed player contact")
 	check(game.hover_speed == 360.0 and game.meteor_speed == 1800.0 and game.laser_dps == 255.0 and game.lightning_dps == 180.0, "approved parameters remain")
+	armor = null
+	boss = null
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.15).timeout
 	game.queue_free()
 	await process_frame
+	scene = null
+	call_deferred("finish")
+
+func finish() -> void:
 	quit(failures)
