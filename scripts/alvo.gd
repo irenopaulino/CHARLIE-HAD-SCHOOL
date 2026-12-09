@@ -9,6 +9,9 @@ var mass: float
 var radius: float
 var attack: float = 0.0
 var impact_lock: float = 0.0
+var hit_pause: float = 0.0
+var heat: float = 0.0
+var electric: float = 0.0
 var stun: float = 0.0
 var flash: float = 0.0
 var phase: float = 0.0

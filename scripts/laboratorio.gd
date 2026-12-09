@@ -15,6 +15,15 @@ const GOLD = Color("ffc079")
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
 
+@export_group("Game feel")
+@export_range(0.0, 1.0) var impact_pause_scale: float = 1.0
+@export_range(0.0, 1.0) var camera_fx_scale: float = 1.0
+@export var continuous_audio: bool = true
+@export var mobile_haptics: bool = false
+const MAX_WRECKS: int = 24
+const MAX_RINGS: int = 64
+const WRECK_LIFETIME: float = 6.0
+
 var pos: Vector2 = Vector2(250, 820)
 var vel: Vector2 = Vector2.ZERO
 var aim: Vector2 = Vector2.RIGHT
@@ -23,7 +32,16 @@ var cam: Vector2 = Vector2.ZERO
 var shake: float = 0.0
 var shake_offset: Vector2 = Vector2.ZERO
 var time: float = 0.0
-var hitstop: float = 0.0
+var camera_kick: Vector2 = Vector2.ZERO
+var camera_lead: Vector2 = Vector2.ZERO
+var visual_angle: float = 0.0
+var fast_flight: bool = false
+var last_haptic: float = -10.0
+var next_laser_fx: float = 0.0
+var next_electric_fx: float = 0.0
+var laser_contacts: Array[Vector2] = []
+var wrecks: Array[Dictionary] = []
+var power_loops: Array[AudioStreamPlayer] = []
 var boost: bool = false
 var laser: bool = false
 var lightning: bool = false
@@ -64,6 +82,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		audio.append(p)
+	setup_power_audio()
 	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
 	reset()
 
@@ -82,8 +101,21 @@ func reset() -> void:
 	previous_boost = false
 	laser = false
 	lightning = false
-	hitstop = 0.0
+	camera_kick = Vector2.ZERO
+	camera_lead = Vector2.ZERO
+	visual_angle = 0.0
+	fast_flight = false
 	shake = 0.0
+	shake_offset = Vector2.ZERO
+	last_haptic = -10.0
+	last_impact = -10.0
+	last_zap = -10.0
+	next_laser_fx = 0.0
+	next_electric_fx = 0.0
+	laser_contacts.clear()
+	wrecks.clear()
+	for p in power_loops:
+		p.stop()
 	enemies.clear()
 	walls.clear()
 	debris.clear()
@@ -104,7 +136,7 @@ func reset() -> void:
 
 func add_wall(r: Rect2, material: int, movable: bool = false) -> void:
 	var health: Array[float] = [65.0, 130.0, 235.0]
-	walls.append({"rect": r, "hp": health[material], "max": health[material], "material": material, "alive": true, "movable": movable, "vel": Vector2.ZERO, "flying": false})
+	walls.append({"rect": r, "hp": health[material], "max": health[material], "material": material, "alive": true, "movable": movable, "vel": Vector2.ZERO, "flying": false, "heat": 0.0, "heat_pos": r.get_center()})
 
 func spawn_wave() -> void:
 	wave += 1
@@ -127,6 +159,52 @@ func sound(stream: AudioStreamWAV, volume: float = -12.0, pitch: float = 1.0) ->
 			p.pitch_scale = pitch
 			p.play()
 			return
+
+# Three low-volume seamless synthesized layers. Existing one-shots stay separate.
+func setup_power_audio() -> void:
+	for kind in range(3):
+		var stream := AudioStreamWAV.new()
+		var samples: int = 22050
+		var data := PackedByteArray()
+		data.resize(samples * 2)
+		for i in range(samples):
+			var t: float = float(i) / samples
+			var sample: float = 0.0
+			match kind:
+				0: sample = sin(TAU * 52.0 * t) * 0.6 + sin(TAU * 83.0 * t) * 0.22 + sin(TAU * 137.0 * t) * 0.1
+				1: sample = sin(TAU * 160.0 * t) * 0.45 + sin(TAU * 320.0 * t) * 0.18 + sin(TAU * 641.0 * t) * 0.09
+				2: sample = (sin(TAU * 97.0 * t) * 0.4 + sin(TAU * 291.0 * t) * 0.18 + sin(TAU * 733.0 * t) * 0.12) * (0.72 + 0.28 * sin(TAU * 14.0 * t))
+			data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 22000.0))
+		stream.format = AudioStreamWAV.FORMAT_16_BITS
+		stream.mix_rate = samples
+		stream.data = data
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		stream.loop_end = samples
+		var p := AudioStreamPlayer.new()
+		p.stream = stream
+		p.volume_db = -60.0
+		add_child(p)
+		power_loops.append(p)
+
+func update_power_audio(dt: float) -> void:
+	var speed_ratio: float = clampf(vel.length() / meteor_speed, 0.0, 1.0)
+	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
+	for i in range(power_loops.size()):
+		var p: AudioStreamPlayer = power_loops[i]
+		var target: float = levels[i] if continuous_audio else -60.0
+		if target > -59.0 and not p.playing:
+			p.volume_db = -60.0
+			p.play()
+		p.volume_db = move_toward(p.volume_db, target, dt * 300.0)
+		if target <= -59.0 and p.volume_db <= -58.0 and p.playing:
+			p.stop()
+
+func haptic(power: float) -> void:
+	if not mobile_haptics or not touch_mode or not OS.has_feature("mobile"): return
+	if power < 0.45 or time - last_haptic < 0.15: return
+	Input.vibrate_handheld(int(12.0 + 24.0 * power), clampf(power * 0.7, 0.0, 1.0))
+	last_haptic = time
 
 func screen_size() -> Vector2:
 	return get_viewport_rect().size
@@ -229,10 +307,7 @@ func read_controls() -> Vector2:
 func _physics_process(delta: float) -> void:
 	var movement: Vector2 = read_controls()
 	time += delta
-	if hitstop > 0:
-		hitstop -= delta
-		queue_redraw()
-		return
+	# No global freeze. Player, input, camera and powers always advance.
 	if boost and not previous_boost:
 		ring(pos, 65, RED)
 		sound(dash_sound, -11)
@@ -253,7 +328,7 @@ func _physics_process(delta: float) -> void:
 		var bounded: Vector2 = candidate.clamp(Vector2(PLAYER_R, PLAYER_R), Vector2(SIZE.x - PLAYER_R, FLOOR - PLAYER_R))
 		if bounded != candidate:
 			if boost and vel.length() > 750:
-				impact(bounded, 0.7, RED)
+				impact(bounded, 0.7, RED, 2.0 / 60.0)
 			if bounded.x != candidate.x: vel.x = 0
 			if bounded.y != candidate.y: vel.y = 0
 			pos = bounded
@@ -283,8 +358,13 @@ func _physics_process(delta: float) -> void:
 					var strength: float = pow(vel.length() / meteor_speed, 2)
 					e.impact_lock = 0.22
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
-					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD)
+					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
 					vel *= 0.90 if e.kind == 2 else 0.98
+	var now_fast: bool = boost and vel.length() >= meteor_speed * 0.8
+	if now_fast and not fast_flight:
+		ring(pos, 92.0, RED)
+		sound(dash_sound, -16.0, 0.82)
+	fast_flight = now_fast
 	if boost and vel.length() > 480:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
@@ -293,9 +373,15 @@ func _physics_process(delta: float) -> void:
 	update_weapons(delta)
 	update_held(delta)
 	update_debris(delta)
+	update_wrecks(delta)
 	update_bullets(delta)
+	update_power_audio(delta)
+	for w in walls:
+		if w.alive:
+			w.heat = maxf(0.0, w.heat - delta * 0.55)
 	for i in range(rings.size() - 1, -1, -1):
 		rings[i].life -= delta
+		rings[i].hold = maxf(0.0, rings[i].hold - delta)
 		if rings[i].life <= 0: rings.remove_at(i)
 	for i in range(enemies.size() - 1, -1, -1):
 		if not enemies[i].alive: enemies.remove_at(i)
@@ -304,12 +390,27 @@ func _physics_process(delta: float) -> void:
 		else:
 			wave_wait -= delta
 			if wave_wait <= 0: spawn_wave()
-	var target: Vector2 = pos - screen_size() * 0.5 + vel * 0.08
-	var limit: Vector2 = (SIZE - screen_size()).max(Vector2.ZERO)
-	cam = cam.lerp(target.clamp(Vector2.ZERO, limit), 1.0 - exp(-delta * 8.0))
-	shake = move_toward(shake, 0.0, delta * 50.0)
-	shake_offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
+	update_camera(delta)
+	var pose_target: float = 0.0
+	if vel.length() > 12.0:
+		pose_target = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
+	visual_angle = lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
 	queue_redraw()
+
+func update_camera(dt: float) -> void:
+	var s: Vector2 = screen_size()
+	var lead: Vector2 = (vel * 0.12).clamp(-s * 0.18, s * 0.18) * camera_fx_scale
+	camera_lead = camera_lead.lerp(lead, 1.0 - exp(-dt * 10.0))
+	var limit: Vector2 = (SIZE - s).max(Vector2.ZERO)
+	var target: Vector2 = (pos - s * 0.5 + camera_lead).clamp(Vector2.ZERO, limit)
+	cam = cam.lerp(target, 1.0 - exp(-dt * (11.0 if boost else 8.0)))
+	# Keep Charlie in a safe framing zone without moving the player.
+	var lower: Vector2 = (pos - s * 0.83).clamp(Vector2.ZERO, limit)
+	var upper: Vector2 = (pos - s * 0.17).clamp(Vector2.ZERO, limit)
+	cam = cam.clamp(lower, upper)
+	shake = move_toward(shake, 0.0, dt * 72.0)
+	camera_kick *= exp(-dt * 20.0)
+	shake_offset = (camera_kick + Vector2(sin(time * 89.0), cos(time * 113.0)) * shake * 0.35).limit_length(14.0) * camera_fx_scale
 
 func segment_distance(a: Vector2, b: Vector2, p: Vector2) -> float:
 	var v: Vector2 = b - a
@@ -326,33 +427,53 @@ func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO) -> void:
 		e.alive = false
 		kills += 1
 		if e == held: held = null
+		spawn_wreck(e)
 		burst(e.pos, e.vel * 0.45, GOLD, 15 if e.kind == 2 else 8)
 		ring(e.pos, e.radius * 2.1, GOLD)
 
-func impact(at: Vector2, power: float, color: Color) -> void:
-	shake = maxf(shake, 4.0 + power * 10.0)
-	hitstop = maxf(hitstop, 0.015 + power * 0.035)
-	ring(at, 48.0 + power * 90.0, color)
-	burst(at, vel * 0.12, color, 8)
-	if time - last_impact > 0.06:
-		sound(impact_sound, -9, randf_range(0.85, 1.15))
-		last_impact = time
+# Hit-stop is local to a surviving target and does not stack.
+func enemy_impact_pause(kind: int, strength: float) -> float:
+	if kind == 2: return (3.0 if strength >= 0.65 else 2.0) / 60.0
+	if kind == 1: return (2.0 if strength >= 0.65 else 1.0) / 60.0
+	return (1.0 if strength >= 0.65 else 0.0) / 60.0
 
-func ring(at: Vector2, radius: float, color: Color) -> void:
-	rings.append({"pos": at, "radius": radius, "life": 0.3, "color": color})
+func wall_impact_pause(material: int, power: float) -> float:
+	if material == 2: return (4.0 if power >= 0.85 else 2.0) / 60.0
+	if material == 1: return (2.0 if power >= 0.65 else 1.0) / 60.0
+	return (1.0 if power >= 0.65 else 0.0) / 60.0
+
+func impact(at: Vector2, power: float, color: Color, pause_seconds: float = 0.0, target = null, direction: Vector2 = Vector2.ZERO) -> void:
+	var pause: float = pause_seconds * impact_pause_scale
+	if target != null and target.alive:
+		target.hit_pause = maxf(target.hit_pause, pause)
+	shake = maxf(shake, 2.0 + power * 10.0)
+	var hit_dir: Vector2 = direction.normalized() if direction != Vector2.ZERO else vel.normalized()
+	camera_kick = (camera_kick - hit_dir * (3.0 + power * 7.0)).limit_length(10.0)
+	ring(at, 48.0 + power * 90.0, color, pause)
+	burst(at, hit_dir * vel.length() * 0.12, color, 8)
+	if time - last_impact > 0.06:
+		sound(impact_sound, lerpf(-16.0, -8.0, power), lerpf(1.12, 0.83, power) * randf_range(0.96, 1.04))
+		last_impact = time
+	if pause_seconds > 0.0: haptic(power)
+
+func ring(at: Vector2, radius: float, color: Color, hold: float = 0.0) -> void:
+	if rings.size() >= MAX_RINGS: rings.pop_front()
+	rings.append({"pos": at, "radius": radius, "life": 0.3, "color": color, "hold": hold + 0.025 if hold > 0.0 else 0.0})
 
 func burst(at: Vector2, impulse: Vector2, color: Color, count: int) -> void:
 	for i in range(count):
 		if debris.size() >= 450: debris.pop_front()
 		debris.append({"pos": at, "vel": impulse + Vector2.from_angle(randf() * TAU) * randf_range(100, 450), "life": randf_range(0.45, 1.7), "size": randf_range(2, 9), "color": color})
 
-func break_wall(w: Dictionary, direction: Vector2, force: float) -> void:
+func break_wall(w: Dictionary, direction: Vector2, force: float, kinetic_contact: bool = true) -> void:
 	if not w.alive: return
 	w.alive = false
 	var r: Rect2 = w.rect
 	var colors: Array[Color] = [Color("ae916f"), Color("86949d"), Color("65717e")]
 	burst(r.get_center(), direction * force * 0.30, colors[w.material], 12)
-	impact(r.get_center(), clampf(force / meteor_speed, 0.15, 1.0), GOLD)
+	var power: float = clampf(force / meteor_speed, 0.15, 1.0)
+	var pause: float = wall_impact_pause(w.material, power) if kinetic_contact else 0.0
+	impact(r.get_center(), power, GOLD, pause, null, direction)
 
 func update_enemies(dt: float) -> void:
 	for e in enemies:
@@ -360,7 +481,14 @@ func update_enemies(dt: float) -> void:
 		e.impact_lock = maxf(0.0, e.impact_lock - dt)
 		e.flash = maxf(0.0, e.flash - dt)
 		e.stun = maxf(0.0, e.stun - dt)
-		if e == held: continue
+		e.heat = maxf(0.0, e.heat - dt * 0.7)
+		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		if e == held:
+			e.hit_pause = 0.0
+			continue
+		if e.hit_pause > 0.0001:
+			e.hit_pause = maxf(0.0, e.hit_pause - dt)
+			continue
 		var to_player: Vector2 = pos - e.pos
 		var flying: bool = e.kind == 0 or e.kind == 3
 		if e.stun <= 0:
@@ -399,6 +527,7 @@ func update_enemies(dt: float) -> void:
 
 func update_weapons(dt: float) -> void:
 	arcs.clear()
+	laser_contacts.clear()
 	var origin: Vector2 = pos + Vector2(facing * 4, -9)
 	beam_end = origin + aim * 1100
 	if laser:
@@ -414,11 +543,21 @@ func update_weapons(dt: float) -> void:
 		beam_end = origin + aim * distance
 		for e in enemies:
 			if e.alive and e != held and segment_distance(origin, beam_end, e.pos) < e.radius + 5:
+				e.heat = minf(1.0, e.heat + dt * 4.0)
+				# Closest beam point: cosmetic contact stays on the actual hit line.
+				var contact: Vector2 = origin + aim * clampf((e.pos - origin).dot(aim), 0.0, distance)
+				laser_contacts.append(contact)
 				hurt(e, laser_dps * dt, aim * 20.0 * dt)
 		if not hit_wall.is_empty():
 			hit_wall.hp -= laser_dps * dt
-			if randf() < 0.5: burst(beam_end, -aim * 80, GOLD, 1)
-			if hit_wall.hp <= 0: break_wall(hit_wall, aim, 300)
+			hit_wall.heat = minf(1.0, hit_wall.heat + dt * 4.0)
+			hit_wall.heat_pos = beam_end
+			laser_contacts.append(beam_end)
+			if hit_wall.hp <= 0: break_wall(hit_wall, aim, 300, false)
+		if not laser_contacts.is_empty() and time >= next_laser_fx:
+			for i in range(mini(laser_contacts.size(), 4)):
+				burst(laser_contacts[i], -aim * 110.0, GOLD, 2)
+			next_laser_fx = time + 0.055
 	if lightning:
 		arcs.append(origin)
 		var best = null
@@ -439,6 +578,7 @@ func update_weapons(dt: float) -> void:
 			arcs.append(current.pos)
 			visited.append(current)
 			current.stun = 0.12
+			current.electric = 1.0
 			hurt(current, lightning_dps * dt * pow(0.72, i))
 			var nearest = null
 			var dist: float = 235.0
@@ -450,6 +590,10 @@ func update_weapons(dt: float) -> void:
 					nearest = e
 			current = nearest
 		if arcs.size() == 1: arcs.append(origin + aim * 230)
+		elif time >= next_electric_fx:
+			for i in range(1, arcs.size()):
+				burst(arcs[i], Vector2.ZERO, BLUE, 2)
+			next_electric_fx = time + 0.085
 		if time - last_zap > 0.14:
 			sound(zap_sound, -18, randf_range(0.85, 1.2))
 			last_zap = time
@@ -486,6 +630,7 @@ func toggle_grab() -> void:
 		if e.alive and pos.distance_to(e.pos) < dist:
 			dist = pos.distance_to(e.pos)
 			held = e
+			held.hit_pause = 0.0
 	for i in range(walls.size()):
 		var w: Dictionary = walls[i]
 		var r: Rect2 = w.rect
@@ -502,13 +647,13 @@ func update_held(dt: float) -> void:
 			held.pos = pos + aim * (held.radius + 29.0)
 			held.vel = Vector2.ZERO
 	for e in enemies:
-		if not e.alive or e == held or e.stun <= 0 or e.vel.length() < 500: continue
+		if not e.alive or e == held or e.hit_pause > 0.0001 or e.stun <= 0 or e.vel.length() < 500: continue
 		for other in enemies:
 			if other == e or not other.alive or other == held or other.impact_lock > 0: continue
 			if other.pos.distance_to(e.pos) < other.radius + e.radius:
 				other.impact_lock = 0.25
 				hurt(other, e.vel.length() * e.mass * 0.18, e.vel * 0.6 / other.mass)
-				impact(other.pos, 0.6, GOLD)
+				impact(other.pos, 0.6, GOLD, enemy_impact_pause(other.kind, 0.6), other, e.vel)
 				e.vel *= 0.55
 				break
 	for i in range(walls.size()):
@@ -542,6 +687,51 @@ func update_held(dt: float) -> void:
 			break_wall(w, v.normalized(), v.length())
 		w.rect = r
 		w.vel = v
+
+# Wrecks are cosmetic physics: no extra damage or active AI.
+func spawn_wreck(e) -> void:
+	if wrecks.size() >= MAX_WRECKS: wrecks.pop_front()
+	var color: Color = Color("687c88")
+	if e.kind == 2: color = Color("927d60")
+	if e.kind == 3: color = Color("7399a4")
+	wrecks.append({"pos": e.pos, "vel": e.vel.limit_length(1500.0), "radius": e.radius, "mass": e.mass, "color": color, "life": WRECK_LIFETIME, "angle": 0.0, "spin": clampf(e.vel.x / 100.0, -9.0, 9.0), "heat": e.heat, "electric": e.electric})
+
+func update_wrecks(dt: float) -> void:
+	for i in range(wrecks.size() - 1, -1, -1):
+		var w: Dictionary = wrecks[i]
+		w.life -= dt
+		if w.life <= 0.0:
+			wrecks.remove_at(i)
+			continue
+		var v: Vector2 = w.vel
+		var p: Vector2 = w.pos
+		var r: float = w.radius * 0.55
+		v.y += 720.0 * dt
+		v *= exp(-dt * 0.45)
+		var next: Vector2 = p + v * dt
+		if next.y > FLOOR - r:
+			next.y = FLOOR - r
+			v.y = -absf(v.y) * 0.28 if absf(v.y) > 70.0 else 0.0
+			v.x *= exp(-dt * 7.0)
+			w.spin *= exp(-dt * 7.0)
+		if next.x < r or next.x > SIZE.x - r:
+			next.x = clampf(next.x, r, SIZE.x - r)
+			v.x *= -0.28
+		if next.y < r:
+			next.y = r
+			v.y = absf(v.y) * 0.28
+		for wall in walls:
+			if not wall.alive or wall.flying: continue
+			var rect: Rect2 = wall.rect
+			if rect.grow(r).has_point(next) and not rect.grow(r).has_point(p):
+				next = p
+				v *= -0.24
+				break
+		w.pos = next
+		w.vel = v
+		w.angle += w.spin * dt
+		w.heat = maxf(0.0, w.heat - dt * 0.4)
+		w.electric = maxf(0.0, w.electric - dt * 1.8)
 
 func update_debris(dt: float) -> void:
 	for i in range(debris.size() - 1, -1, -1):
@@ -598,12 +788,17 @@ func _draw() -> void:
 		var ratio: float = w.hp / w.max
 		if ratio < 0.95: draw_rect(Rect2(r.position, Vector2(r.size.x * ratio, 3)), GOLD)
 		if w.movable: draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color("b7a68a"), 2)
+		if w.heat > 0.01:
+			draw_circle(w.heat_pos, 4.0 + 7.0 * w.heat, Color(1.0, 0.26, 0.06, w.heat * 0.7))
+			draw_circle(w.heat_pos, 2.0, Color(1.0, 0.83, 0.45, w.heat))
 	for d in debris:
 		var p: Vector2 = d.pos
 		var size: float = d.size
 		var c: Color = d.color
 		c.a = minf(1.0, d.life * 2)
 		draw_rect(Rect2(p, Vector2(size, size)), c)
+	for w in wrecks:
+		draw_wreck(w)
 	for b in bullets:
 		draw_circle(b.pos, 3, GOLD)
 		draw_line(b.pos, b.pos - b.vel * 0.015, GOLD, 2)
@@ -612,30 +807,59 @@ func _draw() -> void:
 	for i in range(trail.size() - 1):
 		var alpha: float = 1.0 - float(i) / trail.size()
 		draw_line(trail[i], trail[i + 1], Color(1, 0.25, 0.22, alpha * 0.55), alpha * 19 + 1, true)
+	if fast_flight and trail.size() > 1:
+		var direction: Vector2 = vel.normalized()
+		var side: Vector2 = direction.orthogonal()
+		for i in range(5):
+			var offset: Vector2 = side * (float(i) - 2.0) * 8.0
+			var front: Vector2 = pos - direction * (20.0 + i * 7.0) + offset
+			draw_line(front, front - direction * (24.0 + i * 6.0), Color(1.0, 0.45, 0.35, 0.22), 1.5)
 	for r in rings:
 		var progress: float = 1.0 - r.life / 0.3
 		var color: Color = r.color
 		color.a = (1.0 - progress) * 0.8
 		draw_arc(r.pos, 6 + r.radius * progress, 0, TAU, 40, color, 2, true)
+		if r.hold > 0.0001:
+			draw_circle(r.pos, 4.0 + r.radius * 0.045, Color(1.0, 0.88, 0.7, 0.72))
 	if laser:
 		var origin: Vector2 = pos + Vector2(facing * 4, -9)
 		draw_line(origin, beam_end, Color(1, 0.12, 0.10, 0.22), 17, true)
 		draw_line(origin, beam_end, RED, 6, true)
 		draw_line(origin, beam_end, Color("fff3df"), 2, true)
-		if beam_end.distance_to(origin) < 1090: draw_circle(beam_end, 5, GOLD)
+		for contact in laser_contacts:
+			draw_circle(contact, 10.0, Color(1.0, 0.28, 0.07, 0.25))
+			draw_circle(contact, 5.0, GOLD)
+			draw_circle(contact, 2.0, Color("fff3df"))
 	if lightning:
 		for i in range(arcs.size() - 1): draw_arc_lightning(arcs[i], arcs[i + 1], i)
 	draw_player()
 	if held != null: draw_line(pos, held.pos, Color(1, 0.8, 0.5, 0.35), 2)
 	draw_set_transform(Vector2.ZERO)
 
+func draw_wreck(w: Dictionary) -> void:
+	var p: Vector2 = w.pos
+	var r: float = w.radius
+	var c: Color = w.color
+	c = c.darkened(0.36).lerp(Color("bd5328"), w.heat * 0.8)
+	c.a = clampf(w.life, 0.0, 1.0)
+	draw_set_transform(p - cam + shake_offset, w.angle)
+	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.8, -r * 0.4), Vector2(r * 0.6, -r * 0.55), Vector2(r * 0.8, r * 0.2), Vector2(r * 0.3, r * 0.45), Vector2(-r * 0.65, r * 0.4)]), c)
+	draw_line(Vector2(-r * 0.45, -r * 0.4), Vector2(r * 0.25, r * 0.35), Color(0.11, 0.13, 0.16, c.a), 3.0)
+	if w.electric > 0.01:
+		draw_line(Vector2(-r * 0.5, 0.0), Vector2(r * 0.5, -r * 0.2), Color(0.52, 0.87, 1.0, w.electric * c.a), 2.0)
+	draw_set_transform(-cam + shake_offset)
+
 func draw_enemy(e) -> void:
 	var c: Color = Color("687c88")
 	if e.kind == 2: c = Color("927d60")
 	if e.kind == 3: c = Color("7399a4")
 	if e.flash > 0: c = Color("ffe3be")
+	c = c.lerp(Color("d45b28"), e.heat * 0.65)
 	var r: float = e.radius
 	var p: Vector2 = e.pos
+	# Mechanical vibration is visual only; collision geometry stays unchanged.
+	if e.electric > 0.01:
+		p += Vector2(sin(time * 104.0 + e.phase), cos(time * 91.0 + e.phase)) * e.electric * 2.0
 	if e.kind == 0 or e.kind == 3:
 		draw_colored_polygon(PackedVector2Array([p + Vector2(-r, 0), p + Vector2(-r * 0.45, -r * 0.65), p + Vector2(r * 0.45, -r * 0.65), p + Vector2(r, 0), p + Vector2(r * 0.5, r * 0.6), p + Vector2(-r * 0.5, r * 0.6)]), c)
 		draw_line(p + Vector2(-r, 0), p + Vector2(-r * 1.5, 4), c, 5)
@@ -645,6 +869,10 @@ func draw_enemy(e) -> void:
 		draw_rect(Rect2(p - Vector2(r * 0.38, r), Vector2(r * 0.76, r * 0.5)), c.lightened(0.15))
 		for dx in [-0.55, 0.55]:
 			draw_line(p + Vector2(dx * r, 5), p + Vector2(dx * r, r), c, r * 0.35)
+	if e.electric > 0.01:
+		var a: Vector2 = p + Vector2(-r * 0.7, -r * 0.3)
+		var b: Vector2 = p + Vector2(r * 0.6, r * 0.4)
+		draw_polyline(PackedVector2Array([a, p + Vector2(4.0, -8.0), p + Vector2(-5.0, 4.0), b]), Color(0.52, 0.87, 1.0, e.electric * 0.85), 1.7)
 	draw_rect(Rect2(p - Vector2(8, 4), Vector2(16, 4)), RED if e.stun <= 0 else BLUE)
 	draw_rect(Rect2(p - Vector2(r, r + 12), Vector2(r * 2, 3)), Color("252b30"))
 	draw_rect(Rect2(p - Vector2(r, r + 12), Vector2(r * 2 * clampf(e.hp / e.max_hp, 0, 1), 3)), GOLD)
@@ -662,12 +890,9 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 	draw_polyline(points, Color.WHITE, 1.4, true)
 
 func draw_player() -> void:
-	var angle: float = 0.0
-	if vel.length() > 12:
-		var target: float = wrapf(vel.angle() + PI / 2.0, -PI, PI)
-		angle = target * clampf(vel.length() / 900.0, 0.0, 1.0)
 	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
-	draw_set_transform(pos - cam + shake_offset + Vector2(0, hover), angle)
+	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
+	draw_set_transform(pos - cam + shake_offset + Vector2(0, hover), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09))
 	draw_circle(Vector2(0, -12), 9, Color("d0b6a3"))
 	draw_rect(Rect2(-9, -20, 18, 6), Color("29292e"))
 	draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), Color("5e6871"))

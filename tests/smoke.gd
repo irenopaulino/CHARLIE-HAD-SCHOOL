@@ -32,6 +32,55 @@ func run() -> void:
 	check(not wall.alive and not game.debris.is_empty(), "persistent wall destruction")
 	game.reset()
 	check(game.kills == 0 and game.walls[0].alive, "reset")
+	# Stage 1: target-local hit-stop and uninterrupted player.
+	check(is_zero_approx(game.enemy_impact_pause(0, 0.3)), "light contact: no pause")
+	check(is_equal_approx(game.enemy_impact_pause(1, 1.0), 2.0 / 60.0), "medium contact: two frames")
+	check(is_equal_approx(game.enemy_impact_pause(2, 1.0), 3.0 / 60.0), "heavy contact: three frames")
+	check(is_equal_approx(game.wall_impact_pause(2, 1.0), 4.0 / 60.0), "reinforced wall: four presentation frames")
+	var heavy = game.enemies[2]
+	heavy.pos = Vector2(900, 300)
+	heavy.vel = Vector2(600, 0)
+	heavy.stun = 1.0
+	game.impact(heavy.pos, 1.0, Color.WHITE, 3.0 / 60.0, heavy)
+	game.impact(heavy.pos, 1.0, Color.WHITE, 1.0 / 60.0, heavy)
+	check(is_equal_approx(heavy.hit_pause, 3.0 / 60.0), "pause is not additive")
+	var before: Vector2 = heavy.pos
+	var impulse: Vector2 = heavy.vel
+	var dt: float = 1.0 / 60.0
+	for i in range(3):
+		game.update_enemies(dt)
+	check(heavy.pos == before and heavy.vel == impulse, "local pause preserves impulse")
+	game.update_enemies(dt)
+	check(heavy.pos != before, "target resumes")
+	game.reset()
+	game.pos = Vector2(500, 300)
+	game.vel = Vector2(360, 0)
+	heavy = game.enemies[2]
+	game.impact(heavy.pos, 1.0, Color.WHITE, 3.0 / 60.0, heavy)
+	before = game.pos
+	game._physics_process(dt)
+	check(game.pos != before, "player continues during target pause")
+	# Stage 2: a dead target leaves a bounded cosmetic wreck.
+	game.hurt(heavy, 10000.0)
+	check(not game.wrecks.is_empty(), "wreck survives enemy defeat")
+	for i in range(40):
+		game.spawn_wreck(heavy)
+	check(game.wrecks.size() == 24, "wreck cap")
+	game.update_wrecks(7.0)
+	check(game.wrecks.is_empty(), "wreck cleanup")
+	# Stages 3-9: camera bounds, effect limits, weapon states, audio setup.
+	game.pos = Vector2(15, 15)
+	game.update_camera(dt)
+	check(game.cam.x >= 0.0 and game.cam.y >= 0.0, "camera bounds")
+	for i in range(90):
+		game.ring(Vector2.ZERO, 50.0, Color.WHITE)
+	check(game.rings.size() == 64, "ring cap")
+	check(game.power_loops.size() == 3, "three power audio layers")
+	check(not game.mobile_haptics, "haptics opt-in")
+	game.reset()
+	check(game.wrecks.is_empty() and game.rings.is_empty() and game.laser_contacts.is_empty(), "reset clears feedback")
+	check(is_equal_approx(game.hover_speed, 360.0) and is_equal_approx(game.meteor_speed, 1800.0), "approved movement speeds")
+	check(is_equal_approx(game.laser_dps, 255.0) and is_equal_approx(game.lightning_dps, 180.0), "approved weapon damage")
 	game.queue_free()
 	await process_frame
 	quit(failures)
