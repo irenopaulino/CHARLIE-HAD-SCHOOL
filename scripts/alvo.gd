@@ -1,0 +1,28 @@
+extends RefCounted
+
+var pos: Vector2
+var vel: Vector2 = Vector2.ZERO
+var kind: int
+var hp: float
+var max_hp: float
+var mass: float
+var radius: float
+var attack: float = 0.0
+var impact_lock: float = 0.0
+var stun: float = 0.0
+var flash: float = 0.0
+var phase: float = 0.0
+var alive: bool = true
+
+func _init(p: Vector2, k: int) -> void:
+	pos = p
+	kind = k
+	var health_values: Array[float] = [65.0, 115.0, 260.0, 90.0]
+	var masses: Array[float] = [0.7, 1.6, 4.5, 0.9]
+	var radii: Array[float] = [17.0, 24.0, 36.0, 19.0]
+	hp = health_values[k]
+	max_hp = hp
+	mass = masses[k]
+	radius = radii[k]
+	phase = randf() * TAU
+	attack = randf_range(0.2, 1.8)
