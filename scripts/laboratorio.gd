@@ -73,6 +73,8 @@ var prev_e: bool = false
 var prev_r: bool = false
 var prev_n: bool = false
 var audio: Array[AudioStreamPlayer] = []
+# The dummy audio backend does not reliably release active WAV playback on headless exit.
+var audio_output_enabled: bool = true
 var impact_sound = preload("res://audio/impact.wav")
 var dash_sound = preload("res://audio/dash.wav")
 var zap_sound = preload("res://audio/zap.wav")
@@ -80,6 +82,7 @@ var last_zap: float = -10.0
 var last_impact: float = -10.0
 
 func _ready() -> void:
+	audio_output_enabled = DisplayServer.get_name() != "headless"
 	for i in range(6):
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -154,6 +157,7 @@ func spawn_wave() -> void:
 		enemies.append(Alvo.new(Vector2(x, y), kind))
 
 func sound(stream: AudioStreamWAV, volume: float = -12.0, pitch: float = 1.0) -> void:
+	if not audio_output_enabled: return
 	for p in audio:
 		if not p.playing:
 			p.stream = stream
@@ -190,6 +194,7 @@ func setup_power_audio() -> void:
 		power_loops.append(p)
 
 func update_power_audio(dt: float) -> void:
+	if not audio_output_enabled: return
 	var speed_ratio: float = clampf(vel.length() / meteor_speed, 0.0, 1.0)
 	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
 	for i in range(power_loops.size()):
