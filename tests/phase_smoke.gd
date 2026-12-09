@@ -64,7 +64,17 @@ func run() -> void:
 	game.advance_stage(1.3)
 	check(game.stage == 4 and not game.gate_closed("b_out"), "second arena opens puzzle")
 	check(game.relays_remaining() == 2 and game.gate_closed("puzzle"), "two relays")
-	game.break_wall(game.walls[game.relays[0]], Vector2.RIGHT, 1800.0)
+	game.pos = Vector2(6950, 1599)
+	game.aim = Vector2.RIGHT
+	game.facing = 1.0
+	game.lightning = true
+	var relay: Dictionary = game.walls[game.relays[0]]
+	var relay_before: float = relay.hp
+	game.update_weapons(0.1)
+	check(relay.hp < relay_before, "relay accepts aimed electric current")
+	game.update_weapons(2.0)
+	game.lightning = false
+	check(not relay.alive, "electric relay destruction")
 	game.advance_stage(0.016)
 	check(game.gate_closed("puzzle"), "one relay insufficient")
 	game.break_wall(game.walls[game.relays[1]], Vector2.RIGHT, 1800.0)
@@ -106,6 +116,13 @@ func run() -> void:
 	game.fire_energy(Vector2(3130, 300), Vector2.RIGHT, 1000.0, 12.0)
 	game.update_bullets(0.10)
 	check(game.health == 92.0 and game.bullets.is_empty(), "closed gate blocks enemy projectile")
+	check(not game.electric_reachable(Vector2(3130, 300), Vector2(3210, 300)), "closed gate blocks electricity")
+	game.pos = Vector2(500, 250)
+	game.player_before_tick = Vector2(300, 250)
+	game.fire_energy(Vector2(400, 250), Vector2.UP, 0.0, 4.0)
+	game.bullets[-1].fresh = false
+	game.update_bullets(1.0 / 60.0)
+	check(game.health == 88.0, "relative sweep catches high-speed player contact")
 	check(game.hover_speed == 360.0 and game.meteor_speed == 1800.0 and game.laser_dps == 255.0 and game.lightning_dps == 180.0, "approved parameters remain")
 	game.queue_free()
 	await process_frame

@@ -568,7 +568,7 @@ func update_weapons(dt: float) -> void:
 			if not e.alive or e == held: continue
 			var to: Vector2 = e.pos - origin
 			var d: float = to.length()
-			if d > 700 or to.normalized().dot(aim) < 0.55: continue
+			if d > 700 or to.normalized().dot(aim) < 0.55 or not electric_reachable(origin, e.pos): continue
 			var score: float = d + (1.0 - to.normalized().dot(aim)) * 250.0
 			if score < best_score:
 				best = e
@@ -587,7 +587,7 @@ func update_weapons(dt: float) -> void:
 			for e in enemies:
 				if not e.alive or e in visited or e == held: continue
 				var d: float = e.pos.distance_to(current.pos)
-				if d < dist:
+				if d < dist and electric_reachable(current.pos, e.pos):
 					dist = d
 					nearest = e
 			current = nearest
@@ -602,6 +602,9 @@ func update_weapons(dt: float) -> void:
 
 func electric_damage(_target, amount: float) -> float:
 	return amount
+
+func electric_reachable(_origin: Vector2, _destination: Vector2) -> bool:
+	return true
 
 func can_grab_target(_target) -> bool:
 	return true

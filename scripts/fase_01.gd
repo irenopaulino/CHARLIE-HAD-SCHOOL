@@ -117,6 +117,8 @@ func build_level() -> void:
 	relays.append(walls.size() - 1)
 	add_wall(Rect2(7400, 2070, 100, 100), 2)
 	relays.append(walls.size() - 1)
+	add_wall(Rect2(6870, LEVEL_FLOOR - 48, 65, 46), 0, true)
+	add_wall(Rect2(7520, LEVEL_FLOOR - 48, 65, 46), 0, true)
 	for x in [8400, 10100]:
 		add_wall(Rect2(x, LEVEL_FLOOR - 48, 65, 46), 0, true)
 
@@ -337,6 +339,12 @@ func restore_checkpoint() -> void:
 	cam = (pos - screen_size() * 0.5).clamp(Vector2.ZERO, (world_size - screen_size()).max(Vector2.ZERO))
 	for p in power_loops: p.stop()
 	for p in audio: p.stop()
+	touch_positions.clear()
+	touch_origins.clear()
+	left_id = -1
+	right_id = -1
+	laser_id = -1
+	lightning_id = -1
 	announce("CHECKPOINT - TENTE NOVAMENTE")
 
 func electric_damage(target, amount: float) -> float:
@@ -345,6 +353,49 @@ func electric_damage(target, amount: float) -> float:
 
 func can_grab_target(target) -> bool:
 	return target.role != "colossus"
+
+func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
+	return not line_blocked(origin, destination)
+
+func update_weapons(dt: float) -> void:
+	super.update_weapons(dt)
+	# Campaign relay receptors accept direct lightning as well as impacts and laser.
+	if not lightning or stage != 4: return
+	var origin: Vector2 = pos + Vector2(facing * 4.0, -9.0)
+	var best: int = -1
+	var best_distance: float = 700.0
+	for id in relays:
+		var w: Dictionary = walls[id]
+		if not w.alive: continue
+		var center: Vector2 = w.rect.get_center()
+		var offset: Vector2 = center - origin
+		var distance: float = offset.length()
+		if distance < 0.01 or distance >= best_distance or offset.normalized().dot(aim) < 0.55: continue
+		var blocked: bool = false
+		for other in walls:
+			if not other.alive or other == w: continue
+			if ray_rect(origin, offset / distance, other.rect, distance) >= 0.0:
+				blocked = true
+				break
+		if not blocked:
+			best = id
+			best_distance = distance
+	if best < 0: return
+	var relay: Dictionary = walls[best]
+	var contact: Vector2 = relay.rect.get_center()
+	# Keep the base chain when it hits robots; otherwise replace the empty arc.
+	if arcs.size() == 2 and arcs[1].is_equal_approx(origin + aim * 230.0):
+		arcs[1] = contact
+	elif arcs.size() < 2:
+		arcs.assign([origin, contact])
+	relay.hp -= lightning_dps * dt
+	relay.heat = minf(1.0, relay.heat + dt * 2.0)
+	relay.heat_pos = contact
+	if time >= next_electric_fx:
+		burst(contact, Vector2.ZERO, BLUE, 2)
+		next_electric_fx = time + 0.085
+	if relay.hp <= 0.0:
+		break_wall(relay, aim, 300.0, false)
 
 func _physics_process(dt: float) -> void:
 	notice_time = maxf(0.0, notice_time - dt)
@@ -371,7 +422,7 @@ func _physics_process(dt: float) -> void:
 	queue_redraw()
 
 func damage_player(amount: float) -> void:
-	if death_timer >= 0.0 or finished or hit_grace > 0.0: return
+	if amount <= 0.0 or death_timer >= 0.0 or finished or hit_grace > 0.0: return
 	health = maxf(0.0, health - amount)
 	hit_grace = 0.10
 	damage_flash = 0.75
@@ -404,16 +455,19 @@ func update_enemies(dt: float) -> void:
 			e.hit_pause = maxf(0.0, e.hit_pause - dt)
 			continue
 		var to_player: Vector2 = pos - e.pos
+		var region: Rect2 = e.region
+		var radius_vector := Vector2(e.radius, e.radius)
+		var pursuit: Vector2 = pos.clamp(region.position + radius_vector, region.end - radius_vector)
 		var flying: bool = e.kind == 0 or e.kind == 3
 		var boss: bool = e.role == "colossus"
 		if e.stun <= 0:
 			var goal := Vector2.ZERO
 			if flying:
 				var orbit: Vector2 = Vector2.from_angle(time * (0.7 if e.kind == 0 else 1.4) + e.phase) * (150.0 if e.kind == 0 else 95.0)
-				goal = (pos + orbit - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
+				goal = ((pursuit + orbit).clamp(region.position + radius_vector, region.end - radius_vector) - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
 			else:
 				var move_speed: float = 72.0 if boss else (95.0 if e.kind == 2 else 155.0)
-				goal.x = clampf(to_player.x, -move_speed, move_speed)
+				goal.x = clampf(pursuit.x - e.pos.x, -move_speed, move_speed)
 				goal.y = e.vel.y + 920.0 * dt
 			e.vel = e.vel.move_toward(goal, 720.0 * dt)
 		else:
@@ -448,7 +502,10 @@ func move_actor(e, dt: float) -> void:
 			var move: float = travel[axis] / float(steps)
 			if absf(move) < 0.0001 or absf(e.vel[axis]) < 0.0001: continue
 			var next: Vector2 = e.pos
-			next[axis] = clampf(next[axis] + move, low[axis], high[axis])
+			# A released held target may be outside its logical zone. Never teleport it.
+			var axis_low: float = minf(low[axis], next[axis])
+			var axis_high: float = maxf(high[axis], next[axis])
+			next[axis] = clampf(next[axis] + move, axis_low, axis_high)
 			var blocked: bool = false
 			for w in walls:
 				if not w.alive or w.flying: continue
@@ -479,7 +536,7 @@ func line_blocked(from: Vector2, to: Vector2) -> bool:
 
 func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: float) -> void:
 	if bullets.size() >= 150: return
-	bullets.append({"pos": origin, "vel": direction * speed, "life": 2.4, "damage": damage, "color": ENERGY})
+	bullets.append({"pos": origin, "vel": direction * speed, "life": 2.4, "damage": damage, "color": ENERGY, "fresh": true})
 
 func update_bullets(dt: float) -> void:
 	for i in range(bullets.size() - 1, -1, -1):
@@ -496,8 +553,10 @@ func update_bullets(dt: float) -> void:
 				var hit: float = ray_rect(before, step / distance, w.rect, distance)
 				if hit >= 0.0: wall_distance = minf(wall_distance, hit)
 		# Sweep relative motion so fast player flight does not teleport through projectiles.
-		var relative_start: Vector2 = before - player_before_tick
-		var relative_step: Vector2 = step - (pos - player_before_tick)
+		var player_start: Vector2 = pos if b.get("fresh", false) else player_before_tick
+		b.fresh = false
+		var relative_start: Vector2 = before - player_start
+		var relative_step: Vector2 = step - (pos - player_start)
 		var contact_t: float = -1.0
 		var radius: float = PLAYER_R + 4.5
 		if relative_start.length_squared() <= radius * radius:

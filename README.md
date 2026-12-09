@@ -1,3 +1,25 @@
+# CHARLIE HAD SCHOOL — Fase 01 (V0.3)
+Projeto Godot 4.5 / GDScript / Compatibility. A cena inicial é a primeira fase greybox, com voo 360°, propulsão meteórica, laser, raio, superforça, vida, morte e checkpoints.
+
+## Executar
+Abra `project.godot` no Godot 4.5, aguarde a importação e pressione F5. Para comparar a mecânica aprovada, abra `scenes/laboratorio.tscn` e pressione F6.
+
+## Controles
+PC: WASD/setas para levitar; Shift/Espaço para meteoro; mouse esquerdo laser, direito raio, E agarrar/arremessar, R reiniciar. Mobile: analógicos e botões de poderes da versão aprovada; arraste o botão de poder para mirar. A morte retorna automaticamente ao checkpoint. Reiniciar começa a fase do início. N/+ inimigos funciona apenas no laboratório.
+
+## Documentação e testes
+- [FASE-01.md](FASE-01.md): desenho, regras, arquitetura, critérios de teste e limitações.
+- [GAMEFEEL.md](GAMEFEEL.md): estudo da versão V0.2.
+- `godot --headless --path . --editor --import`
+- `godot --headless --path . --script res://tests/smoke.gd`
+- `godot --headless --path . --script res://tests/phase_smoke.gd`
+
+Arte, áudio e balanceamento são provisórios; o objetivo é validar o loop completo da fase, não uma campanha final.
+
+---
+
+## Registro da versão original
+
 # CHARLIE HAD SCHOOL — laboratório V0.1 (Godot)
 
 Projeto nativo em GDScript para Godot 4.5, renderizador Compatibility. Sem plugins, dependências externas, HTML ou assets de terceiros. Arte e áudio provisórios. Não é uma conversão por WebView.
