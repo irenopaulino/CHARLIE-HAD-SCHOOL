@@ -1,0 +1,569 @@
+extends "res://scripts/laboratorio.gd"
+
+# Campaign is isolated from the approved sandbox. All flight and power math is inherited.
+const LEVEL_SIZE := Vector2(11000, 2400)
+const LEVEL_FLOOR: float = 2200.0
+const SURFACE: float = 930.0
+const BUNKER_ROOF: float = 1450.0
+const INTRO_ZONE := Rect2(80, 80, 1110, 850)
+const ARENA_A := Rect2(1300, 65, 1800, 865)
+const SHAFT_ZONE := Rect2(4000, 970, 580, 1230)
+const ARENA_B := Rect2(4700, 1500, 1850, 700)
+const BOSS_ZONE := Rect2(8050, 1500, 2250, 700)
+const ENERGY := Color("b798ff")
+const HEALTH_MAX: float = 100.0
+const ARMOR_HP: float = 780.0
+const BOSS_HP: float = 2350.0
+const STAGE_TITLES := ["AVANCE ATE A PRIMEIRA ARENA", "DESTRUA OS ROBOS DA ARENA", "DESCA PELO BUNKER", "ELIMINE A RESISTENCIA DO BUNKER", "DESTRUA OS DOIS RELES", "DERROTE O COLOSSO", "ALCANCE A SAIDA", "FASE CONCLUIDA"]
+const A_WAVES := [[0, 0, 1, 1, 3, 0, 1, 2], [3, 3, 0, 1, 2, 2, 0, 1, 3, 0], [2, 2, 3, 3, 1, 0, 0, 3, 1, 2, 1, 0]]
+const B_WAVES := [[1, 0, 1, 2, 0, 3, 3, 1, 0], [2, 0, 3, 1, 2, 3, 0, 1, 3, 0, 2], [0, 3, 2, 2, 1, 1, 3, 0, 3, 2, 1, 0, 3]]
+var stage: int = 0
+var encounter_wave: int = 0
+var next_group: float = -1.0
+var gates: Dictionary = {}
+var relays: Array[int] = []
+var health: float = HEALTH_MAX
+var hit_grace: float = 0.0
+var damage_flash: float = 0.0
+var death_timer: float = -1.0
+var deaths: int = 0
+var level_seconds: float = 0.0
+var checkpoint: Dictionary = {}
+var player_before_tick: Vector2 = Vector2.ZERO
+var finished: bool = false
+var notice: String = ""
+var notice_time: float = 0.0
+
+func reset() -> void:
+	world_size = LEVEL_SIZE
+	world_floor = LEVEL_FLOOR
+	auto_waves = false
+	super.reset()
+	walls.clear()
+	enemies.clear()
+	gates.clear()
+	relays.clear()
+	checkpoint.clear()
+	stage = 0
+	encounter_wave = 0
+	next_group = -1.0
+	health = HEALTH_MAX
+	hit_grace = 0.0
+	damage_flash = 0.0
+	death_timer = -1.0
+	deaths = 0
+	level_seconds = 0.0
+	finished = false
+	pos = Vector2(250, 600)
+	cam = (pos - screen_size() * 0.5).clamp(Vector2.ZERO, (world_size - screen_size()).max(Vector2.ZERO))
+	build_level()
+	spawn_group([0, 1, 0, 3], INTRO_ZONE, 0)
+	save_checkpoint()
+	announce("CHARLIE HAD SCHOOL - FASE 01")
+
+# Debug N / + enemies belongs only to the laboratory.
+func spawn_wave() -> void:
+	pass
+
+func structure(rect: Rect2) -> int:
+	add_wall(rect, 2)
+	var id: int = walls.size() - 1
+	walls[id].fixed = true
+	return id
+
+func gate(id: String, rect: Rect2, closed: bool) -> void:
+	gates[id] = structure(rect)
+	set_gate(id, closed)
+
+func set_gate(id: String, closed: bool) -> void:
+	var w: Dictionary = walls[gates[id]]
+	w.alive = closed
+	w.hp = w.max
+	w.heat = 0.0
+
+func gate_closed(id: String) -> bool:
+	return walls[gates[id]].alive
+
+func build_level() -> void:
+	# Solid rock and bunker roof make the descent physical, not an invisible trigger.
+	structure(Rect2(0, SURFACE, 3950, LEVEL_FLOOR - SURFACE))
+	structure(Rect2(4650, 0, LEVEL_SIZE.x - 4650, BUNKER_ROOF))
+	gate("a_in", Rect2(1250, 0, 48, SURFACE), false)
+	gate("a_out", Rect2(3150, 0, 48, SURFACE), true)
+	gate("b_in", Rect2(4650, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
+	gate("b_out", Rect2(6600, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("puzzle", Rect2(7700, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("boss_in", Rect2(8000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
+	gate("boss_out", Rect2(10350, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	# Authored destructible modules leave at least one wide flight lane in every space.
+	for x in [650, 1050, 1780, 2400, 2850, 3550]:
+		for j in range(3):
+			add_wall(Rect2(x, SURFACE - 48.0 * (j + 1), 44, 46), j % 3)
+	for x in [1580, 2150, 2680, 3350]:
+		add_wall(Rect2(x, 410, 135, 26), 1)
+	for x in [500, 1650, 2200, 2950, 3650]:
+		add_wall(Rect2(x, SURFACE - 46, 54, 44), 0, true)
+	# Shaft shelves can be destroyed or flown around.
+	add_wall(Rect2(3950, 1100, 340, 40), 1)
+	add_wall(Rect2(4320, 1320, 330, 40), 2)
+	add_wall(Rect2(3950, 1670, 280, 40), 1)
+	for x in [5050, 5600, 6150]:
+		for j in range(3):
+			add_wall(Rect2(x, LEVEL_FLOOR - 50.0 * (j + 1), 45, 48), j % 3)
+		add_wall(Rect2(x + 120, 1770, 120, 26), 1)
+		add_wall(Rect2(x + 75, LEVEL_FLOOR - 48, 54, 46), 0, true)
+	# Two independent physical relays open the next door. Any power may destroy them.
+	add_wall(Rect2(7080, 1540, 100, 100), 2)
+	relays.append(walls.size() - 1)
+	add_wall(Rect2(7400, 2070, 100, 100), 2)
+	relays.append(walls.size() - 1)
+	for x in [8400, 10100]:
+		add_wall(Rect2(x, LEVEL_FLOOR - 48, 65, 46), 0, true)
+
+func announce(value: String) -> void:
+	notice = value
+	notice_time = 2.5
+
+func remaining(group: int) -> int:
+	var count: int = 0
+	for e in enemies:
+		if e.alive and e.encounter == group: count += 1
+	return count
+
+func objective_text() -> String:
+	return STAGE_TITLES[clampi(stage, 0, STAGE_TITLES.size() - 1)]
+
+func relays_remaining() -> int:
+	var count: int = 0
+	for id in relays:
+		if walls[id].alive: count += 1
+	return count
+
+func spawn_clear(p: Vector2, radius: float) -> bool:
+	for w in walls:
+		if not w.alive or w.flying: continue
+		var rect: Rect2 = w.rect
+		if rect.grow(radius).has_point(p): return false
+	return true
+
+func spawn_position(region: Rect2, kind: int, radius: float, index: int) -> Vector2:
+	var low: Vector2 = region.position + Vector2(radius + 12.0, radius + 12.0)
+	var high: Vector2 = region.end - Vector2(radius + 12.0, radius + 2.0)
+	var airborne: bool = kind == 0 or kind == 3
+	var fallback: Vector2 = (low + high) * 0.5
+	for attempt in range(40):
+		var slot: int = (index * 7 + attempt * 3) % 19
+		var x: float = lerpf(low.x, high.x, float(slot) / 18.0)
+		var y: float = lerpf(low.y, high.y, float((index * 3 + attempt) % 9) / 10.0) if airborne else high.y
+		var p := Vector2(x, y)
+		if not spawn_clear(p, radius): continue
+		fallback = p
+		if p.distance_to(pos) < 185.0: continue
+		var overlaps: bool = false
+		for e in enemies:
+			if e.alive and e.pos.distance_to(p) < e.radius + radius + 8.0:
+				overlaps = true
+				break
+		if not overlaps: return p
+	return fallback
+
+func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -1) -> void:
+	for i in range(kinds.size()):
+		var kind: int = int(kinds[i])
+		var e = Alvo.new(Vector2.ZERO, kind)
+		if i == armored_index:
+			e.role = "armored"
+			e.hp = ARMOR_HP
+			e.max_hp = ARMOR_HP
+			e.mass = 7.0
+			e.radius = 43.0
+		e.region = region
+		e.encounter = group
+		e.pos = spawn_position(region, kind, e.radius, i + encounter_wave * 3)
+		e.attack = 0.65 + float(i % 7) * 0.14
+		enemies.append(e)
+
+func spawn_arena_group() -> void:
+	if stage == 1:
+		spawn_group(A_WAVES[encounter_wave], ARENA_A, 1)
+	elif stage == 3:
+		spawn_group(B_WAVES[encounter_wave], ARENA_B, 3, 0 if encounter_wave == 1 else -1)
+	wave = encounter_wave + 1
+	announce("ONDA %d / 3" % wave)
+
+func enter_arena(which: int) -> void:
+	stage = which
+	encounter_wave = 0
+	next_group = -1.0
+	set_gate("a_in" if which == 1 else "b_in", true)
+	health = HEALTH_MAX
+	spawn_arena_group()
+	save_checkpoint()
+
+func start_boss() -> void:
+	stage = 5
+	encounter_wave = 0
+	next_group = -1.0
+	wave = 1
+	set_gate("boss_in", true)
+	health = HEALTH_MAX
+	var e = Alvo.new(Vector2(9630, 1995), 2)
+	e.role = "colossus"
+	e.region = BOSS_ZONE
+	e.encounter = 5
+	e.radius = 180.0
+	e.mass = 32.0
+	e.hp = BOSS_HP
+	e.max_hp = BOSS_HP
+	e.attack = 1.4
+	enemies.append(e)
+	spawn_group([0, 3, 0, 3], BOSS_ZONE, 5)
+	save_checkpoint()
+	announce("COLOSSO - CONFRONTO FINAL")
+
+func advance_stage(dt: float) -> void:
+	match stage:
+		0:
+			if pos.x > 1380.0: enter_arena(1)
+		1, 3:
+			if remaining(stage) > 0:
+				next_group = -1.0
+				return
+			if encounter_wave < 2:
+				if next_group < 0.0: next_group = 1.15
+				next_group -= dt
+				if next_group <= 0.0:
+					encounter_wave += 1
+					next_group = -1.0
+					spawn_arena_group()
+			else:
+				if stage == 1:
+					set_gate("a_in", false)
+					set_gate("a_out", false)
+					stage = 2
+					encounter_wave = 0
+					spawn_group([0, 3, 0, 3], SHAFT_ZONE, 2)
+					health = HEALTH_MAX
+					save_checkpoint()
+					announce("ARENA LIMPA - BUNKER ABERTO")
+				else:
+					set_gate("b_in", false)
+					set_gate("b_out", false)
+					stage = 4
+					health = HEALTH_MAX
+					save_checkpoint()
+					announce("ARENA LIMPA - DESTRUA OS RELES")
+		2:
+			if pos.x > 4780.0 and pos.y > BUNKER_ROOF + 50.0: enter_arena(3)
+		4:
+			if relays_remaining() == 0 and gate_closed("puzzle"):
+				set_gate("puzzle", false)
+				health = HEALTH_MAX
+				save_checkpoint()
+				announce("PASSAGEM ABERTA")
+			if not gate_closed("puzzle") and pos.x > 8130.0: start_boss()
+		5:
+			if remaining(5) == 0:
+				set_gate("boss_in", false)
+				set_gate("boss_out", false)
+				stage = 6
+				health = HEALTH_MAX
+				save_checkpoint()
+				announce("COLOSSO DESTRUIDO")
+		6:
+			if pos.x > 10650.0:
+				stage = 7
+				finished = true
+				vel = Vector2.ZERO
+				announce("FASE CONCLUIDA")
+
+func save_checkpoint() -> void:
+	var actors: Array[Dictionary] = []
+	for e in enemies:
+		if not e.alive: continue
+		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
+	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
+
+func restore_checkpoint() -> void:
+	if checkpoint.is_empty():
+		reset()
+		return
+	stage = checkpoint.stage
+	wave = checkpoint.wave
+	encounter_wave = checkpoint.encounter_wave
+	next_group = -1.0
+	pos = checkpoint.pos
+	kills = checkpoint.kills
+	walls.assign(checkpoint.walls.duplicate(true))
+	# Restore the exact alive roster, including old optional enemies; completed fights stay completed.
+	enemies.clear()
+	for a in checkpoint.actors:
+		var e = Alvo.new(a.pos, a.kind)
+		e.role = a.role
+		e.encounter = a.encounter
+		e.region = a.region
+		e.radius = a.radius
+		e.mass = a.mass
+		e.hp = a.hp
+		e.max_hp = a.max_hp
+		e.attack = maxf(a.attack, 0.65)
+		e.phase = a.phase
+		enemies.append(e)
+	health = HEALTH_MAX
+	hit_grace = 0.75
+	damage_flash = 0.0
+	death_timer = -1.0
+	finished = false
+	vel = Vector2.ZERO
+	held = null
+	held_wall = -1
+	boost = false
+	previous_boost = false
+	fast_flight = false
+	laser = false
+	lightning = false
+	bullets.clear()
+	debris.clear()
+	wrecks.clear()
+	rings.clear()
+	trail.clear()
+	arcs.clear()
+	laser_contacts.clear()
+	shake = 0.0
+	shake_offset = Vector2.ZERO
+	camera_kick = Vector2.ZERO
+	camera_lead = Vector2.ZERO
+	visual_angle = 0.0
+	cam = (pos - screen_size() * 0.5).clamp(Vector2.ZERO, (world_size - screen_size()).max(Vector2.ZERO))
+	for p in power_loops: p.stop()
+	for p in audio: p.stop()
+	announce("CHECKPOINT - TENTE NOVAMENTE")
+
+func electric_damage(target, amount: float) -> float:
+	if target.role == "armored": return maxf(target.hp, amount)
+	return amount
+
+func can_grab_target(target) -> bool:
+	return target.role != "colossus"
+
+func _physics_process(dt: float) -> void:
+	notice_time = maxf(0.0, notice_time - dt)
+	damage_flash = maxf(0.0, damage_flash - dt * 3.5)
+	hit_grace = maxf(0.0, hit_grace - dt)
+	if death_timer >= 0.0:
+		death_timer -= dt
+		if death_timer <= 0.0: restore_checkpoint()
+		queue_redraw()
+		return
+	if finished:
+		# R or the HUD restart button can begin a fresh run.
+		read_controls()
+		boost = false
+		laser = false
+		lightning = false
+		update_power_audio(dt)
+		queue_redraw()
+		return
+	level_seconds += dt
+	player_before_tick = pos
+	super._physics_process(dt)
+	if death_timer < 0.0: advance_stage(dt)
+	queue_redraw()
+
+func damage_player(amount: float) -> void:
+	if death_timer >= 0.0 or finished or hit_grace > 0.0: return
+	health = maxf(0.0, health - amount)
+	hit_grace = 0.10
+	damage_flash = 0.75
+	shake = maxf(shake, 5.0)
+	sound(impact_sound, -17.0, 0.72)
+	if health <= 0.0:
+		deaths += 1
+		death_timer = 1.1
+		boost = false
+		laser = false
+		lightning = false
+		vel = Vector2.ZERO
+		for p in power_loops: p.stop()
+		announce("CHARLIE DERROTADO")
+
+# Same pursuit and stun rules as v0.2, but each authored encounter has physical bounds.
+# Axis separation avoids ground enemies becoming stuck when gravity pushes into a floor.
+func update_enemies(dt: float) -> void:
+	for e in enemies:
+		if not e.alive: continue
+		e.impact_lock = maxf(0.0, e.impact_lock - dt)
+		e.flash = maxf(0.0, e.flash - dt)
+		e.stun = maxf(0.0, e.stun - dt)
+		e.heat = maxf(0.0, e.heat - dt * 0.7)
+		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		if e == held:
+			e.hit_pause = 0.0
+			continue
+		if e.hit_pause > 0.0001:
+			e.hit_pause = maxf(0.0, e.hit_pause - dt)
+			continue
+		var to_player: Vector2 = pos - e.pos
+		var flying: bool = e.kind == 0 or e.kind == 3
+		var boss: bool = e.role == "colossus"
+		if e.stun <= 0:
+			var goal := Vector2.ZERO
+			if flying:
+				var orbit: Vector2 = Vector2.from_angle(time * (0.7 if e.kind == 0 else 1.4) + e.phase) * (150.0 if e.kind == 0 else 95.0)
+				goal = (pos + orbit - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
+			else:
+				var move_speed: float = 72.0 if boss else (95.0 if e.kind == 2 else 155.0)
+				goal.x = clampf(to_player.x, -move_speed, move_speed)
+				goal.y = e.vel.y + 920.0 * dt
+			e.vel = e.vel.move_toward(goal, 720.0 * dt)
+		else:
+			if not flying: e.vel.y += 850.0 * dt
+			e.vel *= exp(-dt * 1.3)
+		move_actor(e, dt)
+		e.attack -= dt
+		if e.attack <= 0.0 and e.stun <= 0.0 and to_player.length() < (1100.0 if boss else 850.0) and bullets.size() < 145:
+			var direction: Vector2 = (pos - e.pos).normalized()
+			if direction == Vector2.ZERO: direction = Vector2.UP
+			var muzzle: Vector2 = e.pos + direction * (e.radius + 5.0)
+			if not line_blocked(muzzle, pos):
+				if boss:
+					for spread in [-0.19, 0.0, 0.19]:
+						fire_energy(muzzle, direction.rotated(spread), 520.0, 12.0)
+					e.attack = 1.35
+					ring(muzzle, 62.0, ENERGY)
+				else:
+					fire_energy(muzzle, direction, 440.0 if e.kind == 2 else 620.0, 7.0 if e.kind == 2 else 4.0)
+					e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
+			else:
+				e.attack = 0.25
+
+func move_actor(e, dt: float) -> void:
+	var region: Rect2 = e.region
+	var low: Vector2 = region.position + Vector2(e.radius, e.radius)
+	var high: Vector2 = region.end - Vector2(e.radius, e.radius)
+	var travel: Vector2 = e.vel * dt
+	var steps: int = maxi(1, ceili(travel.length() / 12.0))
+	for step in range(steps):
+		for axis in range(2):
+			var move: float = travel[axis] / float(steps)
+			if absf(move) < 0.0001 or absf(e.vel[axis]) < 0.0001: continue
+			var next: Vector2 = e.pos
+			next[axis] = clampf(next[axis] + move, low[axis], high[axis])
+			var blocked: bool = false
+			for w in walls:
+				if not w.alive or w.flying: continue
+				var rect: Rect2 = w.rect
+				if not rect.grow(e.radius * 0.75).has_point(next): continue
+				# Allow an actor thrown into geometry to escape rather than remain wedged.
+				if rect.grow(e.radius * 0.75).has_point(e.pos) and next.distance_to(rect.get_center()) > e.pos.distance_to(rect.get_center()): continue
+				if e.stun > 0.0 and e.vel.length() > 400.0 and not w.fixed:
+					w.hp -= e.vel.length() * e.mass * 0.10
+					if w.hp <= 0.0:
+						break_wall(w, e.vel.normalized(), e.vel.length())
+						continue
+				blocked = true
+				break
+			if blocked:
+				e.vel[axis] = 0.0
+			else:
+				e.pos = next
+				if is_equal_approx(next[axis], low[axis]) or is_equal_approx(next[axis], high[axis]): e.vel[axis] = 0.0
+
+func line_blocked(from: Vector2, to: Vector2) -> bool:
+	var delta: Vector2 = to - from
+	var distance: float = delta.length()
+	if distance < 0.01: return false
+	for w in walls:
+		if w.alive and ray_rect(from, delta / distance, w.rect, distance) >= 0.0: return true
+	return false
+
+func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: float) -> void:
+	if bullets.size() >= 150: return
+	bullets.append({"pos": origin, "vel": direction * speed, "life": 2.4, "damage": damage, "color": ENERGY})
+
+func update_bullets(dt: float) -> void:
+	for i in range(bullets.size() - 1, -1, -1):
+		var b: Dictionary = bullets[i]
+		b.life -= dt
+		var before: Vector2 = b.pos
+		var step: Vector2 = b.vel * dt
+		var distance: float = step.length()
+		var end: Vector2 = before + step
+		var wall_distance: float = INF
+		if distance > 0.001:
+			for w in walls:
+				if not w.alive: continue
+				var hit: float = ray_rect(before, step / distance, w.rect, distance)
+				if hit >= 0.0: wall_distance = minf(wall_distance, hit)
+		# Sweep relative motion so fast player flight does not teleport through projectiles.
+		var relative_start: Vector2 = before - player_before_tick
+		var relative_step: Vector2 = step - (pos - player_before_tick)
+		var contact_t: float = -1.0
+		var radius: float = PLAYER_R + 4.5
+		if relative_start.length_squared() <= radius * radius:
+			contact_t = 0.0
+		elif relative_step.length_squared() > 0.000001:
+			var a: float = relative_step.length_squared()
+			var bcoef: float = 2.0 * relative_start.dot(relative_step)
+			var c: float = relative_start.length_squared() - radius * radius
+			var disc: float = bcoef * bcoef - 4.0 * a * c
+			if disc >= 0.0:
+				var t: float = (-bcoef - sqrt(disc)) / (2.0 * a)
+				if t >= 0.0 and t <= 1.0: contact_t = t
+		if contact_t >= 0.0 and contact_t * distance <= wall_distance:
+			damage_player(float(b.get("damage", 0.0)))
+			burst(before + step * contact_t, -b.vel * 0.2, ENERGY, 3)
+			bullets.remove_at(i)
+		elif wall_distance < INF:
+			burst(before + step.normalized() * wall_distance, -b.vel * 0.1, ENERGY, 2)
+			bullets.remove_at(i)
+		elif b.life <= 0.0:
+			bullets.remove_at(i)
+		else:
+			b.pos = end
+
+func draw_enemy(e) -> void:
+	if e.role == "colossus":
+		var p: Vector2 = e.pos
+		var c: Color = Color("6c7680").lerp(Color("b86138"), e.heat * 0.6)
+		if e.flash > 0.0: c = Color("c7bbc0")
+		draw_rect(Rect2(p + Vector2(-113, -135), Vector2(226, 192)), c)
+		draw_rect(Rect2(p + Vector2(-70, -177), Vector2(140, 65)), c.lightened(0.12))
+		for side in [-1, 1]:
+			draw_line(p + Vector2(side * 100, -100), p + Vector2(side * 154, 25), c.darkened(0.12), 48)
+			draw_line(p + Vector2(side * 58, 40), p + Vector2(side * 88, 171), c.darkened(0.16), 68)
+		draw_rect(Rect2(p + Vector2(-52, -151), Vector2(104, 10)), ENERGY)
+		draw_circle(p + Vector2(0, -35), 36, Color("232834"))
+		draw_circle(p + Vector2(0, -35), 20, ENERGY)
+		draw_rect(Rect2(p + Vector2(-130, -202), Vector2(260, 7)), Color("20242c"))
+		draw_rect(Rect2(p + Vector2(-130, -202), Vector2(260 * clampf(e.hp / e.max_hp, 0.0, 1.0), 7)), GOLD)
+		if e.electric > 0.01:
+			draw_arc(p, 135, time * 9.0, time * 9.0 + 2.4, 24, BLUE, 3)
+		return
+	super.draw_enemy(e)
+	if e.role == "armored":
+		draw_arc(e.pos, e.radius + 5, PI * 0.07, PI * 0.93, 18, Color("b0b9c1"), 5)
+		draw_circle(e.pos + Vector2(0, -12), 5, BLUE)
+		if e.hp < e.max_hp * 0.66:
+			draw_polyline(PackedVector2Array([e.pos + Vector2(-23, -15), e.pos + Vector2(-6, 5), e.pos + Vector2(9, -5), e.pos + Vector2(24, 15)]), Color("20252a"), 3)
+
+func _draw() -> void:
+	super._draw()
+	draw_set_transform(-cam + shake_offset)
+	for id in gates:
+		var w: Dictionary = walls[gates[id]]
+		if not w.alive: continue
+		var r: Rect2 = w.rect
+		draw_rect(r, Color("414d5c"))
+		for y in range(int(r.position.y) + 18, int(r.end.y), 66):
+			draw_line(Vector2(r.position.x + 4, y), Vector2(r.end.x - 4, y + 16), ENERGY, 3)
+	for id in relays:
+		var w: Dictionary = walls[id]
+		if w.alive:
+			var r: Rect2 = w.rect
+			draw_rect(r.grow(5), GOLD, false, 2)
+			draw_circle(r.get_center(), 14, ENERGY)
+	var marker: Vector2 = Vector2(10680, 1790)
+	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
+	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
+	draw_set_transform(Vector2.ZERO)

@@ -3,6 +3,8 @@ extends Node2D
 const Alvo = preload("res://scripts/alvo.gd")
 const SIZE = Vector2(3000, 1180)
 const FLOOR = 1100.0
+var world_size: Vector2 = SIZE
+var world_floor: float = FLOOR
 const PLAYER_R = 15.0
 const RED = Color("ff514d")
 const BLUE = Color("86dfff")
@@ -126,17 +128,17 @@ func reset() -> void:
 	# Modular walls: each section can break independently.
 	for x in [620, 1160, 1740, 2320]:
 		for j in range(5):
-			add_wall(Rect2(x, FLOOR - 52.0 * (j + 1), 44, 50), j % 3)
+			add_wall(Rect2(x, world_floor - 52.0 * (j + 1), 44, 50), j % 3)
 	for x in [820, 1420, 1980, 2540]:
 		for j in range(3):
 			add_wall(Rect2(x + j * 65, 670, 63, 26), 1)
 	for x in [490, 950, 1500, 2100, 2700]:
-		add_wall(Rect2(x, FLOOR - 45, 55, 43), 0, true)
+		add_wall(Rect2(x, world_floor - 45, 55, 43), 0, true)
 	spawn_wave()
 
 func add_wall(r: Rect2, material: int, movable: bool = false) -> void:
 	var health: Array[float] = [65.0, 130.0, 235.0]
-	walls.append({"rect": r, "hp": health[material], "max": health[material], "material": material, "alive": true, "movable": movable, "vel": Vector2.ZERO, "flying": false, "heat": 0.0, "heat_pos": r.get_center()})
+	walls.append({"rect": r, "hp": health[material], "max": health[material], "material": material, "alive": true, "movable": movable, "vel": Vector2.ZERO, "flying": false, "heat": 0.0, "heat_pos": r.get_center(), "fixed": false})
 
 func spawn_wave() -> void:
 	wave += 1
@@ -145,10 +147,10 @@ func spawn_wave() -> void:
 	for i in range(count):
 		var kind: int = i % 4
 		var direction: float = 1.0 if i % 3 != 0 else -1.0
-		var x: float = clampf(pos.x + direction * randf_range(240, 700), 70, SIZE.x - 70)
-		var y: float = FLOOR - (36.0 if kind == 2 else 24.0)
+		var x: float = clampf(pos.x + direction * randf_range(240, 700), 70, world_size.x - 70)
+		var y: float = world_floor - (36.0 if kind == 2 else 24.0)
 		if kind == 0 or kind == 3:
-			y = clampf(pos.y + randf_range(-290, 210), 100, FLOOR - 110)
+			y = clampf(pos.y + randf_range(-290, 210), 100, world_floor - 110)
 		enemies.append(Alvo.new(Vector2(x, y), kind))
 
 func sound(stream: AudioStreamWAV, volume: float = -12.0, pitch: float = 1.0) -> void:
@@ -325,7 +327,7 @@ func _physics_process(delta: float) -> void:
 	var steps: int = maxi(1, ceili(travel / 9.0))
 	for step in range(steps):
 		var candidate: Vector2 = pos + (new_pos - old) / float(steps)
-		var bounded: Vector2 = candidate.clamp(Vector2(PLAYER_R, PLAYER_R), Vector2(SIZE.x - PLAYER_R, FLOOR - PLAYER_R))
+		var bounded: Vector2 = candidate.clamp(Vector2(PLAYER_R, PLAYER_R), Vector2(world_size.x - PLAYER_R, world_floor - PLAYER_R))
 		if bounded != candidate:
 			if boost and vel.length() > 750:
 				impact(bounded, 0.7, RED, 2.0 / 60.0)
@@ -338,7 +340,7 @@ func _physics_process(delta: float) -> void:
 			if not w.alive or w.flying: continue
 			var rect: Rect2 = w.rect
 			if not rect.grow(PLAYER_R).has_point(candidate): continue
-			if boost and vel.length() > 550:
+			if boost and vel.length() > 550 and not w.fixed:
 				var kinetic: float = 80.0 + pow(vel.length() / meteor_speed, 2) * 400.0
 				w.hp -= kinetic
 				if w.hp <= 0:
@@ -401,7 +403,7 @@ func update_camera(dt: float) -> void:
 	var s: Vector2 = screen_size()
 	var lead: Vector2 = (vel * 0.12).clamp(-s * 0.18, s * 0.18) * camera_fx_scale
 	camera_lead = camera_lead.lerp(lead, 1.0 - exp(-dt * 10.0))
-	var limit: Vector2 = (SIZE - s).max(Vector2.ZERO)
+	var limit: Vector2 = (world_size - s).max(Vector2.ZERO)
 	var target: Vector2 = (pos - s * 0.5 + camera_lead).clamp(Vector2.ZERO, limit)
 	cam = cam.lerp(target, 1.0 - exp(-dt * (11.0 if boost else 8.0)))
 	# Keep Charlie in a safe framing zone without moving the player.
@@ -466,7 +468,7 @@ func burst(at: Vector2, impulse: Vector2, color: Color, count: int) -> void:
 		debris.append({"pos": at, "vel": impulse + Vector2.from_angle(randf() * TAU) * randf_range(100, 450), "life": randf_range(0.45, 1.7), "size": randf_range(2, 9), "color": color})
 
 func break_wall(w: Dictionary, direction: Vector2, force: float, kinetic_contact: bool = true) -> void:
-	if not w.alive: return
+	if not w.alive or w.fixed: return
 	w.alive = false
 	var r: Rect2 = w.rect
 	var colors: Array[Color] = [Color("ae916f"), Color("86949d"), Color("65717e")]
@@ -509,7 +511,7 @@ func update_enemies(dt: float) -> void:
 			if not w.alive or w.flying: continue
 			var r: Rect2 = w.rect
 			if r.grow(e.radius * 0.75).has_point(e.pos):
-				if e.stun > 0 and e.vel.length() > 400:
+				if e.stun > 0 and e.vel.length() > 400 and not w.fixed:
 					w.hp -= e.vel.length() * e.mass * 0.10
 					if w.hp <= 0:
 						break_wall(w, e.vel.normalized(), e.vel.length())
@@ -517,8 +519,8 @@ func update_enemies(dt: float) -> void:
 				e.pos = before
 				e.vel *= -0.3
 				break
-		e.pos = e.pos.clamp(Vector2(e.radius, e.radius), Vector2(SIZE.x - e.radius, FLOOR - e.radius))
-		if e.pos.y >= FLOOR - e.radius: e.vel.y = minf(0.0, e.vel.y)
+		e.pos = e.pos.clamp(Vector2(e.radius, e.radius), Vector2(world_size.x - e.radius, world_floor - e.radius))
+		if e.pos.y >= world_floor - e.radius: e.vel.y = minf(0.0, e.vel.y)
 		e.attack -= dt
 		if e.attack <= 0 and e.stun <= 0 and to_player.length() < 850 and bullets.size() < 150:
 			var dir: Vector2 = to_player.normalized()
@@ -549,7 +551,7 @@ func update_weapons(dt: float) -> void:
 				laser_contacts.append(contact)
 				hurt(e, laser_dps * dt, aim * 20.0 * dt)
 		if not hit_wall.is_empty():
-			hit_wall.hp -= laser_dps * dt
+			if not hit_wall.fixed: hit_wall.hp -= laser_dps * dt
 			hit_wall.heat = minf(1.0, hit_wall.heat + dt * 4.0)
 			hit_wall.heat_pos = beam_end
 			laser_contacts.append(beam_end)
@@ -579,7 +581,7 @@ func update_weapons(dt: float) -> void:
 			visited.append(current)
 			current.stun = 0.12
 			current.electric = 1.0
-			hurt(current, lightning_dps * dt * pow(0.72, i))
+			hurt(current, electric_damage(current, lightning_dps * dt * pow(0.72, i)))
 			var nearest = null
 			var dist: float = 235.0
 			for e in enemies:
@@ -597,6 +599,12 @@ func update_weapons(dt: float) -> void:
 		if time - last_zap > 0.14:
 			sound(zap_sound, -18, randf_range(0.85, 1.2))
 			last_zap = time
+
+func electric_damage(_target, amount: float) -> float:
+	return amount
+
+func can_grab_target(_target) -> bool:
+	return true
 
 func ray_rect(origin: Vector2, direction: Vector2, r: Rect2, maximum: float) -> float:
 	var low: float = 0.0
@@ -627,7 +635,7 @@ func toggle_grab() -> void:
 		return
 	var dist: float = 125.0
 	for e in enemies:
-		if e.alive and pos.distance_to(e.pos) < dist:
+		if e.alive and can_grab_target(e) and pos.distance_to(e.pos) < dist:
 			dist = pos.distance_to(e.pos)
 			held = e
 			held.hit_pause = 0.0
@@ -678,12 +686,12 @@ func update_held(dt: float) -> void:
 			if other == w or not other.alive or other.flying: continue
 			var other_rect: Rect2 = other.rect
 			if r.intersects(other_rect):
-				other.hp -= v.length() * 0.19
+				if not other.fixed: other.hp -= v.length() * 0.19
 				if other.hp <= 0: break_wall(other, v.normalized(), v.length())
 				break_wall(w, v.normalized(), v.length())
 				break
 		if not w.alive: continue
-		if r.end.y >= FLOOR or r.position.x < 0 or r.end.x > SIZE.x or r.position.y < 0:
+		if r.end.y >= world_floor or r.position.x < 0 or r.end.x > world_size.x or r.position.y < 0:
 			break_wall(w, v.normalized(), v.length())
 		w.rect = r
 		w.vel = v
@@ -709,13 +717,13 @@ func update_wrecks(dt: float) -> void:
 		v.y += 720.0 * dt
 		v *= exp(-dt * 0.45)
 		var next: Vector2 = p + v * dt
-		if next.y > FLOOR - r:
-			next.y = FLOOR - r
+		if next.y > world_floor - r:
+			next.y = world_floor - r
 			v.y = -absf(v.y) * 0.28 if absf(v.y) > 70.0 else 0.0
 			v.x *= exp(-dt * 7.0)
 			w.spin *= exp(-dt * 7.0)
-		if next.x < r or next.x > SIZE.x - r:
-			next.x = clampf(next.x, r, SIZE.x - r)
+		if next.x < r or next.x > world_size.x - r:
+			next.x = clampf(next.x, r, world_size.x - r)
 			v.x *= -0.28
 		if next.y < r:
 			next.y = r
@@ -744,8 +752,8 @@ func update_debris(dt: float) -> void:
 		var p: Vector2 = d.pos
 		v.y += 720 * dt
 		p += v * dt
-		if p.y > FLOOR:
-			p.y = FLOOR
+		if p.y > world_floor:
+			p.y = world_floor
 			v.y *= -0.32
 			v.x *= 0.7
 		d.vel = v
@@ -772,19 +780,19 @@ func _draw() -> void:
 		var h: float = 140 + (i * 93 % 190)
 		draw_rect(Rect2(x, s.y - h - 40 + cam.y * 0.10, 120, h + 100), Color("19232d"))
 	draw_set_transform(-cam + shake_offset)
-	for x in range(0, int(SIZE.x) + 1, 100):
-		draw_line(Vector2(x, 0), Vector2(x, FLOOR), Color(0.5, 0.6, 0.7, 0.045))
-	for y in range(0, int(FLOOR), 100):
-		draw_line(Vector2(0, y), Vector2(SIZE.x, y), Color(0.5, 0.6, 0.7, 0.045))
-	draw_rect(Rect2(0, FLOOR, SIZE.x, SIZE.y - FLOOR), Color("242b30"))
-	draw_line(Vector2(0, FLOOR), Vector2(SIZE.x, FLOOR), Color("65747c"), 3)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(SIZE.x, FLOOR)), Color("4b5d67"), false, 2)
+	for x in range(0, int(world_size.x) + 1, 100):
+		draw_line(Vector2(x, 0), Vector2(x, world_floor), Color(0.5, 0.6, 0.7, 0.045))
+	for y in range(0, int(world_floor), 100):
+		draw_line(Vector2(0, y), Vector2(world_size.x, y), Color(0.5, 0.6, 0.7, 0.045))
+	draw_rect(Rect2(0, world_floor, world_size.x, world_size.y - world_floor), Color("242b30"))
+	draw_line(Vector2(0, world_floor), Vector2(world_size.x, world_floor), Color("65747c"), 3)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(world_size.x, world_floor)), Color("4b5d67"), false, 2)
 	for w in walls:
 		if not w.alive: continue
 		var r: Rect2 = w.rect
 		var colors: Array[Color] = [Color("846f58"), Color("596775"), Color("42515e")]
-		draw_rect(r, colors[w.material])
-		draw_rect(r, Color("9aabb7"), false, 1)
+		draw_rect(r, Color("303943") if w.fixed else colors[w.material])
+		draw_rect(r, Color("596776") if w.fixed else Color("9aabb7"), false, 1)
 		var ratio: float = w.hp / w.max
 		if ratio < 0.95: draw_rect(Rect2(r.position, Vector2(r.size.x * ratio, 3)), GOLD)
 		if w.movable: draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color("b7a68a"), 2)
@@ -800,8 +808,9 @@ func _draw() -> void:
 	for w in wrecks:
 		draw_wreck(w)
 	for b in bullets:
-		draw_circle(b.pos, 3, GOLD)
-		draw_line(b.pos, b.pos - b.vel * 0.015, GOLD, 2)
+		var shot_color: Color = b.get("color", GOLD)
+		draw_circle(b.pos, 4.5 if b.has("damage") else 3.0, shot_color)
+		draw_line(b.pos, b.pos - b.vel * 0.015, shot_color, 2)
 	for e in enemies:
 		if e.alive: draw_enemy(e)
 	for i in range(trail.size() - 1):

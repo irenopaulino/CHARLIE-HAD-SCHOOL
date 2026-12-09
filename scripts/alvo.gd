@@ -16,6 +16,10 @@ var stun: float = 0.0
 var flash: float = 0.0
 var phase: float = 0.0
 var alive: bool = true
+# Campaign metadata; the lab keeps the default role and behavior.
+var role: String = ""
+var encounter: int = -1
+var region: Rect2 = Rect2()
 
 func _init(p: Vector2, k: int) -> void:
 	pos = p
