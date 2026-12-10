@@ -63,7 +63,7 @@ func reset() -> void:
 	level_seconds = 0.0
 	finished = false
 	pos = Vector2(250, 600)
-	cam = (pos - screen_size() * 0.5).clamp(Vector2.ZERO, (world_size - screen_size()).max(Vector2.ZERO))
+	cam = (pos - PRESENTATION_REF * 0.5).clamp(Vector2.ZERO, (world_size - PRESENTATION_REF).max(Vector2.ZERO))
 	build_level()
 	spawn_group([0, 1, 0, 3], INTRO_ZONE, 0)
 	save_checkpoint()
@@ -365,7 +365,7 @@ func restore_checkpoint() -> void:
 	camera_kick = Vector2.ZERO
 	camera_lead = Vector2.ZERO
 	visual_angle = 0.0
-	cam = (pos - screen_size() * 0.5).clamp(Vector2.ZERO, (world_size - screen_size()).max(Vector2.ZERO))
+	cam = (pos - PRESENTATION_REF * 0.5).clamp(Vector2.ZERO, (world_size - PRESENTATION_REF).max(Vector2.ZERO))
 	for p in power_loops: p.stop()
 	for p in audio: p.stop()
 	touch_positions.clear()
@@ -427,6 +427,9 @@ func update_weapons(dt: float) -> void:
 		break_wall(relay, aim, 300.0, false)
 
 func _physics_process(dt: float) -> void:
+	if presentation_open:
+		queue_redraw()
+		return
 	var raw_dt: float = dt
 	dt = sd_world_dt(dt)
 	notice_time = maxf(0.0, notice_time - dt)
@@ -550,7 +553,7 @@ func update_enemies(dt: float) -> void:
 		var direction: Vector2 = (pos - e.pos).normalized()
 		if direction == Vector2.ZERO: direction = Vector2.UP
 		var muzzle: Vector2 = e.pos + direction * (e.radius + 5.0)
-		var visible: bool = Rect2(cam, screen_size()).grow(-22.0).has_point(e.pos)
+		var visible: bool = presentation_attack_visible(e.pos)
 		var eligible: bool = visible and e.stun <= 0.0 and e.pos.distance_to(pos) < (1100.0 if boss else 850.0) and not line_blocked(muzzle, pos)
 		if e.attack_windup > 0.0:
 			if not eligible:
@@ -627,7 +630,7 @@ func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: floa
 
 func update_missile_corridor(dt: float) -> void:
 	if stage != 4 or not gate_closed("puzzle"): return
-	var visible: bool = Rect2(cam, screen_size()).grow(-22.0).has_point(MISSILE_LAUNCHER)
+	var visible: bool = presentation_attack_visible(MISSILE_LAUNCHER)
 	var offset: Vector2 = pos - MISSILE_LAUNCHER
 	if not visible or pos.x < 6700.0 or offset.length() < 140.0 or offset.length() > 850.0 or line_blocked(MISSILE_LAUNCHER, pos):
 		missile_clock = maxf(missile_clock, 0.65)

@@ -73,6 +73,26 @@ var right_id: int = -1
 var laser_id: int = -1
 var lightning_id: int = -1
 var touch_mode: bool = false
+const PRESENTATION_REF := Vector2(1152, 648)
+const PRESENTATION_PATH := "user://presentation.cfg"
+const PRESENTATION_ZOOMS := [0.9, 1.0, 1.1]
+var presentation_camera: int = 1
+var presentation_camera_chosen: bool = false
+# Three fixed positions per hand, no independent spacing.
+var presentation_hands: Array[int] = [1, 1]
+var presentation_saved_hands: Array[int] = [1, 1]
+var presentation_saved_camera: int = 1
+var presentation_saved_camera_chosen: bool = false
+const PRESENTATION_HAND_OFFSETS := [Vector2(64, 0), Vector2.ZERO, Vector2(0, -64)]
+var presentation_zoom: float = 1.0
+const presentation_controls: float = 1.0
+const presentation_opacity: float = 1.0
+const presentation_shake: float = 1.0
+var presentation_open: bool = false
+var presentation_pointer: int = -1
+var presentation_mouse: bool = false
+var presentation_pressed_choice: int = -1
+var presentation_auto_touch: bool = false
 var previous_boost: bool = false
 var segment_direction: Vector2 = Vector2.ZERO
 var segment_charge: float = 0.0
@@ -178,7 +198,9 @@ func _ready() -> void:
 		add_child(p)
 		audio.append(p)
 	setup_power_audio()
-	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+	presentation_auto_touch = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+	presentation_load()
+	presentation_apply()
 	reset()
 
 func reset() -> void:
@@ -316,21 +338,192 @@ func haptic(power: float) -> void:
 	Input.vibrate_handheld(int(12.0 + 24.0 * power), clampf(power * 0.7, 0.0, 1.0))
 	last_haptic = time
 
+func presentation_apply() -> void:
+	touch_mode = presentation_auto_touch
+	if not presentation_camera_chosen: presentation_camera = 2 if touch_mode else 1
+	presentation_zoom = PRESENTATION_ZOOMS[presentation_camera]
+
+func presentation_load() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var cfg := ConfigFile.new()
+	if cfg.load(PRESENTATION_PATH) != OK: return
+	presentation_camera_chosen = cfg.has_section_key("presets", "camera")
+	presentation_camera = clampi(int(cfg.get_value("presets", "camera", 1)), 0, 2)
+	for hand in range(2):
+		var inward: int = int(cfg.get_value("presets", "shift_%d" % (hand * 2), 0))
+		var upward: int = int(cfg.get_value("presets", "shift_%d" % (hand * 2 + 1), 0))
+		var migrated: int = 2 if upward > inward else (0 if inward > 0 else 1)
+		presentation_hands[hand] = clampi(int(cfg.get_value("presets", "hand_%d" % hand, migrated)), 0, 2)
+
+func presentation_save() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var cfg := ConfigFile.new()
+	cfg.set_value("presets", "camera", presentation_camera)
+	for hand in range(2):
+		cfg.set_value("presets", "hand_%d" % hand, presentation_hands[hand])
+	cfg.save(PRESENTATION_PATH)
+
+func presentation_button() -> Rect2:
+	return Rect2(Vector2(screen_size().x * 0.5 - 75.0, 12.0), Vector2(150, 44))
+
+func presentation_panel() -> Rect2:
+	return Rect2((screen_size() - Vector2(720, 430)) * 0.5, Vector2(720, 430))
+
+func presentation_choice_rect(row: int, k: int) -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(24 + k * 226, 72 + row * 96), Vector2(220, 62))
+
+func presentation_done_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(366, 358), Vector2(330, 48))
+
+func presentation_cancel_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(24, 358), Vector2(330, 48))
+
+func presentation_preset_offset(left: bool, preset: int) -> Vector2:
+	var offset: Vector2 = PRESENTATION_HAND_OFFSETS[preset]
+	return Vector2(offset.x if left else -offset.x, offset.y)
+
+func presentation_hand_offset(left: bool) -> Vector2:
+	return presentation_preset_offset(left, presentation_hands[0 if left else 1])
+
+func presentation_stick_center(left: bool, s: Vector2) -> Vector2:
+	var base := Vector2(112, s.y - 112) if left else s - Vector2(112, 112)
+	return base + presentation_hand_offset(left)
+
+func presentation_adjusted_power(k: int, s: Vector2) -> Vector2:
+	return presentation_button_center(k, s) + presentation_hand_offset(false)
+
+func presentation_debug_x() -> float:
+	return screen_size().x - 252.0
+
+func presentation_choice_at(point: Vector2) -> int:
+	if not presentation_open:
+		return 10 if presentation_button().has_point(point) else -1
+	for row in range(3):
+		for k in range(3):
+			if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
+	if presentation_done_rect().has_point(point): return 9
+	if presentation_cancel_rect().has_point(point): return 11
+	return -1
+
+func presentation_toggle() -> void:
+	if sd_state != 0: return
+	if presentation_open:
+		presentation_cancel()
+		return
+	presentation_saved_camera = presentation_camera
+	presentation_saved_camera_chosen = presentation_camera_chosen
+	presentation_saved_hands.assign(presentation_hands)
+	presentation_open = true
+	sd_clear_controls()
+	dash_option_touches.clear()
+	dash_option_mouse = false
+	instant_option_mouse = false
+	instant_speed_mouse = 0
+	queue_redraw()
+
+func presentation_cancel() -> void:
+	presentation_camera = presentation_saved_camera
+	presentation_camera_chosen = presentation_saved_camera_chosen
+	presentation_hands.assign(presentation_saved_hands)
+	presentation_apply()
+	presentation_open = false
+	queue_redraw()
+
+func presentation_confirm() -> void:
+	presentation_save()
+	presentation_open = false
+	queue_redraw()
+
+func presentation_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_F2 or (presentation_open and event.physical_keycode == KEY_ESCAPE)):
+		presentation_toggle()
+		return true
+	if sd_state != 0 and not presentation_open: return false
+	var id: int = -1
+	var point := Vector2.ZERO
+	var down: bool = false
+	var up: bool = false
+	var canceled: bool = false
+	if event is InputEventScreenTouch:
+		id = event.index
+		point = event.position
+		down = event.pressed
+		up = not down
+		canceled = event.canceled
+	elif event is InputEventScreenDrag:
+		id = event.index
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		id = -2
+		point = event.position
+		down = event.pressed
+		up = not down
+	elif event is InputEventMouseMotion and presentation_mouse:
+		return true
+	else:
+		return presentation_open
+	if down and presentation_pointer == -1 and (presentation_open or presentation_button().has_point(point)):
+		presentation_pointer = id
+		presentation_mouse = id == -2
+		presentation_pressed_choice = presentation_choice_at(point)
+		if id >= 0:
+			presentation_auto_touch = true
+			presentation_apply()
+		return true
+	if id == presentation_pointer and id != -1:
+		if up:
+			var choice: int = presentation_pressed_choice
+			presentation_pointer = -1
+			presentation_mouse = false
+			presentation_pressed_choice = -1
+			if canceled or choice != presentation_choice_at(point): return true
+			if choice >= 0 and choice < 3:
+				presentation_camera = choice
+				presentation_camera_chosen = true
+				presentation_apply()
+			elif choice >= 3 and choice < 9:
+				var hand: int = floori(float(choice - 3) / 3.0)
+				presentation_hands[hand] = (choice - 3) % 3
+			elif choice == 9: presentation_confirm()
+			elif choice == 10: presentation_toggle()
+			elif choice == 11: presentation_cancel()
+			queue_redraw()
+		return true
+	return presentation_open
+
+func presentation_visible_size() -> Vector2:
+	return screen_size() / presentation_zoom
+
+func presentation_origin() -> Vector2:
+	var s := presentation_visible_size()
+	var limit := (world_size - s).max(Vector2.ZERO)
+	var origin := (cam + PRESENTATION_REF * 0.5 - s * 0.5).clamp(Vector2.ZERO, limit)
+	return origin.clamp((pos - s * 0.83).clamp(Vector2.ZERO, limit), (pos - s * 0.17).clamp(Vector2.ZERO, limit))
+
+func presentation_attack_visible(at: Vector2) -> bool:
+	# A wider monitor cannot activate extra threats; a cropped view cannot fire unseen.
+	return Rect2(cam, PRESENTATION_REF).grow(-22.0).has_point(at) and Rect2(presentation_origin(), presentation_visible_size()).grow(-22.0).has_point(at)
+
+func presentation_particle_ratio() -> float:
+	return 0.75 if touch_mode else 1.0
+
 func screen_size() -> Vector2:
 	return get_viewport_rect().size
 
 func left_center() -> Vector2:
-	return Vector2(112, screen_size().y - 112)
+	return presentation_stick_center(true, screen_size())
 
 func right_center() -> Vector2:
-	return screen_size() - Vector2(112, 112)
+	return presentation_stick_center(false, screen_size())
 
-func button_center(k: int) -> Vector2:
-	var s: Vector2 = screen_size()
+# Preserve main's approved power layout; all three powers belong to the right hand.
+func presentation_button_center(k: int, s: Vector2) -> Vector2:
 	match k:
 		0: return s - Vector2(245, 146)
 		1: return s - Vector2(177, 250)
 		_: return s - Vector2(75, 255)
+
+func button_center(k: int) -> Vector2:
+	return presentation_adjusted_power(k, screen_size())
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):
@@ -421,6 +614,9 @@ func display_hint() -> String:
 	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
 
 func _input(event: InputEvent) -> void:
+	if presentation_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if sd_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -501,7 +697,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
-		touch_mode = true
+		presentation_auto_touch = true
+		presentation_apply()
 		var id: int = event.index
 		var point: Vector2 = event.position
 		if event.pressed:
@@ -570,7 +767,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
 			elif d.length() > 18:
 				aim = d.normalized()
-	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(get_global_mouse_position()) or instant_speed_mouse != 0 or instant_speed_mode(get_global_mouse_position()) != 0 or sd_mouse_block
+	var mouse_on_ui: bool = presentation_mouse or presentation_open or presentation_button().has_point(get_global_mouse_position()) or (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(get_global_mouse_position()) or instant_speed_mouse != 0 or instant_speed_mode(get_global_mouse_position()) != 0 or sd_mouse_block
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
@@ -596,6 +793,9 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	return move
 
 func _physics_process(delta: float) -> void:
+	if presentation_open:
+		queue_redraw()
+		return
 	var real_dt: float = delta
 	sd_fx_clock += real_dt
 	sd_shake = move_toward(sd_shake, 0.0, real_dt * (42.0 if sd_state == 2 else 68.0))
@@ -852,7 +1052,7 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 	return next_motion
 
 func update_camera(dt: float) -> void:
-	var s: Vector2 = screen_size()
+	var s: Vector2 = PRESENTATION_REF
 	# The instant mode reverses too quickly for a large velocity-driven lookahead.
 	var lead_limit: float = 0.04 if instant_dash and boost else 0.18
 	var lead: Vector2 = (vel * 0.12).clamp(-s * lead_limit, s * lead_limit) * camera_fx_scale
@@ -927,9 +1127,13 @@ func ring(at: Vector2, radius: float, color: Color, hold: float = 0.0) -> void:
 	rings.append({"pos": at, "radius": radius, "life": 0.3, "color": color, "hold": hold + 0.025 if hold > 0.0 else 0.0})
 
 func burst(at: Vector2, impulse: Vector2, color: Color, count: int) -> void:
+	var budget: int = maxi(1, roundi(count * presentation_particle_ratio()))
 	for i in range(count):
+		# Consume identical RNG samples even at low detail.
+		var particle := {"pos": at, "vel": impulse + Vector2.from_angle(randf() * TAU) * randf_range(100, 450), "life": randf_range(0.45, 1.7), "size": randf_range(2, 9), "color": color}
+		if i >= budget: continue
 		if debris.size() >= 450: debris.pop_front()
-		debris.append({"pos": at, "vel": impulse + Vector2.from_angle(randf() * TAU) * randf_range(100, 450), "life": randf_range(0.45, 1.7), "size": randf_range(2, 9), "color": color})
+		debris.append(particle)
 
 func break_wall(w: Dictionary, direction: Vector2, force: float, kinetic_contact: bool = true) -> void:
 	if not w.alive or w.fixed or (w.get("laser_only", false) and kinetic_contact): return
@@ -1465,12 +1669,12 @@ func sd_button() -> Vector2:
 
 func sd_draw_scale() -> float:
 	if sd_state == 2: return sd_zoom
-	return lerpf(1.0, sd_zoom, sd_mix)
+	return lerpf(presentation_zoom, sd_zoom, sd_mix)
 
 func sd_draw_offset() -> Vector2:
 	# Lock the planning view; lingering impact shake must never move the aim.
 	if sd_state == 2: return -sd_origin * sd_zoom
-	var origin: Vector2 = cam.lerp(sd_origin, sd_mix)
+	var origin: Vector2 = presentation_origin().lerp(sd_origin, sd_mix)
 	var cinematic: Vector2 = Vector2(sin(sd_fx_clock * 93.0), cos(sd_fx_clock * 117.0)) * sd_shake + sd_kick
 	return -origin * sd_draw_scale() + shake_offset * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale
 
@@ -2087,6 +2291,9 @@ func sd_world_update(dt: float, real_dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		presentation_pointer = -1
+		presentation_mouse = false
+		presentation_pressed_choice = -1
 		if sd_state != 0 or sd_armed != -1: sd_cancel()
 		sd_mix = 0.0
 		sd_ui.clear()

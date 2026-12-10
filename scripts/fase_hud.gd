@@ -54,3 +54,4 @@ func _draw() -> void:
 	draw_fullscreen_control()
 	draw_dash_option()
 	draw_super_dash()
+	draw_presentation()

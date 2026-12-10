@@ -46,6 +46,59 @@ func run() -> void:
 	touch(game, 5, area.get_center(), false)
 	check(game.fullscreen_touch_id == -1 and not game.touch_positions.has(5), "fullscreen touch release cleans state")
 	check(game.pos == start_pos and game.health == start_health and game.stage == 0, "display toggle does not reset gameplay")
+	var cal: Rect2 = game.presentation_button()
+	check(not cal.intersects(area), "calibrator is separate from fullscreen")
+	touch(game, 6, cal.get_center(), true)
+	touch(game, 6, cal.get_center(), false)
+	check(game.presentation_open and game.left_id == -1 and game.right_id == -1, "calibrator consumes touch and opens")
+	for k in range(3):
+		var pick: Rect2 = game.presentation_choice_rect(0, k)
+		touch(game, 7, pick.get_center(), true)
+		touch(game, 7, pick.get_center(), false)
+		check(game.presentation_camera == k and is_equal_approx(game.presentation_zoom, game.PRESENTATION_ZOOMS[k]), "camera preset %d" % k)
+		check(game.pos == start_pos and game.health == start_health, "camera preserves state")
+		var wp := Vector2(300, 480)
+		check(game.sd_screen_to_world(game.sd_world_to_screen(wp)).distance_to(wp) < 0.01, "preset transforms round trip")
+	for hand in range(2):
+		for k in range(3):
+			var pick: Rect2 = game.presentation_choice_rect(hand + 1, k)
+			touch(game, 8, pick.get_center(), true)
+			touch(game, 8, pick.get_center(), false)
+			check(game.presentation_hands[hand] == k, "fixed hand preset")
+			for size in [Vector2(1152, 648), Vector2(1440, 648), Vector2(1152, 864)]:
+				var left: Vector2 = game.presentation_stick_center(true, size)
+				var right: Vector2 = game.presentation_stick_center(false, size)
+				for power in range(3):
+					var at: Vector2 = game.presentation_adjusted_power(power, size)
+					check(Rect2(Vector2.ZERO, size).encloses(Rect2(at - Vector2.ONE * 45, Vector2.ONE * 90)), "preset power inside viewport")
+					check(at.distance_to(left) > 115.0 and at.distance_to(right) > 115.0, "power separate from sticks")
+					check(at.distance_to(left + Vector2(0, -168)) > 93.0, "power separate from super dash")
+	for left_preset in range(3):
+		for right_preset in range(3):
+			game.presentation_hands[0] = left_preset
+			game.presentation_hands[1] = right_preset
+			var s: Vector2 = game.screen_size()
+			var left: Vector2 = game.left_center()
+			var right: Vector2 = game.right_center()
+			for power in range(3):
+				var at: Vector2 = game.button_center(power)
+				check(at.distance_to(left) > 115.0 and at.distance_to(right) > 115.0, "main power clear of both sticks")
+				for j in range(power + 1, 3):
+					check(at.distance_to(game.button_center(j)) > 90.0, "main power buttons separate")
+	var done: Rect2 = game.presentation_done_rect()
+	touch(game, 8, done.get_center(), true)
+	touch(game, 8, done.get_center(), false)
+	check(not game.presentation_open and game.stage == 0, "save without resetting campaign")
+	touch(game, 6, cal.get_center(), true)
+	touch(game, 6, cal.get_center(), false)
+	var changed: Rect2 = game.presentation_choice_rect(2, 0)
+	touch(game, 8, changed.get_center(), true)
+	touch(game, 8, changed.get_center(), false)
+	check(game.presentation_hands[1] == 0, "preview alternate hand preset")
+	var cancel: Rect2 = game.presentation_cancel_rect()
+	touch(game, 8, cancel.get_center(), true)
+	touch(game, 8, cancel.get_center(), false)
+	check(not game.presentation_open and game.presentation_hands[1] == 2, "cancel restores saved hand preset")
 	var preset := ConfigFile.new()
 	check(preset.load("res://export_presets.cfg") == OK and preset.get_value("preset.0.options", "html/canvas_resize_policy", -1) == 2, "web adaptive canvas preset")
 	game.queue_free()

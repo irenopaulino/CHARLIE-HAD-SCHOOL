@@ -54,6 +54,7 @@ func _draw() -> void:
 	draw_fullscreen_control()
 	draw_dash_option()
 	draw_super_dash()
+	draw_presentation()
 
 func draw_dash_option() -> void:
 	var rect: Rect2 = game.dash_option_rect()
@@ -171,3 +172,32 @@ func draw_super_dash() -> void:
 	draw_rect(rect, Color("654734") if game.super_dash_enabled else Color("35424e"))
 	draw_rect(rect, Color("9eabb9"), false, 1.0)
 	center_label(rect.get_center(), "SUPER DASH: ON" if game.super_dash_enabled else "SUPER DASH: OFF", 14)
+
+func draw_presentation() -> void:
+	if game.sd_state != 0: return
+	var button: Rect2 = game.presentation_button()
+	draw_rect(button, Color("35424e"))
+	draw_rect(button, Color("9eabb9"), false, 1)
+	center_label(button.get_center(), "CALIBRAR / F2", 15)
+	if not game.presentation_open: return
+	var panel: Rect2 = game.presentation_panel()
+	draw_rect(panel, Color("17212b"))
+	draw_rect(panel, Color("9eabb9"), false, 2)
+	center_label(panel.position + Vector2(360, 24), "CONTROLES E CAMERA", 24)
+	var rows := ["CAMERA", "MAO ESQUERDA", "MAO DIREITA"]
+	var names := [["AMPLA", "DESKTOP", "MOBILE"], ["INTERNO", "EXTERNO", "ALTO"]]
+	for row in range(3):
+		var first: Rect2 = game.presentation_choice_rect(row, 0)
+		label(first.position + Vector2(0, -9), rows[row], 16, Color("aebdca"))
+		for k in range(3):
+			var r: Rect2 = game.presentation_choice_rect(row, k)
+			var active: bool = k == (game.presentation_camera if row == 0 else game.presentation_hands[row - 1])
+			draw_rect(r, Color("304e45") if active else Color("253340"))
+			draw_rect(r, Color("b4dbcd") if active else Color("566674"), false, 2)
+			center_label(r.get_center(), names[0 if row == 0 else 1][k], 20)
+	var cancel: Rect2 = game.presentation_cancel_rect()
+	var done: Rect2 = game.presentation_done_rect()
+	draw_rect(cancel, Color("35424e"))
+	draw_rect(done, Color("375448"))
+	center_label(cancel.get_center(), "CANCELAR", 19)
+	center_label(done.get_center(), "SALVAR E VOLTAR", 19)
