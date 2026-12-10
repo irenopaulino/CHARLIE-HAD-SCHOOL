@@ -555,7 +555,7 @@ func enemy_air_separation(e) -> Vector2:
 func enemy_motion_goal(e) -> Vector2:
 	var id: String = enemy_profile_id(e)
 	var profile: Dictionary = AI_PROFILES[id]
-	var radius_vector := Vector2.ONE*e.radius
+	var radius_vector: Vector2 = Vector2.ONE*float(e.radius)
 	var low: Vector2 = e.region.position+radius_vector
 	var high: Vector2 = e.region.end-radius_vector
 	var pursuit: Vector2 = pos.clamp(low,high)
