@@ -111,9 +111,11 @@ const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
 const SD_DRAG_GAIN: float = 6.0 # virtual mouse units per logical touch unit
 # Spatial anti-jitter in finger coordinates, never time smoothing.
-const SD_DRAG_JITTER: float = 1.1
-const SD_DRAG_MICRO: float = 0.45
+const SD_DRAG_JITTER: float = 3.2
+const SD_DRAG_REST: float = 2.0
+const SD_DRAG_MICRO: float = 0.65
 const SD_DRAG_FAST: float = 4.0
+const SD_DRAG_TURN_DOT: float = 0.60
 # Purely cosmetic anticipation frames, in real seconds and logical screen units.
 const SD_GHOST_SPACING: float = 24.0
 const SD_GHOST_LIFE: float = 0.38
@@ -1815,15 +1817,18 @@ func sd_reset_drag_filter() -> void:
 
 func sd_filter_drag(delta: Vector2) -> Vector2:
 	if delta.length_squared() <= 0.000001: return Vector2.ZERO
-	# A clear deliberate sweep/turn retains the approved raw mouse response.
+	# Keep the stronger corridor active even in fast forward drags.
+	# Only unmistakable turns/reversals bypass it; no angular quantization.
 	if delta.length() >= SD_DRAG_FAST:
-		sd_drag_axis = delta.normalized()
-		sd_drag_residual = Vector2.ZERO
-		return delta
+		var direction: Vector2 = delta.normalized()
+		if sd_drag_axis == Vector2.ZERO or direction.dot(sd_drag_axis) < SD_DRAG_TURN_DOT:
+			sd_drag_axis = direction
+			sd_drag_residual = Vector2.ZERO
+			return delta
 	var pending: Vector2 = sd_drag_residual + delta
 	if sd_drag_axis == Vector2.ZERO:
-		# Suppress tiny oscillations at rest; slow purposeful input accumulates.
-		if pending.length() <= SD_DRAG_JITTER:
+		# Suppress resting oscillations; slow purposeful input accumulates.
+		if pending.length() <= SD_DRAG_REST:
 			sd_drag_residual = pending
 			return Vector2.ZERO
 		sd_drag_axis = pending.normalized()
