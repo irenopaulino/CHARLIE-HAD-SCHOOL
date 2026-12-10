@@ -110,6 +110,7 @@ const SD_PREVIEW_SPEED: float = 1100.0
 const SD_STICK_DEADZONE: float = 0.12
 const SD_PASS_RADIUS: float = 72.0
 const SD_REENGAGE_ANGLE: float = 20.0 # degrees; rejects thumb jitter while latched
+const SD_CONTACT_LOCK: float = 0.08 # real seconds, planning only
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
@@ -117,6 +118,7 @@ var sd_cursor: Vector2 = Vector2.ZERO
 var sd_preview_trail: Array[Vector2] = []
 var sd_preview_dir: Vector2 = Vector2.UP
 var sd_latch_dir: Vector2 = Vector2.ZERO
+var sd_contact_left: float = 0.0
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1323,6 +1325,7 @@ func sd_cancel() -> void:
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
 	sd_latch_dir = Vector2.ZERO
+	sd_contact_left = 0.0
 	sd_preview_trail.clear()
 	sd_armed = -1
 	sd_pointer = -1
@@ -1544,6 +1547,7 @@ func sd_start_plan() -> void:
 	sd_preview_trail.append(sd_cursor)
 	sd_preview_dir = Vector2.UP
 	sd_latch_dir = Vector2.ZERO
+	sd_contact_left = 0.0
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1652,7 +1656,7 @@ func sd_tick(dt: float) -> void:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
 		if sd_latch_dir != Vector2.ZERO and not sd_targets.is_empty() and sd_candidate(sd_targets.back()):
 			sd_cursor = sd_targets.back().pos
-		if stick.length() > SD_STICK_DEADZONE: sd_steer(stick, dt)
+		sd_steer(stick, dt)
 		if sd_plan_left <= 0.0: sd_execute()
 	elif sd_state == 3:
 		sd_run_left -= dt
@@ -1732,8 +1736,15 @@ func sd_stick_throttle(magnitude: float) -> float:
 	return normalized
 
 func sd_steer(stick: Vector2, dt: float) -> void:
+	# Brief input lock at contact, using unscaled planning time even at neutral.
+	if dt <= 0.0: return
+	if sd_contact_left > 0.0:
+		var blocked: float = minf(dt, sd_contact_left)
+		sd_contact_left = maxf(0.0, sd_contact_left - blocked)
+		dt -= blocked
+		if dt <= 0.00001: return
 	var magnitude: float = stick.length()
-	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0: return
+	if magnitude <= SD_STICK_DEADZONE: return
 	var direction: Vector2 = stick / magnitude
 	# A selected robot is a hard stop, even if the stick stays deflected.
 	if sd_latch_dir != Vector2.ZERO:
@@ -1750,6 +1761,7 @@ func sd_steer(stick: Vector2, dt: float) -> void:
 	if sd_select_segment(old_screen, next_screen):
 		sd_cursor = sd_targets.back().pos
 		sd_latch_dir = direction
+		sd_contact_left = SD_CONTACT_LOCK
 	else:
 		sd_cursor = sd_screen_to_world(next_screen)
 	sd_preview_trail.append(sd_cursor)
