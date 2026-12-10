@@ -64,6 +64,7 @@ var arcs: Array[Vector2] = []
 var beam_end: Vector2 = Vector2.ZERO
 var held = null
 var held_wall: int = -1
+var sf = preload("res://scripts/superforca.gd").new()
 var touch_origins: Dictionary = {}
 var touch_positions: Dictionary = {}
 var left_id: int = -1
@@ -167,6 +168,7 @@ var sd_audio: Array[AudioStreamPlayer] = []
 var sd_voice: int = 0
 
 func _ready() -> void:
+	sf.game = self
 	audio_output_enabled = DisplayServer.get_name() != "headless"
 	for i in range(6):
 		var p := AudioStreamPlayer.new()
@@ -337,6 +339,7 @@ func dash_option_rect() -> Rect2:
 	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
+	sf.reset()
 	surface_contacts.clear()
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
@@ -540,6 +543,7 @@ func _physics_process(delta: float) -> void:
 		sd_world_update(world_dt, real_dt)
 		return
 	var movement: Vector2 = read_controls(delta)
+	sf.message_left = maxf(0.0, sf.message_left - delta)
 	dash_travel_protected = false
 	laser_block_time = maxf(0.0, laser_block_time - delta)
 	var new_segment: bool = false
@@ -867,6 +871,7 @@ func update_enemies(dt: float) -> void:
 		if e == held:
 			e.hit_pause = 0.0
 			continue
+		if e.throw_active: continue
 		if e.hit_pause > 0.0001:
 			e.hit_pause = maxf(0.0, e.hit_pause - dt)
 			continue
@@ -1035,41 +1040,14 @@ func ray_rect(origin: Vector2, direction: Vector2, r: Rect2, maximum: float) -> 
 	return low
 
 func toggle_grab() -> void:
-	if held != null:
-		held.vel = aim * 1550.0 + vel * 0.45
-		held.stun = 0.9
-		held = null
-		sound(dash_sound, -15)
-		return
-	if held_wall >= 0:
-		walls[held_wall].vel = aim * 1450.0 + vel * 0.45
-		walls[held_wall].flying = true
-		held_wall = -1
-		sound(dash_sound, -15)
-		return
-	var dist: float = 125.0
-	for e in enemies:
-		if e.alive and e.role != "magnetic" and can_grab_target(e) and pos.distance_to(e.pos) < dist:
-			dist = pos.distance_to(e.pos)
-			held = e
-			held.hit_pause = 0.0
-	for i in range(walls.size()):
-		var w: Dictionary = walls[i]
-		var r: Rect2 = w.rect
-		if w.alive and w.movable and pos.distance_to(r.get_center()) < dist:
-			dist = pos.distance_to(r.get_center())
-			held = null
-			held_wall = i
-	if held_wall >= 0: walls[held_wall].flying = true
+	sf.toggle()
 
 func update_held(dt: float) -> void:
-	if held != null:
-		if not held.alive: held = null
-		else:
-			held.pos = pos + aim * (held.radius + 29.0)
-			held.vel = Vector2.ZERO
+	sf.carry()
+	sf.flights(dt)
+	# Ordinary dash-induced secondary impacts stay separate.
 	for e in enemies:
-		if not e.alive or e == held or e.hit_pause > 0.0001 or e.stun <= 0 or e.vel.length() < 500: continue
+		if not e.alive or e == held or e.throw_active or e.hit_pause > 0.0001 or e.stun <= 0 or e.vel.length() < 500: continue
 		for other in enemies:
 			if other == e or not other.alive or other == held or other.impact_lock > 0: continue
 			if other.pos.distance_to(e.pos) < other.radius + e.radius:
@@ -1078,50 +1056,27 @@ func update_held(dt: float) -> void:
 				impact(other.pos, 0.6, GOLD, enemy_impact_pause(other.kind, 0.6), other, e.vel)
 				e.vel *= 0.55
 				break
-	for i in range(walls.size()):
-		var w: Dictionary = walls[i]
-		if not w.alive or not w.flying: continue
-		var r: Rect2 = w.rect
-		if i == held_wall:
-			w.rect = Rect2(pos + aim * 55 - r.size * 0.5, r.size)
-			continue
-		var v: Vector2 = w.vel
-		v.y += 800 * dt
-		var old_center: Vector2 = r.get_center()
-		r.position += v * dt
-		for e in enemies:
-			if not e.alive or e == held: continue
-			if segment_distance(old_center, r.get_center(), e.pos) < e.radius + r.size.x * 0.5:
-				hurt(e, v.length() * 0.27, v * 0.6 / e.mass)
-				break_wall(w, v.normalized(), v.length())
-				break
-		if not w.alive: continue
-		for other in walls:
-			if other == w or not other.alive or other.flying: continue
-			var other_rect: Rect2 = other.rect
-			if r.intersects(other_rect):
-				if not other.fixed and not other.get("laser_only", false): other.hp -= v.length() * 0.19
-				if other.hp <= 0: break_wall(other, v.normalized(), v.length())
-				break_wall(w, v.normalized(), v.length())
-				break
-		if not w.alive: continue
-		if r.end.y >= world_floor or r.position.x < 0 or r.end.x > world_size.x or r.position.y < 0:
-			break_wall(w, v.normalized(), v.length())
-		w.rect = r
-		w.vel = v
 
-# Wrecks are cosmetic physics: no extra damage or active AI.
 func spawn_wreck(e) -> void:
-	if wrecks.size() >= MAX_WRECKS: wrecks.pop_front()
+	if wrecks.size() >= MAX_WRECKS:
+		var discard: int = -1
+		for i in range(wrecks.size()):
+			if not is_same(wrecks[i], sf.held_wreck) and not wrecks[i].get("throw_active", false):
+				discard = i
+				break
+		if discard < 0: return
+		wrecks.remove_at(discard)
 	var color: Color = Color("687c88")
 	if e.kind == 2: color = Color("927d60")
 	if e.kind == 3: color = Color("7399a4")
-	wrecks.append({"pos": e.pos, "vel": e.vel.limit_length(1500.0), "radius": e.radius, "mass": e.mass, "color": color, "life": WRECK_LIFETIME, "angle": 0.0, "spin": clampf(e.vel.x / 100.0, -9.0, 9.0), "heat": e.heat, "electric": e.electric})
+	wrecks.append({"pos": e.pos, "vel": e.vel.limit_length(1500.0), "radius": e.radius, "mass": e.mass, "color": color, "life": WRECK_LIFETIME, "angle": 0.0, "spin": clampf(e.vel.x / 100.0, -9.0, 9.0), "heat": e.heat, "electric": e.electric, "grabbable": e.kind == 2 and e.role != "colossus" and e.role != "magnetic"})
 
 func update_wrecks(dt: float) -> void:
 	for i in range(wrecks.size() - 1, -1, -1):
 		var w: Dictionary = wrecks[i]
+		if not sf.held_wreck.is_empty() and is_same(w, sf.held_wreck): continue
 		w.life -= dt
+		if w.get("throw_active", false) and w.life > 0.0: continue
 		if w.life <= 0.0:
 			wrecks.remove_at(i)
 			continue
@@ -1263,7 +1218,7 @@ func _draw() -> void:
 		for i in range(arcs.size() - 1): draw_arc_lightning(arcs[i], arcs[i + 1], i)
 	sd_draw_energy()
 	draw_player()
-	if held != null: draw_line(pos, held.pos, Color(1, 0.8, 0.5, 0.35), 2)
+	if sd_state == 0: sf.draw_feedback()
 	draw_set_transform(Vector2.ZERO)
 
 func draw_wreck(w: Dictionary) -> void:
@@ -1481,7 +1436,7 @@ func sd_ground() -> float:
 
 func sd_can_start() -> bool:
 	if not super_dash_enabled or sd_state != 0 or not sd_allowed(): return false
-	if held != null or held_wall >= 0:
+	if sf.holding():
 		sd_notice("SOLTE O OBJETO PRIMEIRO")
 		return false
 	if sd_ground() - pos.y < 65.0:
@@ -1983,6 +1938,7 @@ func sd_finish() -> void:
 
 func sd_world_update(dt: float, real_dt: float) -> void:
 	update_enemies(dt)
+	sf.flights(dt)
 	update_debris(dt)
 	update_wrecks(dt)
 	update_bullets(dt)

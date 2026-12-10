@@ -523,6 +523,7 @@ func update_enemies(dt: float) -> void:
 		if e == held:
 			e.hit_pause = 0.0
 			continue
+		if e.throw_active: continue
 		if e.hit_pause > 0.0001:
 			e.hit_pause = maxf(0.0, e.hit_pause - dt)
 			continue

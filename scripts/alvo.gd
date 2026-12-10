@@ -18,6 +18,8 @@ var stun: float = 0.0
 var flash: float = 0.0
 var phase: float = 0.0
 var alive: bool = true
+var throw_active: bool = false
+var throw_hits: Dictionary = {}
 # Campaign metadata; the lab keeps the default role and behavior.
 var role: String = ""
 var encounter: int = -1

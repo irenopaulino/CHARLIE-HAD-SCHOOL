@@ -31,10 +31,12 @@ func _draw() -> void:
 		draw_joystick(game.right_center(), game.right_id, "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
-		draw_power(game.button_center(2), "LANCAR" if game.held != null or game.held_wall >= 0 else "AGARRAR", game.held != null or game.held_wall >= 0, Color("ffc079"))
+		draw_power(game.button_center(2), "LANCAR" if game.sf.holding() else "AGARRAR", game.sf.holding(), Color("ffc079"))
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
 		center_label(Vector2(s.x * 0.5, s.y - 27), "WASD: levitar  |  SHIFT: meteoro  |  MOUSE E/D: laser/raio  |  E: agarrar  |  R: reiniciar", 14)
+	if game.sf.message_left > 0.0 and game.death_timer < 0.0 and not game.finished:
+		center_label(Vector2(s.x / 2, 118), game.sf.message, 15, Color("ffc079"))
 	if game.notice_time > 0.0 and game.death_timer < 0.0 and not game.finished:
 		center_label(Vector2(s.x * 0.5, 145), game.notice, 21, Color("ffc079"))
 	if game.damage_flash > 0.0:

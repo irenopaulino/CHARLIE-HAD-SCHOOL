@@ -34,7 +34,7 @@ func _draw() -> void:
 		draw_joystick(game.right_center(), game.right_id, "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
-		draw_power(game.button_center(2), "LANCAR" if game.held != null or game.held_wall >= 0 else "AGARRAR", game.held != null or game.held_wall >= 0, Color("ffc079"))
+		draw_power(game.button_center(2), "LANCAR" if game.sf.holding() else "AGARRAR", game.sf.holding(), Color("ffc079"))
 		center_label(Vector2(s.x / 2, s.y - 24), "Arraste os poderes para mirar  /  Force o analógico direito para acelerar", 14, Color("c3d1dd"))
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
@@ -47,7 +47,7 @@ func _draw() -> void:
 	draw_circle(p, 3.5, Color.WHITE)
 	for e in game.enemies:
 		if e.alive: draw_circle(map.position + e.pos / game.SIZE * map.size, 2.0, Color("ff7569"))
-	if game.held != null or game.held_wall >= 0:
+	if game.sf.holding():
 		center_label(Vector2(s.x / 2, 26), "OBJETO CAPTURADO — E / AGARRAR PARA LANCAR", 16, Color("ffc079"))
 	if game.enemies.is_empty():
 		center_label(Vector2(s.x / 2, 90), "ARENA LIMPA  /  PROXIMA ONDA", 22, Color("ffc079"))

@@ -1,0 +1,395 @@
+extends RefCounted
+# Superstrength: manual grab, carry and physically swept throws.
+var game
+var held_wreck: Dictionary = {}
+var message: String = ""
+var message_left: float = 0.0
+const REACH: float = 125.0
+const MIN_HIT: float = 420.0
+const MAX_SPEED: float = 2250.0
+const GOLD = Color("ffc079")
+
+func reset() -> void:
+	held_wreck = {}
+	message = ""
+	message_left = 0.0
+
+func holding() -> bool:
+	return (game.held != null and game.held.alive) or (game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive) or not held_wreck.is_empty()
+
+func note(value: String) -> void:
+	message = value
+	message_left = 0.8
+
+func direction() -> Vector2:
+	var right: Vector2 = game.joy(game.right_id)
+	if right.length() > 0.12: return right.normalized()
+	var left: Vector2 = game.joy(game.left_id)
+	if left.length() > 0.1: return left.normalized()
+	var aim: Vector2 = game.aim
+	return aim.normalized() if aim.length_squared() > 0.001 else Vector2.RIGHT
+
+func mass_of(w: Dictionary) -> float:
+	return clampf(w.rect.size.x * w.rect.size.y / 2200.0 * (1.0 + float(w.material) * 0.45), 0.6, 5.0)
+
+func visible(from: Vector2, to: Vector2, ignore: int = -1) -> bool:
+	var delta: Vector2 = to - from
+	var length: float = delta.length()
+	if length <= 0.001: return true
+	for i in range(game.walls.size()):
+		if i == ignore: continue
+		var w: Dictionary = game.walls[i]
+		if not w.alive or w.flying: continue
+		var hit: float = game.ray_rect(from, delta / length, w.rect, length)
+		if hit >= 0.0 and hit < length - 0.01: return false
+	return true
+
+func score(at: Vector2, aim: Vector2) -> float:
+	var offset: Vector2 = at - game.pos
+	var distance: float = offset.length()
+	if distance > REACH: return INF
+	return distance + (1.0 - offset.normalized().dot(aim)) * 38.0
+
+func candidate() -> Dictionary:
+	var aim: Vector2 = direction()
+	var best: Dictionary = {}
+	var cost: float = INF
+	for e in game.enemies:
+		if not e.alive or e.role == "magnetic" or not game.can_grab_target(e): continue
+		var value: float = score(e.pos, aim)
+		if value < cost and visible(game.pos, e.pos):
+			cost = value
+			best = {"kind": "robot", "actor": e, "pos": e.pos, "radius": e.radius}
+	for i in range(game.walls.size()):
+		var w: Dictionary = game.walls[i]
+		if not w.alive or not w.movable or w.fixed or w.get("laser_only", false): continue
+		var at: Vector2 = w.rect.get_center()
+		var value: float = score(at, aim)
+		if value < cost and visible(game.pos, at, i):
+			cost = value
+			best = {"kind": "object", "index": i, "pos": at, "radius": w.rect.size.length() * 0.5}
+	for w in game.wrecks:
+		if not w.get("grabbable", false): continue
+		var value: float = score(w.pos, aim)
+		if value < cost and visible(game.pos, w.pos):
+			cost = value
+			best = {"kind": "wreck", "wreck": w, "pos": w.pos, "radius": w.radius * 0.65}
+	return best
+
+func launch_velocity(mass: float, base: float) -> Vector2:
+	var speed: float = base / pow(maxf(1.0, mass), 0.18)
+	return (direction() * speed + game.vel * 0.45).limit_length(MAX_SPEED)
+
+func release_fx(at: Vector2, velocity: Vector2, mass: float) -> void:
+	var dir: Vector2 = velocity.normalized()
+	game.ring(at, 45.0 + minf(mass, 5.0) * 8.0, GOLD)
+	game.burst(at, -dir * 120.0, GOLD, 7)
+	game.sound(game.dash_sound, -9.0, clampf(1.20 - mass * 0.10, 0.65, 1.15))
+	game.sound(game.impact_sound, -23.0, clampf(1.10 - mass * 0.06, 0.72, 1.1))
+	game.camera_kick = (game.camera_kick - dir * 3.0).limit_length(10.0)
+	game.haptic(0.55)
+	note("ARREMESSO")
+
+func toggle() -> void:
+	if game.held != null:
+		var actor = game.held
+		game.held = null
+		if not actor.alive: return
+		actor.vel = launch_velocity(actor.mass, 1700.0)
+		actor.stun = maxf(actor.stun, 0.9)
+		actor.hit_pause = 0.0
+		actor.throw_active = true
+		actor.throw_hits.clear()
+		release_fx(actor.pos, actor.vel, actor.mass)
+		return
+	if game.held_wall >= 0:
+		var index: int = game.held_wall
+		game.held_wall = -1
+		if index >= game.walls.size() or not game.walls[index].alive: return
+		var w: Dictionary = game.walls[index]
+		var mass: float = mass_of(w)
+		w.vel = launch_velocity(mass, 1650.0)
+		w.flying = true
+		w.throw_hits = {}
+		release_fx(w.rect.get_center(), w.vel, mass)
+		return
+	if not held_wreck.is_empty():
+		var w: Dictionary = held_wreck
+		held_wreck = {}
+		w.vel = launch_velocity(w.mass, 1650.0)
+		w.throw_active = true
+		w.throw_hits = {}
+		w.life = game.WRECK_LIFETIME
+		w.spin = clampf(w.vel.x / 90.0, -12.0, 12.0)
+		release_fx(w.pos, w.vel, w.mass)
+		return
+	var picked: Dictionary = candidate()
+	if picked.is_empty():
+		note("SEM ALVO AO ALCANCE")
+		return
+	match picked.kind:
+		"robot":
+			game.held = picked.actor
+			game.held.vel = Vector2.ZERO
+			game.held.throw_active = false
+			game.held.throw_hits.clear()
+			game.held.hit_pause = 0.0
+			game.held.attack_windup = 0.0
+		"object":
+			game.held_wall = picked.index
+			game.walls[game.held_wall].flying = true
+			game.walls[game.held_wall].vel = Vector2.ZERO
+			game.walls[game.held_wall].throw_hits = {}
+		"wreck":
+			held_wreck = picked.wreck
+			held_wreck.throw_active = false
+			held_wreck.vel = Vector2.ZERO
+			held_wreck.throw_hits = {}
+	game.ring(picked.pos, picked.radius + 22.0, GOLD)
+	game.sound(game.impact_sound, -15.0, 1.24)
+	game.haptic(0.48)
+	note("ROBO AGARRADO" if picked.kind == "robot" else ("CARCACA AGARRADA" if picked.kind == "wreck" else "OBJETO AGARRADO"))
+	carry()
+
+func expanded(w: Dictionary, half: Vector2) -> Rect2:
+	return Rect2(w.rect.position - half, w.rect.size + half * 2.0)
+
+func carry_clear(from: Vector2, to: Vector2, half: Vector2, ignore: int) -> bool:
+	if to.x < half.x or to.y < half.y or to.x > game.world_size.x - half.x or to.y > game.world_floor - half.y: return false
+	if not visible(game.pos, to, ignore): return false
+	for i in range(game.walls.size()):
+		if i == ignore: continue
+		var w: Dictionary = game.walls[i]
+		if not w.alive or w.flying: continue
+		var bounds: Rect2 = expanded(w, half)
+		if bounds.grow(-0.05).has_point(to): return false
+		var hit: Vector3 = game.player_wall_hit(from, to - from, bounds)
+		if hit.x <= 1.0 and from.distance_to(to) > 0.01: return false
+	return true
+
+func carry_position(from: Vector2, half: Vector2, ignore: int = -1) -> Vector2:
+	var aim: Vector2 = direction()
+	var distance: float = maxf(half.x, half.y) + game.PLAYER_R + 12.0
+	for angle in [0.0, -0.65, 0.65, -1.35, 1.35, PI]:
+		var to: Vector2 = game.pos + aim.rotated(angle) * distance
+		if carry_clear(from, to, half, ignore): return to
+	return from
+
+func carry() -> void:
+	if game.held != null:
+		var e = game.held
+		if not e.alive: game.held = null
+		else:
+			e.pos = carry_position(e.pos, Vector2.ONE * e.radius)
+			e.vel = Vector2.ZERO
+			e.attack_windup = 0.0
+			if game.pos.distance_to(e.pos) > REACH + e.radius or not visible(game.pos, e.pos):
+				e.stun = maxf(e.stun, 0.3)
+				game.held = null
+				note("OBJETO SOLTO")
+	if game.held_wall >= 0:
+		var i: int = game.held_wall
+		if i >= game.walls.size() or not game.walls[i].alive: game.held_wall = -1
+		else:
+			var w: Dictionary = game.walls[i]
+			var half: Vector2 = w.rect.size * 0.5
+			var at: Vector2 = carry_position(w.rect.get_center(), half, i)
+			w.rect = Rect2(at - half, w.rect.size)
+			if game.pos.distance_to(at) > REACH + maxf(half.x, half.y) or not visible(game.pos, at, i):
+				w.vel = Vector2.ZERO
+				w.throw_hits = {}
+				game.held_wall = -1
+				note("OBJETO SOLTO")
+	if not held_wreck.is_empty():
+		held_wreck.pos = carry_position(held_wreck.pos, Vector2.ONE * float(held_wreck.radius) * 0.65)
+		held_wreck.vel = Vector2.ZERO
+		held_wreck.life = game.WRECK_LIFETIME
+		if game.pos.distance_to(held_wreck.pos) > REACH + float(held_wreck.radius) or not visible(game.pos, held_wreck.pos):
+			held_wreck = {}
+			note("OBJETO SOLTO")
+
+# Earliest swept contact. Solid geometry wins ties against robots.
+func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: int, hits: Dictionary) -> Dictionary:
+	var result: Dictionary = {"fraction": 2.0, "kind": "", "normal": Vector2.ZERO}
+	for axis in range(2):
+		var amount: float = motion[axis]
+		if absf(amount) < 0.000001: continue
+		var limit: float = (game.world_size.x if axis == 0 else game.world_floor) - half[axis] if amount > 0.0 else half[axis]
+		var fraction: float = (limit - start[axis]) / amount
+		if fraction >= -0.0001 and fraction <= 1.0 and fraction < result.fraction:
+			var normal: Vector2 = Vector2.ZERO
+			normal[axis] = -signf(amount)
+			result = {"fraction": maxf(0.0, fraction), "kind": "edge", "normal": normal}
+	for i in range(game.walls.size()):
+		if i == source_wall: continue
+		var w: Dictionary = game.walls[i]
+		if not w.alive or w.flying: continue
+		var hit: Vector3 = game.player_wall_hit(start, motion, expanded(w, half))
+		if hit.x <= 1.0 and hit.x < result.fraction:
+			result = {"fraction": hit.x, "kind": "wall", "normal": Vector2(hit.y, hit.z), "index": i}
+	var length: float = motion.length()
+	if length <= 0.001: return result
+	for e in game.enemies:
+		if not e.alive or e == source or e == game.held or hits.has(e.get_instance_id()): continue
+		if e.role != "magnetic" and e.impact_lock > 0.0: continue
+		var hit: float = game.ray_circle(start, motion / length, e.pos, e.radius + maxf(half.x, half.y), length)
+		if hit >= 0.0 and hit / length < result.fraction:
+			var normal: Vector2 = (start + motion * (hit / length) - e.pos).normalized()
+			if normal == Vector2.ZERO: normal = -motion.normalized()
+			result = {"fraction": hit / length, "kind": "robot", "normal": normal, "actor": e}
+	return result
+
+func damage(speed: float, mass: float) -> float:
+	return clampf(45.0 + 200.0 * mass * pow(speed / 1550.0, 2.0), 45.0, 650.0)
+
+func contact(at: Vector2, speed: float, mass: float, dir: Vector2, target = null, material: int = 2) -> void:
+	var power: float = clampf(speed / 1800.0 * sqrt(mass), 0.25, 1.0)
+	var color: Color = [Color("ae916f"), Color("9aabb7"), GOLD][clampi(material, 0, 2)]
+	var pause: float = game.enemy_impact_pause(target.kind, power) if target != null else 0.0
+	game.impact(at, power, color, pause, target, dir)
+	game.burst(at, dir * speed * 0.18, color, 5 + int(power * 9.0))
+	if power > 0.65:
+		game.sound(game.impact_sound, -14.0, 0.65 + float(material) * 0.12)
+		game.haptic(power)
+
+func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: float, source, source_wall: int, hits: Dictionary) -> Dictionary:
+	var at: Vector2 = start
+	var v: Vector2 = velocity.limit_length(MAX_SPEED)
+	var left: float = dt
+	var self_damage: float = 0.0
+	var hard_stop: bool = false
+	for iteration in range(6):
+		if left <= 0.00001 or v.length_squared() <= 1.0: break
+		var travel: Vector2 = v * left
+		var hit: Dictionary = trace(at, travel, half, source, source_wall, hits)
+		if hit.fraction > 1.0:
+			at += travel
+			break
+		at += travel * float(hit.fraction)
+		left *= 1.0 - float(hit.fraction)
+		var speed: float = v.length()
+		var dir: Vector2 = v.normalized()
+		var normal: Vector2 = hit.normal
+		if hit.kind == "robot":
+			var e = hit.actor
+			if e.role == "magnetic":
+				contact(at, speed, mass, dir)
+				v = v.bounce(normal) * 0.26 if v.dot(normal) < 0.0 else -v * 0.26
+				at += normal * 0.05
+				hard_stop = true
+				break
+			hits[e.get_instance_id()] = true
+			if speed < MIN_HIT: continue
+			var transferred: Vector2 = v * clampf(0.70 * mass / maxf(e.mass, 0.5), 0.22, 0.95)
+			e.impact_lock = 0.25
+			game.hurt(e, damage(speed, mass), transferred)
+			contact(at, speed, mass, dir, e)
+			if e.alive and game.can_grab_target(e) and e.vel.length() > 600.0:
+				e.throw_active = true
+				e.throw_hits.clear()
+				if source != null: e.throw_hits[source.get_instance_id()] = true
+				e.stun = maxf(e.stun, 0.8)
+				e.attack_windup = 0.0
+			self_damage += damage(speed, minf(e.mass, mass)) * 0.16
+			v *= clampf(0.80 - e.mass / (mass + e.mass) * 0.35, 0.42, 0.78)
+			continue
+		var normal_speed: float = maxf(0.0, -v.dot(normal))
+		if hit.kind == "wall":
+			var w: Dictionary = game.walls[hit.index]
+			if normal_speed >= MIN_HIT and not w.fixed and not w.get("laser_only", false):
+				w.hp -= damage(normal_speed, mass)
+				if w.hp <= 0.0:
+					game.break_wall(w, dir, speed)
+					v *= 0.76
+					self_damage += 12.0
+					continue
+		if normal_speed >= MIN_HIT:
+			var material: int = int(game.walls[hit.index].material) if hit.kind == "wall" else 2
+			contact(at, normal_speed, mass, dir, null, material)
+			self_damage += damage(normal_speed, mass) * 0.28
+			hard_stop = true
+		v = v.slide(normal) * 0.67 + normal * normal_speed * 0.24
+		at += normal * 0.05
+		if source_wall >= 0 and hard_stop: break
+	return {"pos": at, "vel": v, "damage": self_damage, "hard_stop": hard_stop}
+
+func flights(dt: float) -> void:
+	for e in game.enemies:
+		if not e.alive or e == game.held or not e.throw_active: continue
+		if e.hit_pause > 0.0001:
+			e.hit_pause = maxf(0.0, e.hit_pause - dt)
+			continue
+		var gravity: float = 450.0 if e.kind in [0, 3] else 850.0
+		e.vel = (e.vel + Vector2(0.0, gravity * dt)) * exp(-dt * 0.45)
+		var result: Dictionary = flight(e.pos, e.vel, Vector2.ONE * e.radius, e.mass, dt, e, -1, e.throw_hits)
+		e.pos = result.pos
+		e.vel = result.vel
+		if result.damage > 0.0: game.hurt(e, result.damage)
+		if e.vel.length() < MIN_HIT or not e.alive:
+			e.throw_active = false
+			e.throw_hits.clear()
+			e.stun = maxf(e.stun, 0.35)
+	for i in range(game.walls.size()):
+		var w: Dictionary = game.walls[i]
+		if not w.alive or not w.flying or i == game.held_wall: continue
+		var v: Vector2 = (w.vel + Vector2(0.0, 800.0 * dt)) * exp(-dt * 0.38)
+		var hits: Dictionary = w.get("throw_hits", {})
+		var half: Vector2 = w.rect.size * 0.5
+		var result: Dictionary = flight(w.rect.get_center(), v, half, mass_of(w), dt, null, i, hits)
+		w.throw_hits = hits
+		w.rect = Rect2(result.pos - half, w.rect.size)
+		w.vel = result.vel
+		if result.hard_stop:
+			game.break_wall(w, v.normalized(), v.length())
+		elif w.vel.length() < 100.0 and w.rect.end.y >= game.world_floor - 1.0:
+			w.flying = false
+			w.vel = Vector2.ZERO
+	for w in game.wrecks.duplicate():
+		if not w.get("throw_active", false): continue
+		var v: Vector2 = (w.vel + Vector2(0.0, 720.0 * dt)) * exp(-dt * 0.45)
+		var hits: Dictionary = w.get("throw_hits", {})
+		var result: Dictionary = flight(w.pos, v, Vector2.ONE * float(w.radius) * 0.65, w.mass, dt, null, -1, hits)
+		w.pos = result.pos
+		w.vel = result.vel
+		w.throw_hits = hits
+		w.angle += w.spin * dt
+		if w.vel.length() < MIN_HIT: w.throw_active = false
+
+func draw_feedback() -> void:
+	var at: Vector2 = Vector2.ZERO
+	var radius: float = 0.0
+	if game.held != null and game.held.alive:
+		at = game.held.pos
+		radius = game.held.radius
+	elif game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive:
+		at = game.walls[game.held_wall].rect.get_center()
+		radius = game.walls[game.held_wall].rect.size.length() * 0.5
+	elif not held_wreck.is_empty():
+		at = held_wreck.pos
+		radius = float(held_wreck.radius) * 0.65
+	else:
+		var picked: Dictionary = candidate()
+		if not picked.is_empty():
+			for i in range(4):
+				var angle: float = float(i) * PI * 0.5 + 0.24
+				game.draw_arc(picked.pos, picked.radius + 5.0, angle, angle + 0.58, 8, Color(1.0, 0.75, 0.46, 0.55), 1.5)
+	if radius > 0.0 and holding():
+		var dir: Vector2 = (at - game.pos).normalized()
+		var hand: Vector2 = at - dir * minf(radius, maxf(0.0, at.distance_to(game.pos) - 8.0))
+		game.draw_line(game.pos + dir * 7.0, hand, Color("5e6871"), 5.0, true)
+		game.draw_circle(hand, 4.0, Color("d0b6a3"))
+		game.draw_arc(at, radius + 4.0, dir.angle() + PI - 0.5, dir.angle() + PI + 0.5, 12, GOLD, 2.0)
+		var aim: Vector2 = direction()
+		var tip: Vector2 = at + aim * (radius + 27.0)
+		game.draw_line(tip - aim * 13.0, tip, GOLD, 2.0, true)
+		game.draw_polyline(PackedVector2Array([tip - aim * 7.0 + aim.orthogonal() * 5.0, tip, tip - aim * 7.0 - aim.orthogonal() * 5.0]), GOLD, 2.0, true)
+	for e in game.enemies:
+		if e.alive and e.throw_active and e.vel.length() > MIN_HIT:
+			game.draw_line(e.pos - e.vel.normalized() * e.radius, e.pos - e.vel * 0.042, Color(1.0, 0.75, 0.46, 0.32), 4.0, true)
+	for i in range(game.walls.size()):
+		var w: Dictionary = game.walls[i]
+		if w.alive and w.flying and i != game.held_wall and w.vel.length() > MIN_HIT:
+			game.draw_line(w.rect.get_center(), w.rect.get_center() - w.vel * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
+	for w in game.wrecks:
+		if w.get("throw_active", false):
+			game.draw_line(w.pos, w.pos - w.vel * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
