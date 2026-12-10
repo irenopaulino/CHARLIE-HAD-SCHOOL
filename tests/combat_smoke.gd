@@ -32,8 +32,20 @@ func run() -> void:
 	var game = scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
+	check(game.instant_dash and not game.segmented_dash and game.active_dash_speed() == 9000.0, "campaign starts with instant dash enabled")
 	game.enemies.clear()
 	game.walls.clear()
+	game.pos = Vector2(500, 400)
+	var startup_right: Vector2 = game.right_center()
+	touch(game, 2, startup_right, true)
+	drag(game, 2, startup_right + Vector2(10, 0))
+	game._physics_process(DT)
+	check(is_equal_approx(game.vel.x, 9000.0) and is_equal_approx(game.pos.x, 650.0), "first dash without any setting uses 9000 u/s")
+	touch(game, 2, startup_right, false)
+	var startup_option: Vector2 = game.instant_option_rect().get_center()
+	touch(game, 8, startup_option, true)
+	touch(game, 8, startup_option, false)
+	check(not game.instant_dash and not game.segmented_dash, "old continuous dash remains selectable")
 	game.pos = Vector2(500, 400)
 	game.aim = Vector2.RIGHT
 	game.laser = true
@@ -66,7 +78,7 @@ func run() -> void:
 	game.boost = false
 	game.hit_grace = 0.0
 	var option: Vector2 = game.dash_option_rect().get_center()
-	check(not game.segmented_dash, "original dash default")
+	check(not game.segmented_dash and not game.instant_dash, "original dash selected for regression")
 	touch(game, 8, option, true)
 	drag(game, 8, option + Vector2(3, 0))
 	touch(game, 8, option, false)

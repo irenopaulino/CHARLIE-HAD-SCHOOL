@@ -31,7 +31,7 @@ func _draw() -> void:
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	if game.touch_mode:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
-		draw_joystick(game.right_center(), game.right_id, "METEORO", Color("ff6c62"))
+		draw_joystick(game.right_center(), game.right_id, "DASH %d" % roundi(game.instant_dash_speed) if game.instant_dash else "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
 		draw_power(game.button_center(2), "PRESO" if game.sf.holding() else ("CAPTURAR" if game.sf.armed() else "AGARRAR"), game.sf.holding() or game.sf.armed(), Color("ffc079"))
