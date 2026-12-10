@@ -84,14 +84,42 @@ func run() -> void:
 	touch(game, 2, right, true)
 	drag(game, 2, right + Vector2(66, 0))
 	game._physics_process(DT)
-	check(not first.alive and second.alive and game.vel == Vector2.ZERO and game.segment_wait, "segmented dash stops at closest target regardless of array order")
+	check(not first.alive and second.alive and game.vel == Vector2.ZERO and game.segment_wait, "impact dash stops at closest target regardless of array order")
 	var stop: Vector2 = game.pos
 	game._physics_process(DT)
 	check(game.pos == stop and second.alive, "held direction does not restart dash")
+	# A new target can be struck on the very next physics tick, no timer.
+	var third = Alvo.new(stop + Vector2(0, 48), 0)
+	third.region = first.region
+	third.attack = 100.0
+	game.enemies.append(third)
 	drag(game, 2, right + Vector2(0, 66))
 	game._physics_process(DT)
-	check(game.pos.y > stop.y and not game.segment_wait, "direction change launches new straight segment")
+	check(game.pos.y > stop.y and not third.alive and game.segment_wait and game.vel == Vector2.ZERO, "new direction immediately hits and stops at next robot")
+	stop = game.pos
+	var fourth = Alvo.new(stop + Vector2(0, 48), 0)
+	fourth.region = first.region
+	fourth.attack = 100.0
+	game.enemies.append(fourth)
+	# Neutral and re-engage between ticks: same direction is allowed.
+	drag(game, 2, right)
+	drag(game, 2, right + Vector2(0, 66))
+	game._physics_process(DT)
+	check(game.pos.y > stop.y and not fourth.alive and game.segment_wait, "same direction relaunch after neutral without delay")
+	# Test physical release/repress, then steering mid-flight with no impact.
 	touch(game, 2, right, false)
+	game.enemies.clear()
+	touch(game, 2, right, true)
+	drag(game, 2, right + Vector2(66, 0))
+	game._physics_process(DT)
+	check(game.vel.x > 0.0 and not game.segment_wait, "release and repress immediately relaunches")
+	var before_turn: Vector2 = game.pos
+	drag(game, 2, right + Vector2(0, -66))
+	game._physics_process(DT)
+	check(game.vel.y < -1.0 and game.pos.y < before_turn.y and not game.segment_wait, "dash is steerable mid-flight without collision")
+	touch(game, 2, right, false)
+	third = null
+	fourth = null
 	touch(game, 8, option, true)
 	touch(game, 8, option, false)
 	check(not game.segmented_dash, "mode switches back to continuous dash")
