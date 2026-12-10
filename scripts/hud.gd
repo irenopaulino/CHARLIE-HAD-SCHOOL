@@ -93,7 +93,11 @@ func draw_super_dash() -> void:
 	if game.sd_state == 2:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.05, 0.10, 0.19))
 		var ink := Color("ff4848")
-		# Keep ordered target confirmations, without drawing previous route segments.
+		# Draw the confirmed route as straight connections, never the freehand detours.
+		var confirmed: PackedVector2Array = game.sd_confirmed_screen_points()
+		if confirmed.size() >= 2:
+			draw_polyline(confirmed, ink, 2.0, true)
+		# Ordered target confirmations.
 		for i in range(game.sd_targets.size()):
 			var e = game.sd_targets[i]
 			if not e.alive: continue
@@ -101,18 +105,12 @@ func draw_super_dash() -> void:
 			var radius: float = maxf(18.0, e.radius * game.sd_draw_scale() + 7.0)
 			draw_arc(p, radius, 0.0, TAU, 32, Color(1.0, 0.28, 0.28, 0.8), 2.0, true)
 			center_label(p + Vector2(0, -radius - 12.0), str(i + 1), 18, ink)
-		# Visual tether only. The line itself never selects enemies.
-		# Only the manually moved tip can capture; no historical trail or beam glow.
-		var anchor: Vector2 = game.sd_world_to_screen(game.sd_aim_anchor())
+		# During drawing the line follows the pen's actual path, including curves.
+		# It is NOT a straight arm rotating around the last robot.
+		var stroke: PackedVector2Array = game.sd_stroke_screen_points()
+		if stroke.size() >= 2:
+			draw_polyline(stroke, Color(ink, 0.75), 2.0, true)
 		var cursor: Vector2 = game.sd_aim_screen()
-		var segment: Vector2 = cursor - anchor
-		if segment.length() > 0.5:
-			draw_line(anchor, cursor, Color(ink, 0.86), 2.0, true)
-			draw_circle(anchor, 3.0, ink)
-			var forward: Vector2 = segment.normalized()
-			var side: Vector2 = forward.orthogonal()
-			var tail: Vector2 = cursor - forward * minf(18.0, segment.length())
-			draw_colored_polygon(PackedVector2Array([cursor, cursor - forward * minf(5.0, segment.length()) + side * 4.0, tail, cursor - forward * minf(5.0, segment.length()) - side * 4.0]), Color(0.82, 0.10, 0.16, 0.78))
 		draw_circle(cursor, 5.0, ink)
 		draw_circle(cursor, 2.0, Color("ffd0d0"))
 		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "PLANEJE O PERCURSO", ink)

@@ -114,6 +114,8 @@ var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
+# Only the unconfirmed freehand stroke; confirmed route is sd_targets.
+var sd_stroke: PackedVector2Array = PackedVector2Array()
 var sd_tip_attached: bool = false
 var sd_capture_stick: Vector2 = Vector2.ZERO
 var sd_fx_clock: float = 0.0
@@ -1324,6 +1326,7 @@ func sd_cancel() -> void:
 	sd_tip_attached = false
 	sd_capture_stick = Vector2.ZERO
 	sd_tip_world = pos
+	sd_stroke.clear()
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1541,6 +1544,7 @@ func sd_start_plan() -> void:
 	sd_shake = 0.0
 	sd_kick = Vector2.ZERO
 	sd_tip_world = pos
+	sd_stroke.clear()
 	sd_tip_attached = false
 	sd_capture_stick = Vector2.ZERO
 	sd_plan_left = SD_DURATION
@@ -1559,7 +1563,7 @@ func sd_path_clear(a: Vector2, b: Vector2, all_walls: bool) -> bool:
 	return true
 
 func sd_select_segment(a: Vector2, b: Vector2) -> bool:
-	# Sweep ONLY the endpoint's displacement this tick, never the displayed tether.
+	# Sweep ONLY the freehand pen's displacement this tick, never a confirmed route segment.
 	var sweep: Vector2 = b - a
 	var length: float = sweep.length()
 	if length < 0.01 or sd_targets.size() >= SD_MAX: return false
@@ -1593,6 +1597,7 @@ func sd_execute() -> void:
 		sd_cancel()
 		return
 	sd_state = 3
+	sd_stroke.clear()
 	sd_shake = maxf(sd_shake, 7.0)
 	sd_index = 0
 	sd_pointer = -1
@@ -1722,17 +1727,31 @@ func sd_stick_throttle(magnitude: float) -> float:
 	var normalized: float = clampf((magnitude - SD_STICK_DEADZONE) / (1.0 - SD_STICK_DEADZONE), 0.0, 1.0)
 	return normalized
 
-# A tether has two distinct endpoints. Only the outer endpoint is controlled.
+# Connect-the-dots: an independent freehand stroke and an ordered straight route.
 func sd_aim_anchor() -> Vector2:
 	for i in range(sd_targets.size() - 1, -1, -1):
 		if sd_candidate(sd_targets[i]): return sd_targets[i].pos
 	return pos
 
 func sd_aim_screen() -> Vector2:
-	# Drawing the tether never changes its outer endpoint.
+	# Rendering never changes the pen position.
 	if sd_tip_attached:
 		return sd_world_to_screen(sd_aim_anchor())
 	return sd_world_to_screen(sd_tip_world)
+
+# Confirmed points alone define execution geometry. The drawn detours are not
+# part of the attack route and are discarded as soon as a robot is captured.
+func sd_confirmed_screen_points() -> PackedVector2Array:
+	var points := PackedVector2Array([sd_world_to_screen(pos)])
+	for e in sd_targets:
+		if sd_candidate(e): points.append(sd_world_to_screen(e.pos))
+	return points
+
+func sd_stroke_screen_points() -> PackedVector2Array:
+	var points := PackedVector2Array([sd_world_to_screen(sd_aim_anchor())])
+	for point in sd_stroke:
+		points.append(sd_world_to_screen(point))
+	return points
 
 func sd_steer(stick: Vector2, dt: float) -> void:
 	var command: Vector2 = stick.limit_length(1.0)
@@ -1758,8 +1777,11 @@ func sd_steer(stick: Vector2, dt: float) -> void:
 		sd_tip_world = sd_aim_anchor()
 		sd_tip_attached = true
 		sd_capture_stick = command
+		# Replace the whole freehand stroke with ONE confirmed straight connection.
+		sd_stroke.clear()
 	else:
 		sd_tip_world = sd_screen_to_world(after)
+		sd_stroke.append(sd_tip_world)
 
 func sd_add_trail() -> void:
 	trail.push_front(pos)
