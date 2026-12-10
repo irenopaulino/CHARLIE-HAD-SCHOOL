@@ -303,14 +303,14 @@ func run() -> void:
 	game.sd_select_segment(screen_b, screen_a)
 	check(game.sd_targets.size() == 2, "revisiting passage cannot duplicate selected robots")
 	check(game.sd_preview_trail.size() >= 2, "stick records a movement trail")
-	var right: Vector2 = game.right_center()
-	touch(game, 7, right, true)
+	var sd_right: Vector2 = game.right_center()
+	touch(game, 7, sd_right, true)
 	check(game.sd_pointer == 7, "right stick captures planning touch")
-	drag(game, 7, right + Vector2(0, -48))
+	drag(game, 7, sd_right + Vector2(0, -48))
 	var before_steer: Vector2 = game.sd_cursor
 	game.sd_tick(DT)
 	check(game.sd_cursor.y < before_steer.y, "right stick immediately changes preview direction")
-	touch(game, 7, right, false)
+	touch(game, 7, sd_right, false)
 	check(game.sd_state == 3, "releasing right stick executes selected passage")
 	for i in range(30):
 		if game.sd_state == 3: game.sd_tick(DT)
