@@ -109,15 +109,13 @@ const SD_DURATION: float = 3.0
 const SD_TIP_SPEED: float = 850.0 # logical screen units per real second
 const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
-const SD_REENGAGE_DELTA: float = 0.08 # fresh stick displacement, independent of tether angle
+const SD_DRAG_GAIN: float = 6.0 # virtual mouse units per logical touch unit
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
 # Only the unconfirmed freehand stroke; confirmed route is sd_targets.
 var sd_stroke: PackedVector2Array = PackedVector2Array()
-var sd_tip_attached: bool = false
-var sd_capture_stick: Vector2 = Vector2.ZERO
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1323,8 +1321,6 @@ func sd_cancel() -> void:
 	sd_state = 0
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
-	sd_tip_attached = false
-	sd_capture_stick = Vector2.ZERO
 	sd_tip_world = pos
 	sd_stroke.clear()
 	sd_armed = -1
@@ -1471,13 +1467,17 @@ func sd_input(event: InputEvent) -> bool:
 		reset()
 		return true
 	if sd_state != 2: return true
-	# The right-hand meteor joystick directly translates the tether endpoint.
+	# The right-hand meteor joystick is a relative virtual mouse during planning.
 	if pressed and sd_pointer == -1 and sd_armed == -1 and point.distance_to(right_center()) <= 105.0:
 		sd_pointer = id
 		touch_origins[id] = point
 		touch_positions[id] = point
 	elif id == sd_pointer and sd_pointer != -1:
-		if dragged: touch_positions[id] = point
+		if dragged:
+			var previous: Vector2 = touch_positions[id]
+			touch_positions[id] = point
+			# Every drag sample is processed once, including fast turns between ticks.
+			sd_move_tip((point - previous) * SD_DRAG_GAIN)
 		if released:
 			touch_origins.erase(id)
 			touch_positions.erase(id)
@@ -1545,8 +1545,6 @@ func sd_start_plan() -> void:
 	sd_kick = Vector2.ZERO
 	sd_tip_world = pos
 	sd_stroke.clear()
-	sd_tip_attached = false
-	sd_capture_stick = Vector2.ZERO
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1562,11 +1560,11 @@ func sd_path_clear(a: Vector2, b: Vector2, all_walls: bool) -> bool:
 		if ray_rect(a, direction, w.rect.grow(PLAYER_R), distance) >= 0.0: return false
 	return true
 
-func sd_select_segment(a: Vector2, b: Vector2) -> bool:
-	# Sweep ONLY the freehand pen's displacement this tick, never a confirmed route segment.
+func sd_select_segment(a: Vector2, b: Vector2) -> float:
+	# Return the first contact distance along the actual cursor motion.
 	var sweep: Vector2 = b - a
 	var length: float = sweep.length()
-	if length < 0.01 or sd_targets.size() >= SD_MAX: return false
+	if length < 0.001 or sd_targets.size() >= SD_MAX: return -1.0
 	var axis: Vector2 = sweep / length
 	var first = null
 	var nearest: float = INF
@@ -1575,7 +1573,6 @@ func sd_select_segment(a: Vector2, b: Vector2) -> bool:
 		if not sd_candidate(e) or sd_targets.has(e): continue
 		var p: Vector2 = sd_world_to_screen(e.pos)
 		if not Rect2(Vector2.ZERO, screen_size()).has_point(p): continue
-		if (p - a).dot(axis) <= 0.0: continue
 		var r: float = maxf(SD_AIM_MIN_RADIUS, e.radius * sd_draw_scale() + 16.0)
 		var hit: float = ray_circle(a, axis, p, r, length)
 		if hit < 0.0 or not sd_path_clear(sd_aim_anchor(), e.pos, false): continue
@@ -1584,12 +1581,12 @@ func sd_select_segment(a: Vector2, b: Vector2) -> bool:
 			first = e
 			nearest = hit
 			nearest_center = center
-	if first == null: return false
+	if first == null: return -1.0
 	sd_targets.append(first)
 	sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
 	ring(first.pos, first.radius + 22.0, Color("ff4848"))
 	haptic(0.25)
-	return true
+	return nearest
 
 func sd_execute() -> void:
 	if sd_targets.is_empty():
@@ -1644,9 +1641,8 @@ func sd_tick(dt: float) -> void:
 		boost = false
 		sd_plan_left = minf(sd_plan_left - dt, float(sd_deadline - Time.get_ticks_msec()) / 1000.0)
 		var stick: Vector2 = Vector2.ZERO
-		if sd_pointer != -1 and touch_origins.has(sd_pointer):
-			stick = ((touch_positions[sd_pointer] - touch_origins[sd_pointer]) / 66.0).limit_length(1.0)
-		elif not touch_mode:
+		# Touch is event-driven; a stationary finger cannot move the cursor.
+		if sd_pointer == -1 and not touch_mode:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
 		sd_steer(stick, dt)
 		if sd_plan_left <= 0.0: sd_execute()
@@ -1734,9 +1730,7 @@ func sd_aim_anchor() -> Vector2:
 	return pos
 
 func sd_aim_screen() -> Vector2:
-	# Rendering never changes the pen position.
-	if sd_tip_attached:
-		return sd_world_to_screen(sd_aim_anchor())
+	# The cursor is never attached to, or repositioned by, a robot.
 	return sd_world_to_screen(sd_tip_world)
 
 # Confirmed points alone define execution geometry. The drawn detours are not
@@ -1753,35 +1747,33 @@ func sd_stroke_screen_points() -> PackedVector2Array:
 		points.append(sd_world_to_screen(point))
 	return points
 
-func sd_steer(stick: Vector2, dt: float) -> void:
-	var command: Vector2 = stick.limit_length(1.0)
-	var magnitude: float = command.length()
-	if dt <= 0.0 or sd_targets.size() >= SD_MAX: return
-	if sd_tip_attached:
-		# A stopped stroke stays stopped with unchanged input. A fresh command
-		# releases it, without consulting the direction of the displayed tether.
-		if magnitude <= SD_STICK_DEADZONE:
-			sd_capture_stick = Vector2.ZERO
-			return
-		if command.distance_to(sd_capture_stick) < SD_REENGAGE_DELTA: return
-		# Rebase ONCE, at the moment of release, even if the robot has moved.
-		sd_tip_world = sd_aim_anchor()
-		sd_tip_attached = false
-	if magnitude <= SD_STICK_DEADZONE: return
-	# Exactly the same Cartesian translation before and after every capture.
-	var before: Vector2 = sd_world_to_screen(sd_tip_world)
-	var delta: Vector2 = command.normalized() * SD_TIP_SPEED * sd_stick_throttle(magnitude) * dt
+# All input devices feed the same relative pointer motion. Capture commits
+# a connection; it never consumes the rest of the gesture or repositions the pen.
+func sd_move_tip(delta: Vector2) -> void:
+	var before: Vector2 = sd_aim_screen()
 	var after: Vector2 = (before + delta).clamp(Vector2.ZERO, screen_size())
 	if before.distance_to(after) <= 0.001: return
-	if sd_select_segment(before, after):
-		sd_tip_world = sd_aim_anchor()
-		sd_tip_attached = true
-		sd_capture_stick = command
-		# Replace the whole freehand stroke with ONE confirmed straight connection.
+	var start: Vector2 = before
+	var axis: Vector2 = (after - before).normalized()
+	# A single fast drag may cross several targets. Process them in encounter order.
+	while sd_targets.size() < SD_MAX and start.distance_to(after) > 0.001:
+		var hit: float = sd_select_segment(start, after)
+		if hit < 0.0: break
+		start += axis * hit
 		sd_stroke.clear()
-	else:
-		sd_tip_world = sd_screen_to_world(after)
-		sd_stroke.append(sd_tip_world)
+	# Preserve exact pointer motion, including the remainder after a capture.
+	sd_tip_world = sd_screen_to_world(after)
+	if sd_stroke.is_empty() and sd_aim_anchor().distance_to(sd_tip_world) < 0.01: return
+	sd_stroke.append(sd_tip_world)
+	# Bound visual history only; it never participates in hit detection or execution.
+	if sd_stroke.size() > 512: sd_stroke.remove_at(0)
+
+func sd_steer(stick: Vector2, dt: float) -> void:
+	# Keyboard fallback: direct velocity, no inertia or target-dependent behavior.
+	var command: Vector2 = stick.limit_length(1.0)
+	var magnitude: float = command.length()
+	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0: return
+	sd_move_tip(command.normalized() * SD_TIP_SPEED * sd_stick_throttle(magnitude) * dt)
 
 func sd_add_trail() -> void:
 	trail.push_front(pos)

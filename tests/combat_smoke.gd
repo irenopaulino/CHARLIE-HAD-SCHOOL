@@ -293,100 +293,82 @@ func run() -> void:
 	var screen_a: Vector2 = game.sd_world_to_screen(sd_a.pos)
 	var screen_b: Vector2 = game.sd_world_to_screen(sd_b.pos)
 	check(game.sd_screen_to_world(screen_a).distance_to(sd_a.pos) < 0.01, "zoom touch transform is invertible")
-	# The endpoint moves in Cartesian coordinates while the origin stays anchored.
+	# Single continuous touch gesture, with relative mouse-style input.
 	var anchor: Vector2 = game.sd_world_to_screen(game.pos)
-	check(game.sd_aim_screen().is_equal_approx(anchor), "aim starts on Charlie")
-	var dir_a: Vector2 = (screen_a - anchor).normalized()
-	var dir_b: Vector2 = (screen_b - screen_a).normalized()
-	# Explicitly place the tip beyond A to test crossing the visual tether only.
-	var beyond_a: Vector2 = screen_a + dir_a * 85.0
-	game.sd_tip_world = game.sd_screen_to_world(beyond_a)
-	game.sd_steer(dir_a.orthogonal(), DT)
-	check(game.sd_targets.is_empty() and game.segment_distance(anchor, game.sd_aim_screen(), screen_a) < 32.0, "robot intersecting tether is not selected when tip misses")
-	game.sd_tip_world = game.pos
-	game.sd_stroke.clear()
-	game.sd_steer(Vector2.LEFT, DT)
-	var first_tip: Vector2 = game.sd_aim_screen()
-	game.sd_steer(Vector2.LEFT, DT)
-	check(game.sd_targets.is_empty() and game.sd_aim_screen().distance_to(first_tip + Vector2.LEFT * game.SD_TIP_SPEED * DT) < 0.05, "held analog translates tip rather than rotating or projecting a ray")
+	check(game.sd_aim_screen().is_equal_approx(anchor), "cursor starts at Charlie")
+	var sd_right: Vector2 = game.right_center()
+	var finger: Vector2 = sd_right
+	touch(game, 7, finger, true)
+	check(game.sd_pointer == 7, "right analog captures one continuous gesture")
+	# A motion to the left is applied once at input time, not every physics tick.
+	finger += Vector2(-30, 0) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
 	var stationary: Vector2 = game.sd_aim_screen()
-	game.sd_steer(Vector2.ZERO, 0.2)
-	check(game.sd_aim_screen().is_equal_approx(stationary), "neutral stops tip without retracting or drifting")
-	game.sd_steer(Vector2.RIGHT, DT)
-	check(game.sd_aim_screen().distance_to(first_tip) < 0.05, "opposite input reverses tip immediately")
-	game.sd_tip_world = game.pos
-	game.sd_stroke.clear()
-	check(game.sd_aim_anchor().is_equal_approx(game.pos), "free tip movement does not move origin")
-	game.sd_steer(dir_a, anchor.distance_to(screen_a) / game.SD_TIP_SPEED)
-	check(game.sd_targets.size() == 1 and game.sd_targets[0] == sd_a and game.sd_aim_screen().distance_to(screen_a) < 0.01, "tip sweep captures first robot and snaps both endpoints")
-	check(game.sd_stroke.is_empty() and game.sd_confirmed_screen_points().size() == 2, "first capture replaces freehand stroke with one straight connection")
-	for tick in range(20): game.sd_steer(dir_a, DT)
-	game.sd_steer(dir_a.rotated(deg_to_rad(3.0)), DT)
-	check(game.sd_targets.size() == 1 and game.sd_aim_screen().distance_to(screen_a) < 0.01, "held direction and small jitter stay on first robot")
+	check(stationary.distance_to(anchor + Vector2(-30, 0)) < 0.05 and game.sd_targets.is_empty(), "actual finger delta moves the cursor directly")
+	for tick in range(4): game.sd_tick(DT)
+	check(game.sd_aim_screen().distance_to(stationary) < 0.01, "stationary finger has zero autonomous movement")
+	# Turn without rotating around Charlie.
+	finger += Vector2(0, -30) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	var turned: Vector2 = game.sd_aim_screen()
+	check(turned.distance_to(stationary + Vector2(0, -30)) < 0.05, "second drag delta translates current cursor, not root")
+	var curved: PackedVector2Array = game.sd_stroke_screen_points()
+	check(curved.size() >= 3 and absf((curved[1] - curved[0]).cross(curved[2] - curved[1])) > 1.0, "unconfirmed freehand path retains turns")
+	# Pass over A, continuing slightly beyond its center in the same gesture.
+	var a_end: Vector2 = screen_a + (screen_a - turned).normalized() * 8.0
+	finger += (a_end - turned) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	check(game.sd_targets.size() == 1 and game.sd_targets[0] == sd_a and game.sd_aim_screen().distance_to(a_end) < 0.05, "A is captured but cursor preserves the whole mouse delta")
+	check(game.sd_confirmed_screen_points().size() == 2 and game.sd_stroke.size() <= 1, "A replaces the curved search with one straight connection")
+	# Same direction again, no unlock, no release, no reset to robot center.
+	var continuation: Vector2 = (a_end - turned).normalized() * 10.0
+	finger += continuation / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	var after_a: Vector2 = game.sd_aim_screen()
+	check(after_a.distance_to(a_end + continuation) < 0.05 and game.sd_targets.size() == 1, "same drag direction continues immediately after A")
+	# A moving selected robot cannot drag the cursor.
 	var original_a: Vector2 = sd_a.pos
 	sd_a.pos += Vector2(5, -8)
-	check(game.sd_aim_screen().distance_to(game.sd_world_to_screen(sd_a.pos)) < 0.01, "attached tip follows selected robot")
+	check(game.sd_aim_screen().distance_to(after_a) < 0.01, "selected robot cannot move mouse cursor")
 	sd_a.pos = original_a
-	# Real consecutive touch commands after A: turn the tip twice, not the root.
-	var detour: Vector2 = dir_b.orthogonal()
-	game.sd_steer(detour, DT)
-	var detour_tip: Vector2 = game.sd_aim_screen()
-	check(game.sd_aim_anchor().is_equal_approx(sd_a.pos) and detour_tip.distance_to(screen_a + detour * game.SD_TIP_SPEED * DT) < 0.05, "new direction moves tip from A without timer or teleporting")
-	game.sd_steer(dir_b, DT)
-	var turned_tip: Vector2 = game.sd_aim_screen()
-	check(turned_tip.distance_to(detour_tip + dir_b * game.SD_TIP_SPEED * DT) < 0.05, "after first capture a turn translates the existing tip, not the root")
-	var curved: PackedVector2Array = game.sd_stroke_screen_points()
-	check(curved.size() == 3 and curved[0].distance_to(screen_a) < 0.01 and curved[1].distance_to(detour_tip) < 0.01 and curved[2].distance_to(turned_tip) < 0.01, "unconfirmed stroke records each turn instead of a straight arm")
-	check(absf((curved[1] - curved[0]).cross(curved[2] - curved[1])) > 1.0, "freehand path is visibly noncollinear before capture")
-	game.sd_steer(Vector2.ZERO, DT)
-	check(game.sd_aim_screen().distance_to(turned_tip) < 0.01, "neutral after first capture holds the free tip")
-	check(game.sd_stroke_screen_points() == curved, "neutral does not alter the drawn path")
-	game.sd_steer((screen_b - turned_tip).normalized(), turned_tip.distance_to(screen_b) / game.SD_TIP_SPEED)
-	check(game.sd_targets.size() == 2 and game.sd_targets[1] == sd_b and game.sd_aim_screen().distance_to(screen_b) < 0.01, "tip reaches B and makes it the new origin")
-	var confirmed: PackedVector2Array = game.sd_confirmed_screen_points()
-	check(confirmed.size() == 3 and confirmed[0].distance_to(anchor) < 0.01 and confirmed[1].distance_to(screen_a) < 0.01 and confirmed[2].distance_to(screen_b) < 0.01 and game.sd_stroke.is_empty(), "curved stroke is replaced with exact Charlie-A-B straight route")
-	game.sd_steer((screen_b - turned_tip).normalized(), 0.5)
-	check(game.sd_targets.size() == 2 and game.sd_aim_screen().distance_to(screen_b) < 0.01, "held direction cannot pass through B")
-	var sd_right: Vector2 = game.right_center()
-	touch(game, 7, sd_right, true)
-	check(game.sd_pointer == 7, "right stick captures planning touch")
-	drag(game, 7, sd_right + Vector2(0, -22))
-	game.sd_tick(DT)
-	var up_tip: Vector2 = game.sd_aim_screen()
-	check(up_tip.y < screen_b.y and is_equal_approx(up_tip.x, screen_b.x), "analog moves tip upward from second robot")
-	drag(game, 7, sd_right + Vector2(-22, 0))
-	game.sd_tick(DT)
-	var left_tip: Vector2 = game.sd_aim_screen()
-	check(left_tip.x < up_tip.x and is_equal_approx(left_tip.y, up_tip.y), "changing analog moves current tip laterally, not around origin")
-	# Confirm a third robot using the tip's current location, without changing the
-	# two original combat targets that the execution assertions below depend on.
-	var third_screen: Vector2 = left_tip + Vector2(-90, -30)
+	finger += (screen_b - after_a) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	check(game.sd_targets.size() == 2 and game.sd_targets[1] == sd_b and game.sd_aim_screen().distance_to(screen_b) < 0.05, "B captured in same held gesture")
+	# Third robot forms a triangle with A and B. Same finger id; no neutral frame.
+	var third_screen: Vector2 = (screen_a + screen_b) * 0.5 + Vector2(0, -120)
 	var sd_c = Alvo.new(game.sd_screen_to_world(third_screen), 1)
 	sd_c.encounter = 1
 	game.sd_pool.append(sd_c)
-	var third_dir: Vector2 = (third_screen - left_tip).normalized()
-	game.sd_steer(third_dir, left_tip.distance_to(third_screen) / game.SD_TIP_SPEED)
-	check(game.sd_targets.size() == 3 and game.sd_targets[2] == sd_c and game.sd_aim_screen().distance_to(third_screen) < 0.01, "third capture uses the same endpoint movement")
-	check(game.sd_stroke.is_empty() and game.sd_confirmed_screen_points().size() == 4, "third capture also collapses stroke into one straight route segment")
-	game.sd_steer(third_dir, DT)
-	check(game.sd_aim_screen().distance_to(third_screen) < 0.01, "third target also stops the unchanged command")
-	game.sd_steer(Vector2.ZERO, DT)
-	game.sd_steer(Vector2.DOWN, DT)
-	var third_step: Vector2 = game.sd_aim_screen()
-	game.sd_steer(Vector2.RIGHT, DT)
-	check(third_step.distance_to(third_screen + Vector2.DOWN * game.SD_TIP_SPEED * DT) < 0.05 and game.sd_aim_screen().distance_to(third_step + Vector2.RIGHT * game.SD_TIP_SPEED * DT) < 0.05, "after third capture same Cartesian displacement on both axes")
-	# Restore the two-target scenario for the separate execution checks.
-	game.sd_targets.pop_back()
-	game.sd_pool.erase(sd_c)
-	game.sd_tip_world = game.sd_screen_to_world(left_tip)
-	game.sd_stroke.clear()
-	touch(game, 7, sd_right, false)
+	finger += (third_screen - screen_b) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	check(game.sd_targets.size() == 3 and game.sd_targets[2] == sd_c and game.sd_pointer == 7, "one uninterrupted analog drag connects all three triangle robots")
+	var confirmed: PackedVector2Array = game.sd_confirmed_screen_points()
+	check(confirmed.size() == 4 and confirmed[0].distance_to(anchor) < 0.01 and confirmed[1].distance_to(screen_a) < 0.01 and confirmed[2].distance_to(screen_b) < 0.01 and confirmed[3].distance_to(third_screen) < 0.01, "only confirmed centers define the straight attack route")
+	# Returning over already selected targets never duplicates them.
+	finger += (screen_a - third_screen) / game.SD_DRAG_GAIN
+	drag(game, 7, finger)
+	check(game.sd_targets.size() == 3 and game.sd_aim_screen().distance_to(screen_a) < 0.05, "return stroke does not duplicate A")
+	touch(game, 7, finger, false)
+	check(game.sd_state == 2 and game.sd_pointer == -1, "release does not prematurely execute")
 	game.sd_tick(DT)
-	check(game.sd_state == 2 and game.sd_pointer == -1 and game.sd_aim_screen().distance_to(left_tip) < 0.01, "release leaves tip exactly in place without executing")
+	check(game.sd_aim_screen().distance_to(screen_a) < 0.05, "release holds exact cursor location")
 	touch(game, 8, sd_right, true)
-	check(game.sd_pointer == 8 and game.sd_targets.size() == 2, "regrip preserves planned targets")
+	check(game.sd_pointer == 8 and game.sd_targets.size() == 3, "regrip has no cursor jump or selection reset")
 	touch(game, 8, sd_right, false)
-	check(game.sd_stick_throttle(0.10) == 0.0 and is_equal_approx(game.sd_stick_throttle(0.56), 0.5) and is_equal_approx(game.sd_stick_throttle(1.0), 1.0), "planning stick is linear outside deadzone")
+	# A single large movement also captures multiple collinear contacts in order.
+	game.sd_targets.clear()
+	game.sd_stroke.clear()
+	var original_b: Vector2 = sd_b.pos
+	sd_a.pos = game.sd_screen_to_world(anchor + Vector2(0, -70))
+	sd_b.pos = game.sd_screen_to_world(anchor + Vector2(0, -180))
+	game.sd_pool.erase(sd_c)
+	game.sd_tip_world = game.pos
+	game.sd_move_tip(Vector2(0, -180))
+	check(game.sd_targets.size() == 2 and game.sd_targets[0] == sd_a and game.sd_targets[1] == sd_b, "one fast sample sweeps two contacts in order without dropping remainder")
+	# Restore physical execution targets and geometry.
+	sd_a.pos = original_a
+	sd_b.pos = original_b
+	check(game.sd_stick_throttle(0.10) == 0.0 and is_equal_approx(game.sd_stick_throttle(0.56), 0.5) and is_equal_approx(game.sd_stick_throttle(1.0), 1.0), "keyboard fallback remains linear outside deadzone")
 	var direct_start: Vector2 = game.sd_aim_screen()
 	game.sd_shake = 20.0
 	game.sd_kick = Vector2(12, -8)
