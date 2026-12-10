@@ -116,6 +116,10 @@ func run() -> void:
 	if boss != null:
 		check(not game.can_grab_target(boss) and boss.radius == 180.0, "colossus cannot be trivially grabbed")
 		check(boss.boss_layer==0 and boss.hp==2350.0 and game.dash_reflects(boss),"boss starts protected by magnetic layer")
+		boss.boss_attack_mode = "lane"
+		boss.boss_lane_y = 1650.0
+		boss.attack_windup = 0.4
+		boss.attack = 0.2
 		for layer in range(4):
 			var channels: Array=["laser","electric","throw","dash"]
 			var required: String=channels[layer]
@@ -126,6 +130,7 @@ func run() -> void:
 			check(boss.hp==before_hp and boss.boss_layer==layer,"boss wrong channels cannot skip layer %d"%layer)
 			game.hurt(boss,99999.0,Vector2.ZERO,false,required)
 			if layer<3: check(boss.alive and boss.boss_layer==layer+1 and boss.hp<before_hp,"boss correct channel advances one layer %d"%layer)
+			if layer<3: check(boss.boss_attack_mode=="lane" and is_equal_approx(boss.attack_windup,0.4) and is_equal_approx(boss.attack,0.2) and is_equal_approx(boss.boss_lane_y,1650.0),"boss layer break preserves pending attack and recovery %d"%layer)
 		check(not boss.alive,"all four layers required for boss victory")
 		game.restore_checkpoint()
 		boss=game.boss_actor()

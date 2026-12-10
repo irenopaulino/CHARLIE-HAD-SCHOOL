@@ -489,9 +489,8 @@ func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = 
 		e.boss_layer_hp = BOSS_LAYERS[e.boss_layer]
 		e.stun = 0.0
 		e.hit_pause = 0.0
-		e.attack_windup = 0.0
-		e.boss_attack_mode = ""
-		e.attack = 0.65
+		# A broken layer must not grant a new free recovery or erase a visible telegraph.
+		# Normal stun, visibility and attack eligibility still govern interruption.
 		e.impact_lock = 0.0
 		ring(e.pos,e.radius+65.0,GOLD)
 		burst(e.pos,Vector2.UP*240.0,GOLD,24)
