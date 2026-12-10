@@ -125,6 +125,39 @@ func run() -> void:
 	touch(game, 2, right, false)
 	third = null
 	fourth = null
+	# Controlled A/B/C comparison: deliver a fresh direction after eight ticks
+	# (133 ms). This is a scripted timing probe, not a human reaction benchmark.
+	for frames in [6, 9, 12]:
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.pos = Vector2(500, 400)
+		game.segment_hitstop = float(frames) * DT
+		var a = Alvo.new(Vector2(548, 400), 0)
+		a.region = Rect2(50, 50, 2000, 800)
+		a.attack = 100.0
+		game.enemies.append(a)
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(66, 0))
+		game._physics_process(DT)
+		var anchor: Vector2 = game.pos
+		var b = Alvo.new(anchor + Vector2(0, 48), 0)
+		b.region = a.region
+		b.attack = 100.0
+		game.enemies.append(b)
+		var launch_tick: int = -1
+		var pause_ticks: int = 0
+		for tick in range(1, 20):
+			if tick == 9: drag(game, 2, right + Vector2(0, 66))
+			if game.segment_pause_left > 0.0001: pause_ticks += 1
+			game._physics_process(DT)
+			if game.pos != anchor:
+				launch_tick = tick
+				break
+		check(not a.alive and not b.alive and pause_ticks == frames and launch_tick == maxi(9, frames + 1), "timing probe %d ms: pause=%d ticks, launch=%d" % [roundi(frames * DT * 1000.0), pause_ticks, launch_tick])
+		touch(game, 2, right, false)
+		game.enemies.clear()
+	game.segment_hitstop = 0.15
 	touch(game, 8, option, true)
 	touch(game, 8, option, false)
 	check(not game.segmented_dash, "mode switches back to continuous dash")
