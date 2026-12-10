@@ -15,6 +15,9 @@ func center_label(at: Vector2, value: String, size: int = 14, color: Color = Col
 
 func _draw() -> void:
 	if not is_instance_valid(game): return
+	if game.sd_state == 2:
+		draw_super_dash()
+		return
 	var s: Vector2 = get_viewport_rect().size
 	draw_rect(Rect2(12, 12, 340, 118), Color(0.04, 0.06, 0.09, 0.87))
 	label(Vector2(25, 39), "METEORO  /  GODOT 4.5", 23)
@@ -50,6 +53,7 @@ func _draw() -> void:
 		center_label(Vector2(s.x / 2, 90), "ARENA LIMPA  /  PROXIMA ONDA", 22, Color("ffc079"))
 	draw_fullscreen_control()
 	draw_dash_option()
+	draw_super_dash()
 
 func draw_dash_option() -> void:
 	var rect: Rect2 = game.dash_option_rect()
@@ -82,3 +86,49 @@ func draw_power(c: Vector2, title: String, active: bool, color: Color) -> void:
 	draw_circle(c, 43, Color(color, 0.5 if active else 0.13))
 	draw_arc(c, 43, 0, TAU, 48, color, 2, true)
 	center_label(c, title, 13, color.lightened(0.25))
+
+func draw_super_dash() -> void:
+	var s: Vector2 = get_viewport_rect().size
+	var rect: Rect2 = game.sd_option_rect()
+	if game.sd_state == 2:
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.05, 0.10, 0.19))
+		var last: Vector2 = game.sd_world_to_screen(game.pos)
+		for i in range(game.sd_targets.size()):
+			var e = game.sd_targets[i]
+			if not e.alive: continue
+			var p: Vector2 = game.sd_world_to_screen(e.pos)
+			draw_line(last, p, Color(1.0, 0.32, 0.22, 0.26), 12.0, true)
+			draw_line(last, p, Color("ffc079"), 3.0, true)
+			last = p
+		for e in game.sd_pool:
+			if not game.sd_candidate(e): continue
+			var p: Vector2 = game.sd_world_to_screen(e.pos)
+			var index: int = game.sd_targets.find(e)
+			var c: Color = Color("ffc079") if index >= 0 else Color("c6d5df")
+			draw_arc(p, 27.0, 0.0, TAU, 32, c, 2.5, true)
+			if index >= 0: center_label(p + Vector2(0, -35), str(index + 1), 18, c)
+		if game.sd_pointer != -1:
+			draw_line(last, game.sd_last_touch, Color(1.0, 0.8, 0.5, 0.50), 2.0, true)
+		draw_rect(Rect2(s.x * 0.5 - 190, 12, 380, 66), Color(0.03, 0.05, 0.08, 0.91))
+		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  LIGUE OS ALVOS", 17, Color("ffc079"))
+		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330, 7), Color("39414b"))
+		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330 * clampf(game.sd_plan_left / game.SD_DURATION, 0.0, 1.0), 7), Color("ffc079"))
+		center_label(Vector2(s.x * 0.5, 65), "%d/10   %.1fs  /  SOLTE PARA EXECUTAR" % [game.sd_targets.size(), maxf(0.0, game.sd_plan_left)], 13)
+	else:
+		if game.super_dash_enabled:
+			var p: Vector2 = game.sd_button()
+			draw_circle(p, 47.0, Color(0.12, 0.16, 0.21, 0.94))
+			draw_arc(p, 46.0, 0.0, TAU, 40, Color("ffc079") if game.sd_charges > 0 else Color("66717c"), 2.0, true)
+			center_label(p - Vector2(0, 8), "SUPER", 15, Color("ffc079"))
+			center_label(p + Vector2(0, 9), "DASH  %d" % game.sd_charges, 14)
+			center_label(p + Vector2(0, 57), "SWIPE PARA BAIXO / G", 12)
+		if game.sd_state == 3:
+			center_label(Vector2(s.x * 0.5, 110), "SUPER DASH  /  %d IMPACTOS" % game.sd_hits, 25, Color("ffc079"))
+		if game.sd_message_left > 0.0:
+			center_label(Vector2(s.x * 0.5, s.y * 0.20), game.sd_message, 20, Color("ffc079"))
+	if game.sd_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, s), Color(1.0, 0.56, 0.30, game.sd_flash * 0.13))
+		draw_rect(Rect2(3, 3, s.x - 6, s.y - 6), Color(1.0, 0.45, 0.25, game.sd_flash * 0.6), false, 4.0)
+	draw_rect(rect, Color("654734") if game.super_dash_enabled else Color("35424e"))
+	draw_rect(rect, Color("9eabb9"), false, 1.0)
+	center_label(rect.get_center(), "SUPER DASH: ON" if game.super_dash_enabled else "SUPER DASH: OFF", 14)

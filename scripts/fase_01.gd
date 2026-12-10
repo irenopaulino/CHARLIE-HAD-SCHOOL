@@ -306,12 +306,15 @@ func save_checkpoint() -> void:
 	for e in enemies:
 		if not e.alive: continue
 		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
-	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
+	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors, "sd_charges": sd_charges}
 
 func restore_checkpoint() -> void:
+	sd_cancel()
+	sd_mix = 0.0
 	if checkpoint.is_empty():
 		reset()
 		return
+	sd_charges = int(checkpoint.get("sd_charges", 3))
 	stage = checkpoint.stage
 	wave = checkpoint.wave
 	encounter_wave = checkpoint.encounter_wave
@@ -423,6 +426,8 @@ func update_weapons(dt: float) -> void:
 		break_wall(relay, aim, 300.0, false)
 
 func _physics_process(dt: float) -> void:
+	var raw_dt: float = dt
+	dt = sd_world_dt(dt)
 	notice_time = maxf(0.0, notice_time - dt)
 	damage_flash = maxf(0.0, damage_flash - dt * 3.5)
 	hit_grace = maxf(0.0, hit_grace - dt)
@@ -442,12 +447,12 @@ func _physics_process(dt: float) -> void:
 		return
 	level_seconds += dt
 	player_before_tick = pos
-	super._physics_process(dt)
+	super._physics_process(raw_dt)
 	if death_timer < 0.0:
 		check_precision_hazards(player_before_tick, pos)
 		if death_timer < 0.0:
 			update_missile_corridor(dt)
-			advance_stage(dt)
+			if sd_state == 0: advance_stage(dt)
 	queue_redraw()
 
 # World geometry, not a dash lockout. Contact bypasses projectile protection.
@@ -481,6 +486,8 @@ func damage_player(amount: float) -> void:
 	shake = maxf(shake, 5.0)
 	sound(impact_sound, -17.0, 0.72)
 	if health <= 0.0:
+		sd_cancel()
+		sd_mix = 0.0
 		deaths += 1
 		death_timer = 1.1
 		boost = false
@@ -722,7 +729,7 @@ func draw_enemy(e) -> void:
 
 func _draw() -> void:
 	super._draw()
-	draw_set_transform(-cam + shake_offset)
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 	for hazard in precision_hazards():
 		draw_rect(hazard, Color("557c36"))
 		draw_rect(hazard, Color("c6e66b"), false, 3.0)
@@ -753,3 +760,9 @@ func _draw() -> void:
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
 	draw_set_transform(Vector2.ZERO)
+
+func sd_allowed() -> bool:
+	return not finished and death_timer < 0.0 and stage in [0, 1, 3, 5]
+
+func sd_candidate(e) -> bool:
+	return super.sd_candidate(e) and e.encounter == stage

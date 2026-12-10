@@ -99,6 +99,37 @@ var zap_sound = preload("res://audio/zap.wav")
 var last_zap: float = -10.0
 var last_impact: float = -10.0
 
+# Experimental cinematic special. OFF preserves the original input and simulation.
+@export var super_dash_enabled: bool = false
+const SD_SPEED: float = 4500.0
+const SD_DAMAGE: float = 405.0
+const SD_RANGE: float = 1150.0
+const SD_MAX: int = 10
+const SD_DURATION: float = 3.0
+var sd_state: int = 0 # idle, dive, plan, execute
+var sd_charges: int = 3
+var sd_armed: int = -1
+var sd_pointer: int = -1
+var sd_arm_origin: Vector2 = Vector2.ZERO
+var sd_last_touch: Vector2 = Vector2.ZERO
+var sd_mouse_block: bool = false
+var sd_ui: Dictionary = {}
+var sd_pool: Array = []
+var sd_targets: Array = []
+var sd_index: int = 0
+var sd_hits: int = 0
+var sd_deadline: int = 0
+var sd_plan_left: float = 0.0
+var sd_run_left: float = 0.0
+var sd_zoom: float = 1.0
+var sd_origin: Vector2 = Vector2.ZERO
+var sd_mix: float = 0.0
+var sd_flash: float = 0.0
+var sd_message: String = ""
+var sd_message_left: float = 0.0
+var sd_audio: Array[AudioStreamPlayer] = []
+var sd_voice: int = 0
+
 func _ready() -> void:
 	audio_output_enabled = DisplayServer.get_name() != "headless"
 	for i in range(6):
@@ -110,6 +141,11 @@ func _ready() -> void:
 	reset()
 
 func reset() -> void:
+	sd_cancel()
+	sd_charges = 3
+	sd_mix = 0.0
+	sd_flash = 0.0
+	sd_message_left = 0.0
 	pos = Vector2(250, 820)
 	vel = Vector2.ZERO
 	aim = Vector2.RIGHT
@@ -299,6 +335,9 @@ func display_hint() -> String:
 	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
 
 func _input(event: InputEvent) -> void:
+	if sd_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	# Consume the whole option gesture; never let it become a power input.
 	if event is InputEventScreenTouch:
 		if event.pressed and dash_option_rect().has_point(event.position):
@@ -407,7 +446,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	if j.length() > 0.10:
 		move = j
 	hover_input = move
-	var mouse: Vector2 = get_global_mouse_position() + cam - shake_offset
+	var mouse: Vector2 = sd_screen_to_world(get_global_mouse_position())
 	var mouse_aim: Vector2 = (mouse - pos).normalized()
 	if not touch_mode or left_id < 0 and right_id < 0 and laser_id < 0 and lightning_id < 0:
 		if not touch_mode and mouse_aim != Vector2.ZERO: aim = mouse_aim
@@ -422,7 +461,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
 			elif d.length() > 18:
 				aim = d.normalized()
-	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse
+	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or sd_mouse_block
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
@@ -445,6 +484,16 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	return move
 
 func _physics_process(delta: float) -> void:
+	var real_dt: float = delta
+	sd_flash = maxf(0.0, sd_flash - real_dt * 3.5)
+	sd_message_left = maxf(0.0, sd_message_left - real_dt)
+	sd_mix = move_toward(sd_mix, 1.0 if sd_state in [2, 3] else 0.0, real_dt * 5.0)
+	if sd_state != 0:
+		var world_dt: float = sd_world_dt(delta)
+		time += world_dt
+		sd_tick(real_dt)
+		sd_world_update(world_dt, real_dt)
+		return
 	var movement: Vector2 = read_controls(delta)
 	dash_travel_protected = false
 	laser_block_time = maxf(0.0, laser_block_time - delta)
@@ -1032,7 +1081,7 @@ func _draw() -> void:
 		var x: float = float(i) * 150.0 - fmod(cam.x * 0.22, 150.0)
 		var h: float = 140 + (i * 93 % 190)
 		draw_rect(Rect2(x, s.y - h - 40 + cam.y * 0.10, 120, h + 100), Color("19232d"))
-	draw_set_transform(-cam + shake_offset)
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 	for x in range(0, int(world_size.x) + 1, 100):
 		draw_line(Vector2(x, 0), Vector2(x, world_floor), Color(0.5, 0.6, 0.7, 0.045))
 	for y in range(0, int(world_floor), 100):
@@ -1110,12 +1159,12 @@ func draw_wreck(w: Dictionary) -> void:
 	var c: Color = w.color
 	c = c.darkened(0.36).lerp(Color("bd5328"), w.heat * 0.8)
 	c.a = clampf(w.life, 0.0, 1.0)
-	draw_set_transform(p - cam + shake_offset, w.angle)
+	draw_set_transform(sd_world_to_screen(p), w.angle, Vector2.ONE * sd_draw_scale())
 	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.8, -r * 0.4), Vector2(r * 0.6, -r * 0.55), Vector2(r * 0.8, r * 0.2), Vector2(r * 0.3, r * 0.45), Vector2(-r * 0.65, r * 0.4)]), c)
 	draw_line(Vector2(-r * 0.45, -r * 0.4), Vector2(r * 0.25, r * 0.35), Color(0.11, 0.13, 0.16, c.a), 3.0)
 	if w.electric > 0.01:
 		draw_line(Vector2(-r * 0.5, 0.0), Vector2(r * 0.5, -r * 0.2), Color(0.52, 0.87, 1.0, w.electric * c.a), 2.0)
-	draw_set_transform(-cam + shake_offset)
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 
 func draw_enemy(e) -> void:
 	var c: Color = Color("687c88")
@@ -1160,7 +1209,7 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 func draw_player() -> void:
 	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
 	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
-	draw_set_transform(pos - cam + shake_offset + Vector2(0, hover), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09))
+	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09) * sd_draw_scale())
 	draw_circle(Vector2(0, -12), 9, Color("d0b6a3"))
 	draw_rect(Rect2(-9, -20, 18, 6), Color("29292e"))
 	draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), Color("5e6871"))
@@ -1169,4 +1218,413 @@ func draw_player() -> void:
 	draw_line(Vector2(-4, 12), Vector2(-5, 24), Color("343d48"), 6)
 	draw_line(Vector2(4, 12), Vector2(5, 24), Color("343d48"), 6)
 	draw_line(Vector2(-5, -12), Vector2(5, -12), RED, 2.5)
-	draw_set_transform(-cam + shake_offset)
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+
+
+# Super Dash -- input, physical execution and independent cinematic view.
+func sd_option_rect() -> Rect2:
+	return Rect2(12, 138, 205, 42)
+
+func sd_button() -> Vector2:
+	return Vector2(screen_size().x * 0.5, screen_size().y - 92.0)
+
+func sd_draw_scale() -> float:
+	return lerpf(1.0, sd_zoom, sd_mix)
+
+func sd_draw_offset() -> Vector2:
+	var origin: Vector2 = cam.lerp(sd_origin, sd_mix)
+	return -origin * sd_draw_scale() + shake_offset * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45))
+
+func sd_world_to_screen(p: Vector2) -> Vector2:
+	return p * sd_draw_scale() + sd_draw_offset()
+
+func sd_screen_to_world(p: Vector2) -> Vector2:
+	return (p - sd_draw_offset()) / sd_draw_scale()
+
+func sd_world_dt(dt: float) -> float:
+	return dt * 0.1 if sd_state == 2 else dt
+
+func sd_allowed() -> bool:
+	return true
+
+func sd_candidate(e) -> bool:
+	return e.alive and e != held and e.role != "magnetic"
+
+func sd_notice(value: String) -> void:
+	sd_message = value
+	sd_message_left = 1.6
+
+func sd_sound(stream: AudioStreamWAV, db: float, pitch: float) -> void:
+	if not audio_output_enabled: return
+	# Dedicated voices: normal impact throttling cannot swallow selection or combo notes.
+	if sd_audio.is_empty():
+		for i in range(8):
+			var p := AudioStreamPlayer.new()
+			add_child(p)
+			sd_audio.append(p)
+	var player: AudioStreamPlayer = sd_audio[sd_voice % sd_audio.size()]
+	sd_voice += 1
+	player.stop()
+	player.stream = stream
+	player.volume_db = db
+	player.pitch_scale = pitch
+	player.play()
+
+func sd_clear_controls() -> void:
+	touch_positions.clear()
+	touch_origins.clear()
+	left_id = -1
+	right_id = -1
+	laser_id = -1
+	lightning_id = -1
+	boost = false
+	previous_boost = false
+	laser = false
+	lightning = false
+	charge = 0.0
+	segment_wait = false
+	segment_direction = Vector2.ZERO
+	segment_charge = 0.0
+	dash_travel_protected = false
+	for p in power_loops: p.stop()
+
+func sd_cancel() -> void:
+	if sd_state != 0:
+		sd_clear_controls()
+		vel = Vector2.ZERO
+		fast_flight = false
+	sd_state = 0
+	sd_armed = -1
+	sd_pointer = -1
+	sd_targets.clear()
+	sd_pool.clear()
+	sd_index = 0
+	sd_plan_left = 0.0
+	sd_run_left = 0.0
+
+func sd_toggle() -> void:
+	super_dash_enabled = not super_dash_enabled
+	if not super_dash_enabled:
+		sd_cancel()
+		sd_mix = 0.0
+
+func sd_ground() -> float:
+	var ground: float = world_floor - PLAYER_R
+	for w in walls:
+		if not w.alive or w.flying: continue
+		var r: Rect2 = w.rect.grow(PLAYER_R)
+		if pos.x >= r.position.x and pos.x <= r.end.x and r.position.y >= pos.y - 0.01:
+			ground = minf(ground, r.position.y)
+	return ground
+
+func sd_begin() -> bool:
+	if not super_dash_enabled or sd_state != 0 or sd_charges <= 0 or not sd_allowed(): return false
+	if held != null or held_wall >= 0:
+		sd_notice("SOLTE O OBJETO PRIMEIRO")
+		return false
+	if sd_ground() - pos.y < 65.0:
+		sd_notice("LEVITE ANTES DO SUPER DASH")
+		return false
+	var available: bool = false
+	for e in enemies:
+		if sd_candidate(e) and absf(e.pos.x - pos.x) <= SD_RANGE:
+			available = true
+			break
+	if not available:
+		sd_notice("SEM ALVOS ALCANCAVEIS")
+		return false
+	sd_clear_controls()
+	sd_state = 1
+	sd_hits = 0
+	sd_run_left = 2.0
+	vel = Vector2.DOWN * 2200.0
+	sd_sound(dash_sound, -8.0, 0.70)
+	ring(pos, 85.0, RED)
+	return true
+
+func sd_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_G and super_dash_enabled:
+			sd_begin()
+			return true
+		if sd_state != 0 and event.physical_keycode == KEY_ESCAPE:
+			sd_cancel()
+			return true
+		if sd_state != 0 and event.physical_keycode == KEY_R:
+			reset()
+			return true
+	var id: int = -1
+	var point: Vector2 = Vector2.ZERO
+	var pressed: bool = false
+	var released: bool = false
+	var dragged: bool = false
+	var canceled: bool = false
+	if event is InputEventScreenTouch:
+		id = event.index
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+		canceled = event.canceled
+	elif event is InputEventScreenDrag:
+		id = event.index
+		point = event.position
+		dragged = true
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		id = -2
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+		if released: sd_mouse_block = false
+	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		id = -2
+		point = event.position
+		dragged = true
+	else:
+		return sd_state != 0
+	if pressed and sd_option_rect().has_point(point):
+		sd_ui[id] = true
+		if id == -2: sd_mouse_block = true
+		return true
+	if sd_ui.has(id):
+		if released:
+			sd_ui.erase(id)
+			if not canceled and sd_option_rect().has_point(point): sd_toggle()
+		return true
+	if id == sd_armed and sd_armed != -1:
+		if dragged and sd_state == 0 and point.y - sd_arm_origin.y >= 60.0:
+			sd_begin()
+		if released: sd_armed = -1
+		return true
+	if sd_state == 0:
+		if super_dash_enabled and pressed and point.distance_to(sd_button()) < 48.0:
+			sd_armed = id
+			sd_arm_origin = point
+			if id == -2: sd_mouse_block = true
+			return true
+		return false
+	if id == -2 and pressed: sd_mouse_block = true
+	if pressed and Rect2(screen_size().x - 122.0, 12.0, 110.0, 44.0).has_point(point):
+		reset()
+		return true
+	if sd_state != 2: return true
+	if pressed and sd_pointer == -1 and sd_armed == -1:
+		sd_pointer = id
+		sd_last_touch = point
+		sd_select_segment(point, point)
+	elif id == sd_pointer and sd_pointer != -1:
+		if dragged or released:
+			if not canceled: sd_select_segment(sd_last_touch, point)
+			sd_last_touch = point
+		if released:
+			sd_pointer = -1
+			if canceled: sd_cancel()
+			else: sd_execute()
+	return true
+
+func sd_slam() -> void:
+	sd_charges -= 1
+	vel = Vector2.ZERO
+	fast_flight = false
+	sd_flash = 0.85
+	shake = maxf(shake, 22.0)
+	camera_kick = Vector2(0, 10)
+	ring(pos, SD_RANGE * 0.72, GOLD)
+	ring(pos, 260.0, RED)
+	burst(pos + Vector2(0, PLAYER_R), Vector2.UP * 340.0, GOLD, 42)
+	sd_sound(impact_sound, -5.0, 0.56)
+	sd_sound(dash_sound, -15.0, 0.62)
+	haptic(1.0)
+	sd_pool.clear()
+	for e in enemies:
+		if not sd_candidate(e) or e.pos.distance_to(pos) > SD_RANGE: continue
+		if not sd_path_clear(pos, e.pos, false): continue
+		if e.kind in [1, 2] and e.role != "colossus" and absf(e.pos.y + e.radius - pos.y - PLAYER_R) < 115.0:
+			e.vel.y = -minf(850.0, 760.0 / sqrt(maxf(e.mass, 0.1)))
+			e.stun = maxf(e.stun, 0.7)
+			e.hit_pause = 0.0
+			e.attack_windup = 0.0
+			burst(e.pos, Vector2.UP * 160.0, GOLD, 5)
+		sd_pool.append(e)
+	if sd_pool.is_empty():
+		sd_notice("SEM ALVOS NESTA AREA")
+		sd_cancel()
+		return
+	var low: Vector2 = pos
+	var high: Vector2 = pos
+	for e in sd_pool:
+		low = low.min(e.pos)
+		high = high.max(e.pos)
+	var s: Vector2 = screen_size()
+	var extent: Vector2 = high - low + Vector2(220.0, 300.0)
+	sd_zoom = clampf(minf(s.x / extent.x, s.y / extent.y), 0.50, 1.0)
+	var visible: Vector2 = s / sd_zoom
+	sd_origin = ((low + high) * 0.5 - Vector2(0, 75) - visible * 0.5).clamp(Vector2.ZERO, (world_size - visible).max(Vector2.ZERO))
+	sd_state = 2
+	sd_plan_left = SD_DURATION
+	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
+	sd_targets.clear()
+	sd_pointer = -1
+
+func sd_path_clear(a: Vector2, b: Vector2, all_walls: bool) -> bool:
+	var distance: float = a.distance_to(b)
+	if distance < 0.01: return true
+	var direction: Vector2 = (b - a) / distance
+	for w in walls:
+		if not w.alive or w.flying: continue
+		if not all_walls and not w.fixed and not w.get("laser_only", false): continue
+		if ray_rect(a, direction, w.rect.grow(PLAYER_R), distance) >= 0.0: return false
+	return true
+
+func sd_select_segment(a: Vector2, b: Vector2) -> void:
+	var hits: Array[Dictionary] = []
+	var sweep: Vector2 = b - a
+	for e in sd_pool:
+		if not sd_candidate(e) or sd_targets.has(e): continue
+		var p: Vector2 = sd_world_to_screen(e.pos)
+		var r: float = maxf(30.0, e.radius * sd_draw_scale() + 11.0)
+		if not Rect2(Vector2.ZERO, screen_size()).grow(-8.0).has_point(p): continue
+		if segment_distance(a, b, p) > r: continue
+		var along: float = clampf((p - a).dot(sweep) / maxf(sweep.length_squared(), 0.001), 0.0, 1.0)
+		hits.append({"target": e, "along": along, "distance": a.distance_to(p)})
+	hits.sort_custom(func(x, y): return x.along < y.along if not is_equal_approx(x.along, y.along) else x.distance < y.distance)
+	for item in hits:
+		if sd_targets.size() >= SD_MAX: break
+		var e = item.target
+		var start: Vector2 = pos if sd_targets.is_empty() else sd_targets.back().pos
+		if not sd_path_clear(start, e.pos, false): continue
+		sd_targets.append(e)
+		sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
+		ring(e.pos, e.radius + 22.0, GOLD)
+		haptic(0.25)
+
+func sd_execute() -> void:
+	if sd_targets.is_empty():
+		sd_notice("SEM TRAJETORIA")
+		sd_cancel()
+		return
+	sd_state = 3
+	sd_index = 0
+	sd_pointer = -1
+	sd_run_left = 5.0
+	sd_flash = 0.32
+	sd_sound(dash_sound, -7.0, 1.06)
+	trail.clear()
+
+func sd_tick(dt: float) -> void:
+	dash_travel_protected = false
+	if sd_state == 1:
+		sd_run_left -= dt
+		var ground: float = sd_ground()
+		var before: Vector2 = pos
+		pos.y = minf(ground, pos.y + 2200.0 * dt)
+		dash_travel_protected = before.distance_to(pos) > 0.001
+		visual_angle = PI
+		boost = true
+		fast_flight = true
+		sd_add_trail()
+		if pos.y >= ground - 0.01: sd_slam()
+		elif sd_run_left <= 0.0: sd_cancel()
+	elif sd_state == 2:
+		boost = false
+		sd_plan_left = minf(sd_plan_left - dt, float(sd_deadline - Time.get_ticks_msec()) / 1000.0)
+		if sd_plan_left <= 0.0: sd_execute()
+	elif sd_state == 3:
+		sd_run_left -= dt
+		if sd_run_left <= 0.0:
+			sd_finish()
+			return
+		while sd_index < sd_targets.size() and not sd_candidate(sd_targets[sd_index]):
+			sd_index += 1
+		if sd_index >= sd_targets.size():
+			sd_finish()
+			return
+		var e = sd_targets[sd_index]
+		var direction: Vector2 = (e.pos - pos).normalized()
+		var travel: float = minf(SD_SPEED * dt, pos.distance_to(e.pos))
+		var contact: float = maxf(0.0, pos.distance_to(e.pos) - e.radius - PLAYER_R)
+		var reach: float = minf(travel, contact)
+		var blocked: float = INF
+		var wall_hit: Dictionary = {}
+		var shield = null
+		if reach > 0.001:
+			for w in walls:
+				if not w.alive or w.flying: continue
+				var hit: float = ray_rect(pos, direction, w.rect.grow(PLAYER_R), reach)
+				if hit >= 0.0 and hit < blocked:
+					blocked = hit
+					wall_hit = w
+			for actor in enemies:
+				if not actor.alive or actor.role != "magnetic": continue
+				var hit: float = 0.0 if pos.distance_to(actor.pos) <= actor.radius + PLAYER_R else ray_circle(pos, direction, actor.pos, actor.radius + PLAYER_R, reach)
+				if hit >= 0.0 and hit < blocked:
+					blocked = hit
+					shield = actor
+		if blocked < INF:
+			var before: Vector2 = pos
+			pos += direction * maxf(0.0, blocked - 0.5)
+			if shield != null:
+				reflect_magnetic(shield, direction, before)
+				sd_notice("ESCUDO MAGNETICO")
+			elif not wall_hit.is_empty() and not wall_hit.fixed and not wall_hit.get("laser_only", false):
+				wall_hit.hp -= 480.0
+				if wall_hit.hp <= 0.0:
+					break_wall(wall_hit, direction, meteor_speed)
+					return
+			sd_notice("TRAJETORIA BLOQUEADA")
+			sd_cancel()
+			return
+		var before: Vector2 = pos
+		pos += direction * reach
+		pos = pos.clamp(Vector2(PLAYER_R, PLAYER_R), Vector2(world_size.x - PLAYER_R, world_floor - PLAYER_R))
+		vel = direction * SD_SPEED
+		boost = true
+		fast_flight = true
+		dash_travel_protected = before.distance_to(pos) > 0.001
+		visual_angle = wrapf(direction.angle() + PI / 2.0, -PI, PI)
+		sd_add_trail()
+		if pos.distance_to(e.pos) <= e.radius + PLAYER_R + 0.5:
+			e.impact_lock = 0.22
+			hurt(e, SD_DAMAGE, direction * 1720.0 / maxf(e.mass, 0.1))
+			sd_hits += 1
+			sd_index += 1
+			sd_flash = 0.30
+			shake = maxf(shake, 13.0)
+			camera_kick = -direction * 8.0
+			ring(e.pos, 115.0, GOLD)
+			burst(e.pos, direction * 350.0, GOLD, 14)
+			sd_sound(impact_sound, -7.0, 0.83 + float(sd_hits % 4) * 0.08)
+			haptic(0.8)
+			if sd_index >= sd_targets.size(): sd_finish()
+
+func sd_add_trail() -> void:
+	trail.push_front(pos)
+	if trail.size() > 15: trail.pop_back()
+
+func sd_finish() -> void:
+	if sd_hits > 0:
+		sd_notice("SUPER DASH  /  %d IMPACTOS" % sd_hits)
+		sd_sound(impact_sound, -13.0, 0.64)
+		sd_flash = 0.28
+	sd_cancel()
+
+func sd_world_update(dt: float, real_dt: float) -> void:
+	update_enemies(dt)
+	update_debris(dt)
+	update_wrecks(dt)
+	update_bullets(dt)
+	update_power_audio(dt)
+	for w in walls:
+		if w.alive: w.heat = maxf(0.0, w.heat - dt * 0.55)
+	for i in range(rings.size() - 1, -1, -1):
+		rings[i].life -= dt
+		rings[i].hold = maxf(0.0, rings[i].hold - dt)
+		if rings[i].life <= 0.0: rings.remove_at(i)
+	for i in range(enemies.size() - 1, -1, -1):
+		if not enemies[i].alive: enemies.remove_at(i)
+	update_camera(real_dt)
+	queue_redraw()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and sd_state != 0:
+		sd_cancel()
+		sd_mix = 0.0

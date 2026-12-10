@@ -262,6 +262,43 @@ func run() -> void:
 	game.bullets[-1].fresh = false
 	game.update_bullets(DT)
 	check(game.health == 82.0 and game.bullets.is_empty(), "missile impact bypasses dash projectile immunity")
+	# Experimental Super Dash: isolated state, selection, collision and damage.
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.stage = 1
+	game.pos = Vector2(1500, 700)
+	game.super_dash_enabled = false
+	check(not game.sd_begin(), "super dash defaults disabled")
+	game.super_dash_enabled = true
+	var sd_a = Alvo.new(Vector2(1550, 800), 1)
+	sd_a.region = Rect2(1300, 65, 1800, 865)
+	sd_a.encounter = 1
+	sd_a.attack = 100.0
+	var sd_b = Alvo.new(Vector2(1750, 760), 2)
+	sd_b.region = sd_a.region
+	sd_b.encounter = 1
+	sd_b.attack = 100.0
+	game.enemies.append(sd_a)
+	game.enemies.append(sd_b)
+	game.structure(Rect2(1300, 930, 1800, 100))
+	check(game.sd_begin(), "super dash starts while levitating")
+	for i in range(20):
+		if game.sd_state == 1: game.sd_tick(DT)
+	check(game.sd_state == 2 and game.sd_charges == 2, "slam enters planning and spends exactly one charge")
+	game.sd_mix = 1.0
+	var screen_a: Vector2 = game.sd_world_to_screen(sd_a.pos)
+	var screen_b: Vector2 = game.sd_world_to_screen(sd_b.pos)
+	check(game.sd_screen_to_world(screen_a).distance_to(sd_a.pos) < 0.01, "zoom touch transform is invertible")
+	game.sd_select_segment(screen_a, screen_b)
+	check(game.sd_targets.size() == 2 and game.sd_targets[0] == sd_a, "swipe selects two robots in order")
+	game.sd_execute()
+	for i in range(30):
+		if game.sd_state == 3: game.sd_tick(DT)
+	check(not sd_a.alive and not sd_b.alive and game.sd_state == 0, "physical super dash hits both targets and exits")
+	check(game.sd_charges == 2 and game.sd_hits == 2, "execution neither repeats damage nor spends extra charges")
+	game.super_dash_enabled = false
+	game.reset()
 	magnet = null
 	first = null
 	second = null

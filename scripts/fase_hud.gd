@@ -2,6 +2,9 @@ extends "res://scripts/hud.gd"
 
 func _draw() -> void:
 	if not is_instance_valid(game): return
+	if game.sd_state == 2:
+		draw_super_dash()
+		return
 	var s: Vector2 = get_viewport_rect().size
 	draw_rect(Rect2(12, 12, 410, 104), Color(0.04, 0.06, 0.09, 0.9))
 	label(Vector2(24, 34), "CHARLIE HAD SCHOOL / FASE 01", 19)
@@ -50,3 +53,4 @@ func _draw() -> void:
 	# Draw last so the control is accessible even on victory or defeat overlays.
 	draw_fullscreen_control()
 	draw_dash_option()
+	draw_super_dash()
