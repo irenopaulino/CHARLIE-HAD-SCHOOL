@@ -13,3 +13,6 @@ ON por padrão nas cenas jogáveis Fase 01 e Laboratório; pode ser desligado no
 
 ## Lapidacao visual do dash
 Efeitos puramente visuais: clarão e pressão na arrancada e curvas bruscas, pós-imagens da trajetória realmente percorrida, silhueta esticada, fragmentos direcionais e recoil nos contatos. Até 20 eventos e 12 silhuetas, duração curta e densidade reduzida em touch; sem RNG compartilhado, sem mudanças de velocidade, colisão, dano ou comandos. O Super Dash mantém apresentação própria. Ajustes provisórios sujeitos a playtest.
+
+## Revisao visual
+Ondas de pressao retiradas do dash e transferidas para rajadas de laser. Preservados rastros, silhuetas, fragmentos direcionais e recoil seco; sem oscilacao adicional de camera do dash. Fisica intacta.

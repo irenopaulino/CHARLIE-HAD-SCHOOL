@@ -24,3 +24,6 @@ No celular, segurar LASER mantém o feixe de 450 DPS. Um swipe curto partindo do
 - Swipe touch ou mouse: 320 ms / 26 unidades logicas, tres tiros de 36 (45 ms de intervalo), cada disparo sai da posicao atual dos olhos. Mouse usa direcao do cursor ao soltar. Segurar continua sendo feixe; cancelamento nao dispara. Sem novo botao, cooldown ou mudanca de DPS, alcance ou dash.
 - Trava touch: cone de aquisicao 16 graus, soltura 30 graus, prioridade ao gesto intencional e linha de visao. Mira desktop manual em coordenadas estaveis, independente de tremor.
 - Recoil direcional e oscilacao visual local do laser, mais forte nos impactos; sem hit-stop global. Testes e playtest em aparelho real necessarios.
+
+## Controle pela raiz
+Direcao do thumb aplicada imediatamente, sem interpolacao angular. Deadzone de 8 unidades, flick registrado durante arraste (20 unidades), inclusive retorno ao neutro antes de soltar. Trava cede a mudanca manual e volta a adquirir apos 70 ms de estabilizacao. Ondas de pressao transferidas do dash para a emissao de cada tiro; camera do laser preservada. Rajada continua confirmada na soltura, sem cooldown de jogador.

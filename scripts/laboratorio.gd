@@ -117,6 +117,9 @@ var laser_aim: Vector2 = Vector2.RIGHT
 var laser_lock = null
 var laser_gesture_age: float = 0.0
 var laser_gesture_started: int = 0
+var laser_swipe_direction: Vector2 = Vector2.ZERO
+var laser_manual_left: float = 0.0
+var laser_pressure_fx: Array[Dictionary] = []
 var laser_mouse_gesture: bool = false
 var laser_mouse_origin: Vector2 = Vector2.ZERO
 var laser_fx_strength: float = 0.0
@@ -125,7 +128,9 @@ var laser_bolts: Array[Dictionary] = []
 var laser_pending: Array[Dictionary] = []
 const LASER_RANGE: float = 1100.0
 const LASER_SWEEP_TIME: float = 0.32
-const LASER_SWEEP_DISTANCE: float = 26.0
+const LASER_SWEEP_DISTANCE: float = 20.0
+const LASER_ROOT_DEADZONE: float = 8.0
+const LASER_LOCK_SETTLE: float = 0.07
 const LASER_LOCK_ACQUIRE: float = 16.0
 const LASER_LOCK_RELEASE: float = 30.0
 const LASER_BOLT_SPEED: float = 4200.0
@@ -754,10 +759,12 @@ func _input(event: InputEvent) -> void:
 				reset()
 			elif point.distance_to(button_center(0)) < 45.0 * presentation_controls and laser_id < 0:
 				laser_id = id
-				laser_aim = aim
+				laser_aim = aim.normalized() if aim.length_squared() > 0.001 else Vector2.RIGHT
 				laser_lock = null
 				laser_gesture_age = 0.0
 				laser_gesture_started = Time.get_ticks_msec()
+				laser_swipe_direction = Vector2.ZERO
+				laser_manual_left = 0.0
 			elif point.distance_to(button_center(1)) < 45.0 * presentation_controls and lightning_id < 0:
 				lightning_id = id
 			elif point.distance_to(button_center(2)) < 45.0 * presentation_controls:
@@ -777,11 +784,14 @@ func _input(event: InputEvent) -> void:
 					segment_direction = Vector2.ZERO
 					segment_charge = 0.0
 			if laser_id == id:
-				var swipe: Vector2 = point - touch_origins.get(id, point)
-				if not event.canceled and laser_sweep_valid(swipe):
-					queue_laser_burst(swipe.normalized())
+				if not event.canceled:
+					laser_root_sample(point - touch_origins.get(id, point))
+					if laser_gesture_seconds() <= LASER_SWEEP_TIME and laser_swipe_direction != Vector2.ZERO:
+						queue_laser_burst(laser_swipe_direction)
 				laser_id = -1
 				laser_lock = null
+				laser_swipe_direction = Vector2.ZERO
+				laser_manual_left = 0.0
 				laser = laser_mouse_gesture
 			if lightning_id == id: lightning_id = -1
 			touch_positions.erase(id)
@@ -790,6 +800,8 @@ func _input(event: InputEvent) -> void:
 		if not touch_positions.has(event.index): return
 		if sf.touch_id == event.index: sf.drag(event.index, event.position)
 		touch_positions[event.index] = event.position
+		if event.index == laser_id:
+			laser_root_sample(event.position - touch_origins.get(event.index, event.position))
 		if segmented_dash and event.index == right_id and joy(right_id).length() <= 0.12:
 			segment_wait = false
 			segment_direction = Vector2.ZERO
@@ -823,9 +835,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 		if id >= 0 and touch_positions.has(id):
 			var d: Vector2 = touch_positions[id] - touch_origins[id]
 			if id == laser_id:
-				if d.length() > 18.0:
-					var turn: float = laser_aim.angle_to(d.normalized())
-					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
+				laser_root_sample(d)
 			elif d.length() > 18:
 				aim = d.normalized()
 	var mouse_on_ui: bool = laser_mouse_ui(get_global_mouse_position())
@@ -1298,15 +1308,32 @@ func laser_aim_world(point: Vector2) -> Vector2:
 func laser_mouse_ui(point: Vector2) -> bool:
 	return presentation_mouse or presentation_open or presentation_button().has_point(point) or (point.y < 65 and point.x > screen_size().x - 370) or dash_option_rect().has_point(point) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(point) or instant_speed_mouse != 0 or instant_speed_mode(point) != 0 or sd_mouse_block or sd_option_rect().has_point(point)
 
-func laser_sweep_valid(swipe: Vector2) -> bool:
+func laser_gesture_seconds() -> float:
 	var real_age: float = float(Time.get_ticks_msec() - laser_gesture_started) * 0.001
-	return maxf(laser_gesture_age, real_age) <= LASER_SWEEP_TIME and swipe.length() >= LASER_SWEEP_DISTANCE
+	return maxf(laser_gesture_age, real_age)
+
+func laser_sweep_valid(swipe: Vector2) -> bool:
+	return laser_gesture_seconds() <= LASER_SWEEP_TIME and swipe.length() >= LASER_SWEEP_DISTANCE
+
+func laser_root_sample(command: Vector2) -> void:
+	# The thumb commands the emission direction, not the beam endpoint.
+	if command.length_squared() < LASER_ROOT_DEADZONE * LASER_ROOT_DEADZONE: return
+	var direction: Vector2 = command.normalized()
+	if laser_aim.dot(direction) < cos(deg_to_rad(5.0)):
+		laser_lock = null
+		laser_manual_left = LASER_LOCK_SETTLE
+	laser_aim = direction
+	if laser_sweep_valid(command):
+		laser_swipe_direction = direction
 
 func clear_laser_gestures() -> void:
 	laser_mouse_gesture = false
 	laser_fx_strength = 0.0
 	laser_lock = null
 	laser_gesture_age = 0.0
+	laser_swipe_direction = Vector2.ZERO
+	laser_manual_left = 0.0
+	laser_pressure_fx.clear()
 	laser_bolts.clear()
 	laser_pending.clear()
 
@@ -1320,9 +1347,10 @@ func laser_visible(origin: Vector2, target: Vector2) -> bool:
 
 func locked_laser_direction(origin: Vector2, manual: Vector2) -> Vector2:
 	var requested: Vector2 = manual
-	if touch_positions.has(laser_id):
-		var drag: Vector2 = touch_positions[laser_id] - touch_origins.get(laser_id, touch_positions[laser_id])
-		if drag.length() > 18.0: requested = drag.normalized()
+	# Assistance never fights a fresh manual turn.
+	if laser_manual_left > 0.0:
+		laser_lock = null
+		return requested
 	if laser_lock != null:
 		if not laser_lock.alive or laser_lock == held or not laser_visible(origin, laser_lock.pos) or requested.dot((laser_lock.pos - origin).normalized()) < cos(deg_to_rad(LASER_LOCK_RELEASE)):
 			laser_lock = null
@@ -1354,6 +1382,34 @@ func queue_laser_burst(direction: Vector2) -> void:
 	sound(zap_sound, -8.0, 1.35)
 	ring(origin, 32.0, RED)
 
+func laser_pressure_emit(at: Vector2, direction: Vector2) -> void:
+	if laser_pressure_fx.size() >= 12: laser_pressure_fx.pop_front()
+	laser_pressure_fx.append({"pos": at, "dir": direction.normalized(), "age": 0.0})
+
+func laser_pressure_tick(dt: float) -> void:
+	for i in range(laser_pressure_fx.size() - 1, -1, -1):
+		laser_pressure_fx[i].age += dt
+		if laser_pressure_fx[i].age >= 0.18: laser_pressure_fx.remove_at(i)
+
+func draw_laser_pressure() -> void:
+	for fx in laser_pressure_fx:
+		var t: float = clampf(float(fx.age) / 0.18, 0.0, 1.0)
+		var fade: float = 1.0 - t
+		var d: Vector2 = fx.dir
+		var n: Vector2 = d.orthogonal()
+		var at: Vector2 = fx.pos + d * t * 46.0
+		var radius: float = 12.0 + t * 57.0
+		for j in range(2):
+			var points := PackedVector2Array()
+			for i in range(13):
+				var angle: float = -PI * 0.42 + float(i) / 12.0 * PI * 0.84 + PI * j
+				points.append(at + d * cos(angle) * radius * 0.32 + n * sin(angle) * radius)
+			draw_polyline(points, Color(1.0, 0.24, 0.12, fade * 0.72), 3.0 + fade * 4.0, true)
+			draw_polyline(points, Color(1.0, 0.93, 0.76, fade), 1.5, true)
+		if t < 0.32:
+			var size: float = 16.0 * (1.0 - t / 0.32)
+			draw_colored_polygon(PackedVector2Array([at + d * size * 2.2, at + n * size, at - d * size, at - n * size]), Color(1.0, 0.93, 0.76, fade))
+
 func update_laser_bolts(dt: float) -> void:
 	for i in range(laser_pending.size() - 1, -1, -1):
 		var pending: Dictionary = laser_pending[i]
@@ -1361,6 +1417,7 @@ func update_laser_bolts(dt: float) -> void:
 		if pending.delay > 0.0: continue
 		if laser_bolts.size() >= 48: laser_bolts.pop_front()
 		laser_bolts.append({"pos": laser_eye(), "dir": pending.dir, "left": LASER_RANGE})
+		laser_pressure_emit(laser_eye(), pending.dir)
 		laser_pending.remove_at(i)
 	for i in range(laser_bolts.size() - 1, -1, -1):
 		var bolt: Dictionary = laser_bolts[i]
@@ -1420,7 +1477,9 @@ func update_laser_bolts(dt: float) -> void:
 func update_weapons(dt: float) -> void:
 	arcs.clear()
 	laser_contacts.clear()
-	var origin: Vector2 = pos + Vector2(facing * 4, -9)
+	var origin: Vector2 = laser_eye()
+	laser_manual_left = maxf(0.0, laser_manual_left - dt)
+	laser_pressure_tick(dt)
 	laser_fx_strength = move_toward(laser_fx_strength, 0.0, dt * 5.0)
 	update_laser_bolts(dt)
 	if not laser: laser_lock = null
@@ -1681,7 +1740,7 @@ func dash_record_motion(a: Vector2, b: Vector2) -> void:
 
 func dash_visual_camera_offset() -> Vector2:
 	if sd_state != 0: return Vector2.ZERO
-	return (dash_fx_recoil + Vector2(sin(dash_fx_clock * 121.0), cos(dash_fx_clock * 149.0)) * 7.0 * dash_fx_energy).limit_length(22.0) * camera_fx_scale
+	return dash_fx_recoil.limit_length(19.0) * camera_fx_scale
 
 func draw_dash_visuals() -> void:
 	# Actual sampled motion only: silhouettes never predict a collision path.
@@ -1704,13 +1763,7 @@ func draw_dash_visuals() -> void:
 		var hot: Color = Color(0.32, 0.8, 1.0, fade) if kind == 3 else Color(1.0, 0.25, 0.12, fade)
 		var core := Color(1.0, 0.93, 0.76, fade)
 		var radius: float = (25.0 + t * (100.0 if kind < 2 else 135.0)) * p
-		# Flattened, broken pressure rings, with irregular sharp directional fragments.
-		for j in range(2):
-			var points := PackedVector2Array()
-			for i in range(13):
-				var angle: float = -PI * 0.42 + float(i) / 12.0 * PI * 0.84 + PI * j
-				points.append(at + d * cos(angle) * radius * 0.36 + n * sin(angle) * radius)
-			draw_polyline(points, Color(hot, fade * 0.72), 2.0 + fade * 4.0, true)
+		# Sharp directional fragments, without pressure waves.
 		var rays: int = 8 if touch_mode else 12
 		for i in range(rays):
 			var side: float = -1.0 if i % 2 == 0 else 1.0
@@ -1795,7 +1848,7 @@ func _draw() -> void:
 		if r.hold > 0.0001:
 			draw_circle(r.pos, 4.0 + r.radius * 0.045, Color(1.0, 0.88, 0.7, 0.72))
 	if laser:
-		var origin: Vector2 = pos + Vector2(facing * 4, -9)
+		var origin: Vector2 = laser_eye()
 		var pulse: float = 0.5 + 0.5 * sin(time * 95.0)
 		draw_line(origin, beam_end, Color(1, 0.12, 0.10, 0.19), 22 + pulse * 5, true)
 		draw_line(origin, beam_end, RED, 7 + pulse * 2, true)
@@ -1812,6 +1865,7 @@ func _draw() -> void:
 		for i in range(4):
 			var direction: Vector2 = Vector2.from_angle(float(i) * PI * 0.5)
 			draw_line(lock_pos + direction * lock_radius, lock_pos + direction * (lock_radius + 7.0), RED, 2.0)
+	draw_laser_pressure()
 	for bolt in laser_bolts:
 		var tip: Vector2 = bolt.pos
 		var tail: Vector2 = tip - Vector2(bolt.dir) * minf(85.0, LASER_RANGE - float(bolt.left))
