@@ -33,13 +33,13 @@ func _draw() -> void:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
 		draw_joystick(game.right_center(), game.right_id, "DASH %d" % roundi(game.instant_dash_speed) if game.instant_dash else "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
-		center_label(game.button_center(0) + Vector2(0, 55), "SWIPE: 3 TIROS", 11, Color("ffc079"))
+		center_label(game.button_center(0) + Vector2(0, 55), "SWIPE RAPIDO: 3 TIROS", 11, Color("ffc079"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
 		draw_power(game.button_center(2), "PRESO" if game.sf.holding() else ("CAPTURAR" if game.sf.armed() else "AGARRAR"), game.sf.holding() or game.sf.armed(), Color("ffc079"))
 		center_label(Vector2(s.x / 2, s.y - 24), ("Arraste os poderes para mirar  /  DASH: velocidade fixa" if game.instant_dash else "Arraste os poderes para mirar  /  Force o analógico direito para acelerar"), 14, Color("c3d1dd"))
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
-		center_label(Vector2(s.x / 2, s.y - 27), "WASD / SETAS: levitar   SHIFT / ESPACO: meteoro   MOUSE E: laser   MOUSE D: raio   E: agarrar/largar; E + mover mouse: lancar   N: onda   R: reiniciar", 15)
+		center_label(Vector2(s.x / 2, s.y - 27), "WASD / SETAS: levitar   SHIFT / ESPACO: meteoro   MOUSE E: laser / swipe: rajada   MOUSE D: raio   E: agarrar/largar; E + mover mouse: lancar   N: onda   R: reiniciar", 15)
 	# Minimap, useful for locating the remaining robots.
 	var map := Rect2(s.x - 232, 65, 220, 69)
 	draw_rect(map, Color(0.04, 0.06, 0.09, 0.86))

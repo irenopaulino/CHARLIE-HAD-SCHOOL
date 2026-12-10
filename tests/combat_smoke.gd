@@ -70,11 +70,39 @@ func run() -> void:
 	touch(game, 3, swipe_button, true)
 	drag(game, 3, swipe_button + Vector2(60, 0))
 	touch(game, 3, swipe_button + Vector2(60, 0), false)
-	check(game.laser_pending.size() == 3 and game.laser_id == -1 and not game.boost, "quick laser sweep queues three directional shots without dash")
+	check(game.laser_pending.size() == 3 and game.laser_id == -1 and game.right_id == -1, "quick laser sweep queues three directional shots without capturing dash")
+	game.read_controls(DT)
+	check(not game.boost, "released dash is neutral at next control sample")
 	for i in range(20): game.update_weapons(DT)
 	check(is_equal_approx(bolt_target.hp, 500.0 - 3.0 * game.LASER_BOLT_DAMAGE), "three swept bolts damage target once each")
 	game.clear_laser_gestures()
 	game.enemies.clear()
+	# Cancelled and long gestures must never fire bursts; move while firing is allowed.
+	touch(game, 3, swipe_button, true)
+	var cancelled := InputEventScreenTouch.new()
+	cancelled.index = 3
+	cancelled.position = swipe_button + Vector2(80, 0)
+	cancelled.pressed = false
+	cancelled.canceled = true
+	game._input(cancelled)
+	check(game.laser_pending.is_empty() and game.laser_id == -1, "cancelled laser touch never fires")
+	var desktop_start: Vector2 = Vector2(500, 300)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = desktop_start
+	click.pressed = true
+	game._input(click)
+	click.position = desktop_start + Vector2(60, 0)
+	click.pressed = false
+	game._input(click)
+	check(game.laser_pending.size() == 3 and not game.laser_mouse_gesture, "desktop quick mouse sweep queues three shots")
+	game.clear_laser_gestures()
+	var stable_point := Vector2(600, 300)
+	var stable_aim: Vector2 = game.laser_aim_world(stable_point)
+	game.laser_fx_strength = 1.0
+	game.laser_fx_direction = Vector2.RIGHT
+	check(game.laser_aim_world(stable_point).is_equal_approx(stable_aim), "laser shake does not move mouse aim")
+	game.clear_laser_gestures()
 	var lock_target = Alvo.new(Vector2(760, 420), 0)
 	lock_target.hp = 500.0
 	game.enemies.append(lock_target)

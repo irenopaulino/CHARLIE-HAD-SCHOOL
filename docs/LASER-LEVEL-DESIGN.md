@@ -19,3 +19,8 @@ Laser 450 DPS, 75% da velocidade de voo normal, tolerancia de contato +4 unidade
 
 ## Experimento: sweep e trava de alvo
 No celular, segurar LASER mantém o feixe de 450 DPS. Um swipe curto partindo do botão e soltando em até 240 ms, com deslocamento mínimo de 32 unidades, dispara três projéteis direcionais de 36 de dano (4200 u/s, alcance 1100, intervalo visual 45 ms). A direção é a do gesto; sem homing, sem botão adicional, sem cooldown artificial. O feixe pode aparecer durante o gesto curto. A trava do feixe tátil considera cone de aquisição de 12 graus, linha de visão e alcance, solta ao mudar a intenção além de 26 graus, perder o alvo ou soltar o comando. Preserva mira manual, interceptação e portas térmicas; os projéteis param na primeira colisão física. PC conserva o feixe original. Efeitos: rastro, mira, recoil direcional, som e faíscas; valores experimentais, playtest pendente.
+
+## Lapidacao experimental do laser
+- Swipe touch ou mouse: 320 ms / 26 unidades logicas, tres tiros de 36 (45 ms de intervalo), cada disparo sai da posicao atual dos olhos. Mouse usa direcao do cursor ao soltar. Segurar continua sendo feixe; cancelamento nao dispara. Sem novo botao, cooldown ou mudanca de DPS, alcance ou dash.
+- Trava touch: cone de aquisicao 16 graus, soltura 30 graus, prioridade ao gesto intencional e linha de visao. Mira desktop manual em coordenadas estaveis, independente de tremor.
+- Recoil direcional e oscilacao visual local do laser, mais forte nos impactos; sem hit-stop global. Testes e playtest em aparelho real necessarios.
