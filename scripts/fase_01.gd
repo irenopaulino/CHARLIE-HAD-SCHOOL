@@ -632,17 +632,6 @@ func precision_hazards() -> Array[Rect2]:
 
 func check_precision_hazards(from: Vector2, to: Vector2) -> void:
 	var travel: Vector2 = to - from
-	var boss = boss_actor()
-	if stage==5 and boss!=null:
-		if boss.attack_windup>0.0 and boss.boss_attack_mode=="lane":
-			var lane := Rect2(BOSS_ZONE.position.x,boss.boss_lane_y-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0)
-			draw_rect(lane,Color(0.85,0.25,0.18,0.16))
-			draw_rect(lane,Color(1.0,0.48,0.28,0.75),false,2.0)
-		if boss_lane_flash>0.0:
-			draw_rect(Rect2(BOSS_ZONE.position.x,boss_lane_at-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0),Color(1.0,0.57,0.28,boss_lane_flash*2.0))
-		if boss.boss_layer==2:
-			draw_rect(BOSS_SUPPLY_RECT.grow(8.0),GOLD,false,2.0)
-			draw_string(ThemeDB.fallback_font,BOSS_SUPPLY_RECT.position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	for hazard in precision_hazards():
 		var bounds: Rect2 = hazard.grow(PLAYER_R)
 		if bounds.has_point(from) or bounds.has_point(to) or (travel.length() > 0.001 and ray_rect(from, travel.normalized(), bounds, travel.length()) >= 0.0):
@@ -1104,6 +1093,17 @@ func draw_enemy(e) -> void:
 func _draw() -> void:
 	super._draw()
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+	var boss = boss_actor()
+	if stage==5 and boss!=null:
+		if boss.attack_windup>0.0 and boss.boss_attack_mode=="lane":
+			var lane := Rect2(BOSS_ZONE.position.x,boss.boss_lane_y-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0)
+			draw_rect(lane,Color(0.85,0.25,0.18,0.16))
+			draw_rect(lane,Color(1.0,0.48,0.28,0.75),false,2.0)
+		if boss_lane_flash>0.0:
+			draw_rect(Rect2(BOSS_ZONE.position.x,boss_lane_at-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0),Color(1.0,0.57,0.28,boss_lane_flash*2.0))
+		if boss.boss_layer==2:
+			draw_rect(BOSS_SUPPLY_RECT.grow(8.0),GOLD,false,2.0)
+			draw_string(ThemeDB.fallback_font,BOSS_SUPPLY_RECT.position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	for hazard in precision_hazards():
 		draw_rect(hazard, Color("557c36"))
 		draw_rect(hazard, Color("c6e66b"), false, 3.0)
