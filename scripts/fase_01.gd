@@ -439,6 +439,7 @@ func _physics_process(dt: float) -> void:
 		queue_redraw()
 		return
 	if finished:
+		clear_laser_gestures()
 		# R or the HUD restart button can begin a fresh run.
 		read_controls()
 		boost = false
@@ -492,6 +493,7 @@ func damage_player(amount: float) -> void:
 		sd_mix = 0.0
 		deaths += 1
 		death_timer = 1.1
+		clear_laser_gestures()
 		boost = false
 		laser = false
 		lightning = false

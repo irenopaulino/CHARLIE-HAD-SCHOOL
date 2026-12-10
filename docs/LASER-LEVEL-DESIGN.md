@@ -16,3 +16,6 @@ Sentinelas em passagens letais; formacoes alinhadas; torres atras de grades; ini
 
 ## Calibracao experimental
 Laser 450 DPS, 75% da velocidade de voo normal, tolerancia de contato +4 unidades. Sem mudar dano de dash, raio eletrico, HP do jogador ou quantidade de robos. Sem cooldown ou stamina. A regra existente de hit-stop do dash nao faz parte deste commit. Testar no celular e medir erros de mira, danos por misseis, tempo de arena, mortes, e uso espontaneo do laser.
+
+## Experimento: sweep e trava de alvo
+No celular, segurar LASER mantém o feixe de 450 DPS. Um swipe curto partindo do botão e soltando em até 240 ms, com deslocamento mínimo de 32 unidades, dispara três projéteis direcionais de 36 de dano (4200 u/s, alcance 1100, intervalo visual 45 ms). A direção é a do gesto; sem homing, sem botão adicional, sem cooldown artificial. O feixe pode aparecer durante o gesto curto. A trava do feixe tátil considera cone de aquisição de 12 graus, linha de visão e alcance, solta ao mudar a intenção além de 26 graus, perder o alvo ou soltar o comando. Preserva mira manual, interceptação e portas térmicas; os projéteis param na primeira colisão física. PC conserva o feixe original. Efeitos: rastro, mira, recoil direcional, som e faíscas; valores experimentais, playtest pendente.

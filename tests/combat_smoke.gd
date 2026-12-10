@@ -32,7 +32,7 @@ func run() -> void:
 	var game = scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
-	check(game.instant_dash and not game.segmented_dash and game.active_dash_speed() == 9000.0, "campaign starts with instant dash enabled")
+	check(game.instant_dash and not game.segmented_dash and game.active_dash_speed() == 4500.0, "campaign starts with instant dash enabled")
 	game.enemies.clear()
 	game.walls.clear()
 	game.pos = Vector2(500, 400)
@@ -40,7 +40,7 @@ func run() -> void:
 	touch(game, 2, startup_right, true)
 	drag(game, 2, startup_right + Vector2(10, 0))
 	game._physics_process(DT)
-	check(is_equal_approx(game.vel.x, 9000.0) and is_equal_approx(game.pos.x, 650.0), "first dash without any setting uses 9000 u/s")
+	check(is_equal_approx(game.vel.x, 4500.0) and is_equal_approx(game.pos.x, 575.0), "first dash without any setting uses 4500 u/s")
 	touch(game, 2, startup_right, false)
 	var startup_option: Vector2 = game.instant_option_rect().get_center()
 	touch(game, 8, startup_option, true)
@@ -61,6 +61,47 @@ func run() -> void:
 	check(game.bullets.is_empty(), "laser resumes to next projectile")
 	game.laser = false
 	game.laser_block_time = 0.0
+	# Sweep from the existing button: even release before a physics tick is valid.
+	var swipe_button: Vector2 = game.button_center(0)
+	var bolt_target = Alvo.new(Vector2(780, 391), 0)
+	bolt_target.hp = 500.0
+	bolt_target.max_hp = 500.0
+	game.enemies.append(bolt_target)
+	touch(game, 3, swipe_button, true)
+	drag(game, 3, swipe_button + Vector2(60, 0))
+	touch(game, 3, swipe_button + Vector2(60, 0), false)
+	check(game.laser_pending.size() == 3 and game.laser_id == -1 and not game.boost, "quick laser sweep queues three directional shots without dash")
+	for i in range(20): game.update_weapons(DT)
+	check(is_equal_approx(bolt_target.hp, 500.0 - 3.0 * game.LASER_BOLT_DAMAGE), "three swept bolts damage target once each")
+	game.clear_laser_gestures()
+	game.enemies.clear()
+	var lock_target = Alvo.new(Vector2(760, 420), 0)
+	lock_target.hp = 500.0
+	game.enemies.append(lock_target)
+	game.aim = Vector2.RIGHT
+	touch(game, 3, swipe_button, true)
+	game.laser = true
+	game.update_weapons(DT)
+	check(game.laser_lock == lock_target and lock_target.hp < 500.0, "continuous laser locks to nearby visible aimed target")
+	drag(game, 3, swipe_button + Vector2(0, -60))
+	game.update_weapons(DT)
+	check(game.laser_lock == null, "deliberate direction change releases laser lock")
+	drag(game, 3, swipe_button + Vector2(60, 0))
+	game.structure(Rect2(600, 300, 12, 200))
+	game.update_weapons(DT)
+	check(game.laser_lock == null, "laser cannot acquire through fixed wall")
+	game.laser_gesture_age = 0.5
+	touch(game, 3, swipe_button + Vector2(60, 0), false)
+	check(game.laser_pending.is_empty(), "long hold does not emit a burst on release")
+	game.laser = false
+	game.enemies.clear()
+	game.queue_laser_burst(Vector2.RIGHT)
+	for i in range(20): game.update_weapons(DT)
+	check(game.laser_bolts.is_empty() and game.walls[0].alive, "fixed wall stops all laser bolts")
+	game.walls.clear()
+	game.clear_laser_gestures()
+	bolt_target = null
+	lock_target = null
 	game.health = 100.0
 	game.player_before_tick = game.pos - Vector2(30, 0)
 	game.dash_travel_protected = true
@@ -197,11 +238,11 @@ func run() -> void:
 	touch(game, 8, instant_option, true)
 	touch(game, 8, instant_option, false)
 	check(game.instant_dash and not game.segmented_dash and game.right_id == -1, "instant dash option isolated from controls")
-	check(game.instant_dash_speed == 9000.0, "instant dash starts at experimental 9000 u/s")
+	check(game.instant_dash_speed == 4500.0, "instant dash starts at experimental 4500 u/s")
 	var speed_row: Rect2 = game.instant_speed_rect()
 	var plus: Vector2 = speed_row.end - Vector2(24, 21)
 	var minus: Vector2 = speed_row.position + Vector2(24, 21)
-	for i in range(3):
+	for i in range(4):
 		touch(game, 8, plus, true)
 		touch(game, 8, plus, false)
 	check(game.instant_dash_speed == 18000.0 and game.right_id == -1 and game.laser_id == -1, "speed control caps at 18000 without activating powers")

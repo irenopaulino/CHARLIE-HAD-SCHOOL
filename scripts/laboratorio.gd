@@ -18,7 +18,7 @@ const GOLD = Color("ffc079")
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
 @export var instant_dash: bool = false
-@export_range(4500.0, 18000.0, 4500.0) var instant_dash_speed: float = 9000.0
+@export_range(4500.0, 18000.0, 4500.0) var instant_dash_speed: float = 4500.0
 @export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
 @export_range(0.1, 1.0) var laser_move_ratio: float = 0.75
 
@@ -86,6 +86,15 @@ var instant_option_mouse: bool = false
 var instant_speed_mouse: int = 0
 var last_instant_turn: float = -10.0
 var laser_aim: Vector2 = Vector2.RIGHT
+var laser_lock = null
+var laser_gesture_age: float = 0.0
+var laser_bolts: Array[Dictionary] = []
+var laser_pending: Array[Dictionary] = []
+const LASER_RANGE: float = 1100.0
+const LASER_SWEEP_TIME: float = 0.24
+const LASER_SWEEP_DISTANCE: float = 32.0
+const LASER_BOLT_SPEED: float = 4200.0
+const LASER_BOLT_DAMAGE: float = 36.0
 var laser_block_time: float = 0.0
 var laser_block_distance: float = 0.0
 var prev_e: bool = false
@@ -357,6 +366,7 @@ func reset_combat_transients() -> void:
 	laser_block_time = 0.0
 	laser_block_distance = 0.0
 	laser_aim = aim
+	clear_laser_gestures()
 	dash_option_touches.clear()
 	dash_option_mouse = false
 	instant_option_mouse = false
@@ -517,6 +527,8 @@ func _input(event: InputEvent) -> void:
 			elif point.distance_to(button_center(0)) < 45 and laser_id < 0:
 				laser_id = id
 				laser_aim = aim
+				laser_lock = null
+				laser_gesture_age = 0.0
 			elif point.distance_to(button_center(1)) < 45 and lightning_id < 0:
 				lightning_id = id
 			elif point.distance_to(button_center(2)) < 45:
@@ -535,7 +547,12 @@ func _input(event: InputEvent) -> void:
 					segment_wait = false
 					segment_direction = Vector2.ZERO
 					segment_charge = 0.0
-			if laser_id == id: laser_id = -1
+			if laser_id == id:
+				var swipe: Vector2 = point - touch_origins.get(id, point)
+				if not event.canceled and laser_gesture_age <= LASER_SWEEP_TIME and swipe.length() >= LASER_SWEEP_DISTANCE:
+					queue_laser_burst(swipe.normalized())
+				laser_id = -1
+				laser_lock = null
 			if lightning_id == id: lightning_id = -1
 			touch_positions.erase(id)
 			touch_origins.erase(id)
@@ -617,6 +634,7 @@ func _physics_process(delta: float) -> void:
 		sd_tick(real_dt)
 		sd_world_update(world_dt, real_dt)
 		return
+	if laser_id >= 0: laser_gesture_age += delta
 	var movement: Vector2 = read_controls(delta)
 	sf.message_left = maxf(0.0, sf.message_left - delta)
 	dash_travel_protected = false
@@ -1014,13 +1032,127 @@ func update_enemies(dt: float) -> void:
 			bullets.append({"pos": e.pos + dir * e.radius, "vel": dir * (440.0 if e.kind == 2 else 620.0), "life": 2.0})
 			e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
 
+func clear_laser_gestures() -> void:
+	laser_lock = null
+	laser_gesture_age = 0.0
+	laser_bolts.clear()
+	laser_pending.clear()
+
+func laser_visible(origin: Vector2, target: Vector2) -> bool:
+	var offset: Vector2 = target - origin
+	var distance: float = offset.length()
+	if distance <= 0.01 or distance > LASER_RANGE: return false
+	for w in walls:
+		if w.alive and ray_rect(origin, offset / distance, w.rect, distance) >= 0.0: return false
+	return true
+
+func locked_laser_direction(origin: Vector2, manual: Vector2) -> Vector2:
+	var requested: Vector2 = manual
+	if touch_positions.has(laser_id):
+		var drag: Vector2 = touch_positions[laser_id] - touch_origins.get(laser_id, touch_positions[laser_id])
+		if drag.length() > 26.0: requested = drag.normalized()
+	if laser_lock != null:
+		if not laser_lock.alive or laser_lock == held or not laser_visible(origin, laser_lock.pos) or requested.dot((laser_lock.pos - origin).normalized()) < cos(deg_to_rad(26.0)):
+			laser_lock = null
+		else:
+			return (laser_lock.pos - origin).normalized()
+	var score: float = INF
+	for e in enemies:
+		if not e.alive or e == held: continue
+		var offset: Vector2 = e.pos - origin
+		var direction: Vector2 = offset.normalized()
+		if requested.dot(direction) < cos(deg_to_rad(12.0)) or manual.dot(direction) < cos(deg_to_rad(16.0)): continue
+		if not laser_visible(origin, e.pos): continue
+		var candidate: float = (1.0 - requested.dot(direction)) * 2200.0 + offset.length() * 0.12
+		if candidate < score:
+			score = candidate
+			laser_lock = e
+	return (laser_lock.pos - origin).normalized() if laser_lock != null else manual
+
+func queue_laser_burst(direction: Vector2) -> void:
+	if direction.length_squared() < 0.001: return
+	var origin: Vector2 = pos + Vector2(facing * 4.0, -9.0)
+	# Three directional bolts; staggered visually, no homing or player cooldown.
+	for i in range(3):
+		if laser_pending.size() >= 24: break
+		laser_pending.append({"origin": origin, "dir": direction.normalized(), "delay": float(i) * 0.045})
+	laser_lock = null
+	shake = maxf(shake, 10.0)
+	camera_kick = (camera_kick - direction.normalized() * 8.0).limit_length(10.0)
+	sound(zap_sound, -8.0, 1.35)
+	ring(origin, 32.0, RED)
+
+func update_laser_bolts(dt: float) -> void:
+	for i in range(laser_pending.size() - 1, -1, -1):
+		var pending: Dictionary = laser_pending[i]
+		pending.delay -= dt
+		if pending.delay > 0.0: continue
+		if laser_bolts.size() >= 48: laser_bolts.pop_front()
+		laser_bolts.append({"pos": pending.origin, "dir": pending.dir, "left": LASER_RANGE})
+		laser_pending.remove_at(i)
+	for i in range(laser_bolts.size() - 1, -1, -1):
+		var bolt: Dictionary = laser_bolts[i]
+		var origin: Vector2 = bolt.pos
+		var direction: Vector2 = bolt.dir
+		var distance: float = minf(float(bolt.left), LASER_BOLT_SPEED * dt)
+		var hit_wall: Dictionary = {}
+		var target = null
+		var shot_index: int = -1
+		for w in walls:
+			if not w.alive: continue
+			var hit: float = ray_rect(origin, direction, w.rect, distance)
+			if hit >= 0.0 and hit <= distance:
+				distance = hit
+				hit_wall = w
+		for j in range(bullets.size()):
+			var shot: Dictionary = bullets[j]
+			var hit: float = ray_circle(origin, direction, shot.pos, 15.0 if shot.get("missile", false) else 8.0, distance)
+			if hit >= 0.0 and hit < distance:
+				distance = hit
+				shot_index = j
+				hit_wall = {}
+		for e in enemies:
+			if not e.alive or e == held: continue
+			var hit: float = ray_circle(origin, direction, e.pos, e.radius + 9.0, distance)
+			if hit >= 0.0 and hit < distance:
+				distance = hit
+				target = e
+				hit_wall = {}
+				shot_index = -1
+		bolt.pos = origin + direction * distance
+		bolt.left -= distance
+		if target != null:
+			target.heat = minf(1.0, target.heat + 0.22)
+			hurt(target, LASER_BOLT_DAMAGE, direction * 35.0, true)
+		elif shot_index >= 0:
+			var shot: Dictionary = bullets[shot_index]
+			bullets.remove_at(shot_index)
+			if shot.get("missile", false):
+				burst(bolt.pos, Vector2.ZERO, GOLD, 14)
+				ring(bolt.pos, 58.0, GOLD)
+		elif not hit_wall.is_empty():
+			if not hit_wall.fixed: hit_wall.hp -= LASER_BOLT_DAMAGE
+			hit_wall.heat = minf(1.0, hit_wall.heat + 0.22)
+			hit_wall.heat_pos = bolt.pos
+			if hit_wall.hp <= 0.0: break_wall(hit_wall, direction, 300.0, false)
+		if target != null or shot_index >= 0 or not hit_wall.is_empty():
+			burst(bolt.pos, -direction * 120.0, GOLD, 5)
+			ring(bolt.pos, 24.0, RED)
+			sound(impact_sound, -16.0, 1.35)
+			laser_bolts.remove_at(i)
+		elif bolt.left <= 0.001:
+			laser_bolts.remove_at(i)
+
 func update_weapons(dt: float) -> void:
 	arcs.clear()
 	laser_contacts.clear()
 	var origin: Vector2 = pos + Vector2(facing * 4, -9)
+	update_laser_bolts(dt)
+	if not laser: laser_lock = null
 	beam_end = origin + aim * 1100
 	if laser:
 		var beam_direction: Vector2 = laser_aim if laser_id >= 0 else aim
+		if laser_id >= 0: beam_direction = locked_laser_direction(origin, beam_direction)
 		var distance: float = 1100.0
 		var hit_wall: Dictionary = {}
 		for w in walls:
@@ -1319,6 +1451,19 @@ func _draw() -> void:
 			draw_circle(contact, 10.0, Color(1.0, 0.28, 0.07, 0.25))
 			draw_circle(contact, 5.0, GOLD)
 			draw_circle(contact, 2.0, Color("fff3df"))
+	if laser and laser_lock != null and laser_lock.alive:
+		var lock_pos: Vector2 = laser_lock.pos
+		var lock_radius: float = laser_lock.radius + 13.0
+		draw_arc(lock_pos, lock_radius, 0.0, TAU, 28, Color(1.0, 0.35, 0.26, 0.8), 2.0, true)
+		for i in range(4):
+			var direction: Vector2 = Vector2.from_angle(float(i) * PI * 0.5)
+			draw_line(lock_pos + direction * lock_radius, lock_pos + direction * (lock_radius + 7.0), RED, 2.0)
+	for bolt in laser_bolts:
+		var tip: Vector2 = bolt.pos
+		var tail: Vector2 = tip - Vector2(bolt.dir) * minf(85.0, LASER_RANGE - float(bolt.left))
+		draw_line(tail, tip, Color(1.0, 0.13, 0.08, 0.3), 15.0, true)
+		draw_line(tail, tip, RED, 6.0, true)
+		draw_line(tail, tip, Color("fff3df"), 2.0, true)
 	if lightning:
 		for i in range(arcs.size() - 1): draw_arc_lightning(arcs[i], arcs[i + 1], i)
 	sd_draw_energy()
@@ -1484,6 +1629,7 @@ func sd_sound(stream: AudioStreamWAV, db: float, pitch: float) -> void:
 	player.play()
 
 func sd_clear_controls() -> void:
+	clear_laser_gestures()
 	sf.clear_gesture()
 	touch_positions.clear()
 	touch_origins.clear()
@@ -2063,6 +2209,9 @@ func sd_world_update(dt: float, real_dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		clear_laser_gestures()
+		laser_id = -1
+		laser = false
 		if sd_state != 0 or sd_armed != -1: sd_cancel()
 		sd_mix = 0.0
 		sd_ui.clear()
