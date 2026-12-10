@@ -101,8 +101,8 @@ func draw_super_dash() -> void:
 			var radius: float = maxf(18.0, e.radius * game.sd_draw_scale() + 7.0)
 			draw_arc(p, radius, 0.0, TAU, 32, Color(1.0, 0.28, 0.28, 0.8), 2.0, true)
 			center_label(p + Vector2(0, -radius - 12.0), str(i + 1), 18, ink)
-		# Casting guide: exactly the same straight segment used by anchored selection.
-		# No historical trail, beam glow or independent cursor movement.
+		# Visual tether only. The line itself never selects enemies.
+		# Only the manually moved tip can capture; no historical trail or beam glow.
 		var anchor: Vector2 = game.sd_world_to_screen(game.sd_aim_anchor())
 		var cursor: Vector2 = game.sd_aim_screen()
 		var segment: Vector2 = cursor - anchor

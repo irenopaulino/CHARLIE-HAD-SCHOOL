@@ -106,13 +106,14 @@ const SD_DAMAGE: float = 405.0
 const SD_RANGE: float = 1150.0
 const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
+const SD_TIP_SPEED: float = 850.0 # logical screen units per real second
 const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
 const SD_REENGAGE_ANGLE: float = 12.0 # directional jitter tolerance, not a timed lock
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
-var sd_aim_stick: Vector2 = Vector2.ZERO
+var sd_tip_world: Vector2 = Vector2.ZERO
 var sd_latch_dir: Vector2 = Vector2.ZERO
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
@@ -1320,7 +1321,7 @@ func sd_cancel() -> void:
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
 	sd_latch_dir = Vector2.ZERO
-	sd_aim_stick = Vector2.ZERO
+	sd_tip_world = pos
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1465,7 +1466,7 @@ func sd_input(event: InputEvent) -> bool:
 		reset()
 		return true
 	if sd_state != 2: return true
-	# The existing right-hand meteor joystick steers a world-space route cursor.
+	# The right-hand meteor joystick directly translates the tether endpoint.
 	if pressed and sd_pointer == -1 and sd_armed == -1 and point.distance_to(right_center()) <= 105.0:
 		sd_pointer = id
 		touch_origins[id] = point
@@ -1528,7 +1529,7 @@ func sd_slam() -> void:
 	sd_origin = ((low + high) * 0.5 - Vector2(0, 75) - visible * 0.5).clamp(Vector2.ZERO, (world_size - visible).max(Vector2.ZERO))
 	sd_state = 5
 	sd_run_left = 0.13
-	sd_aim_stick = Vector2.ZERO
+	sd_tip_world = pos
 	sd_targets.clear()
 	sd_pointer = -1
 
@@ -1537,7 +1538,7 @@ func sd_start_plan() -> void:
 	sd_mix = 1.0
 	sd_shake = 0.0
 	sd_kick = Vector2.ZERO
-	sd_aim_stick = Vector2.ZERO
+	sd_tip_world = pos
 	sd_latch_dir = Vector2.ZERO
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
@@ -1555,7 +1556,7 @@ func sd_path_clear(a: Vector2, b: Vector2, all_walls: bool) -> bool:
 	return true
 
 func sd_select_segment(a: Vector2, b: Vector2) -> bool:
-	# A manual ray from the current anchor; only its first reachable contact counts.
+	# Sweep ONLY the endpoint's displacement this tick, never the displayed tether.
 	var sweep: Vector2 = b - a
 	var length: float = sweep.length()
 	if length < 0.01 or sd_targets.size() >= SD_MAX: return false
@@ -1639,7 +1640,7 @@ func sd_tick(dt: float) -> void:
 			stick = ((touch_positions[sd_pointer] - touch_origins[sd_pointer]) / 66.0).limit_length(1.0)
 		elif not touch_mode:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
-		sd_steer(stick)
+		sd_steer(stick, dt)
 		if sd_plan_left <= 0.0: sd_execute()
 	elif sd_state == 3:
 		sd_run_left -= dt
@@ -1718,43 +1719,39 @@ func sd_stick_throttle(magnitude: float) -> float:
 	var normalized: float = clampf((magnitude - SD_STICK_DEADZONE) / (1.0 - SD_STICK_DEADZONE), 0.0, 1.0)
 	return normalized
 
-# The reticle is a projection, not a body or an integrated cursor.
+# A tether has two distinct endpoints. Only the outer endpoint is controlled.
 func sd_aim_anchor() -> Vector2:
 	for i in range(sd_targets.size() - 1, -1, -1):
 		if sd_candidate(sd_targets[i]): return sd_targets[i].pos
 	return pos
 
-func sd_aim_tip(stick: Vector2) -> Vector2:
-	var anchor: Vector2 = sd_world_to_screen(sd_aim_anchor())
-	var magnitude: float = stick.length()
-	if magnitude <= SD_STICK_DEADZONE: return anchor
-	var direction: Vector2 = stick / magnitude
-	var s: Vector2 = screen_size()
-	var reach: float = s.length() * sd_stick_throttle(magnitude)
-	# Clip the ray along its own direction, never bend it at screen edges.
-	var bounds := Rect2(Vector2.ZERO, s)
-	if bounds.has_point(anchor):
-		for i in range(2):
-			if absf(direction[i]) <= 0.00001: continue
-			var edge: float = s[i] if direction[i] > 0.0 else 0.0
-			reach = minf(reach, maxf(0.0, (edge - anchor[i]) / direction[i]))
-	return anchor + direction * reach
-
 func sd_aim_screen() -> Vector2:
 	if sd_latch_dir != Vector2.ZERO or sd_targets.size() >= SD_MAX:
 		return sd_world_to_screen(sd_aim_anchor())
-	return sd_aim_tip(sd_aim_stick)
+	return sd_world_to_screen(sd_tip_world)
 
-func sd_steer(stick: Vector2) -> void:
-	sd_aim_stick = stick.limit_length(1.0)
-	if sd_aim_stick.length() <= SD_STICK_DEADZONE: return
-	var direction: Vector2 = sd_aim_stick.normalized()
-	# Same held direction cannot chain automatically. No timer, no forced release.
+func sd_steer(stick: Vector2, dt: float) -> void:
+	# Attach the tip to the latest robot until a deliberate new direction.
+	# Its position is carried by that robot only while attached.
+	if sd_latch_dir != Vector2.ZERO:
+		sd_tip_world = sd_aim_anchor()
+	var magnitude: float = minf(stick.length(), 1.0)
+	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0 or sd_targets.size() >= SD_MAX: return
+	var direction: Vector2 = stick.normalized()
 	if sd_latch_dir != Vector2.ZERO:
 		if absf(sd_latch_dir.angle_to(direction)) < deg_to_rad(SD_REENGAGE_ANGLE): return
 		sd_latch_dir = Vector2.ZERO
-	if sd_select_segment(sd_world_to_screen(sd_aim_anchor()), sd_aim_tip(sd_aim_stick)):
+	# Cartesian movement of the tip, not polar rotation about the anchor.
+	# No velocity state: neutral stops instantly, opposite input reverses instantly.
+	var before: Vector2 = sd_world_to_screen(sd_tip_world)
+	var after: Vector2 = (before + direction * SD_TIP_SPEED * sd_stick_throttle(magnitude) * dt).clamp(Vector2.ZERO, screen_size())
+	if before.distance_to(after) <= 0.001: return
+	if sd_select_segment(before, after):
+		# Discard unused displacement; one selection per movement, no pass-through.
+		sd_tip_world = sd_aim_anchor()
 		sd_latch_dir = direction
+	else:
+		sd_tip_world = sd_screen_to_world(after)
 
 func sd_add_trail() -> void:
 	trail.push_front(pos)
