@@ -106,19 +106,14 @@ const SD_DAMAGE: float = 405.0
 const SD_RANGE: float = 1150.0
 const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
-const SD_PREVIEW_SPEED: float = 1100.0
 const SD_STICK_DEADZONE: float = 0.12
-const SD_PASS_RADIUS: float = 72.0
-const SD_REENGAGE_ANGLE: float = 20.0 # degrees; rejects thumb jitter while latched
-const SD_CONTACT_LOCK: float = 0.08 # real seconds, planning only
+const SD_AIM_MIN_RADIUS: float = 32.0
+const SD_REENGAGE_ANGLE: float = 12.0 # directional jitter tolerance, not a timed lock
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
-var sd_cursor: Vector2 = Vector2.ZERO
-var sd_preview_trail: Array[Vector2] = []
-var sd_preview_dir: Vector2 = Vector2.UP
+var sd_aim_stick: Vector2 = Vector2.ZERO
 var sd_latch_dir: Vector2 = Vector2.ZERO
-var sd_contact_left: float = 0.0
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1325,8 +1320,7 @@ func sd_cancel() -> void:
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
 	sd_latch_dir = Vector2.ZERO
-	sd_contact_left = 0.0
-	sd_preview_trail.clear()
+	sd_aim_stick = Vector2.ZERO
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1534,7 +1528,7 @@ func sd_slam() -> void:
 	sd_origin = ((low + high) * 0.5 - Vector2(0, 75) - visible * 0.5).clamp(Vector2.ZERO, (world_size - visible).max(Vector2.ZERO))
 	sd_state = 5
 	sd_run_left = 0.13
-	sd_cursor = pos
+	sd_aim_stick = Vector2.ZERO
 	sd_targets.clear()
 	sd_pointer = -1
 
@@ -1543,11 +1537,8 @@ func sd_start_plan() -> void:
 	sd_mix = 1.0
 	sd_shake = 0.0
 	sd_kick = Vector2.ZERO
-	sd_preview_trail.clear()
-	sd_preview_trail.append(sd_cursor)
-	sd_preview_dir = Vector2.UP
+	sd_aim_stick = Vector2.ZERO
 	sd_latch_dir = Vector2.ZERO
-	sd_contact_left = 0.0
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1564,39 +1555,33 @@ func sd_path_clear(a: Vector2, b: Vector2, all_walls: bool) -> bool:
 	return true
 
 func sd_select_segment(a: Vector2, b: Vector2) -> bool:
-	var hits: Array[Dictionary] = []
+	# A manual ray from the current anchor; only its first reachable contact counts.
 	var sweep: Vector2 = b - a
+	var length: float = sweep.length()
+	if length < 0.01 or sd_targets.size() >= SD_MAX: return false
+	var axis: Vector2 = sweep / length
+	var first = null
+	var nearest: float = INF
+	var nearest_center: float = INF
 	for e in sd_pool:
 		if not sd_candidate(e) or sd_targets.has(e): continue
 		var p: Vector2 = sd_world_to_screen(e.pos)
-		# Broad screen-space passage, independent of zoom; no aim at the robot centre.
-		var r: float = maxf(SD_PASS_RADIUS, e.radius * sd_draw_scale() + 42.0)
-		if not Rect2(Vector2.ZERO, screen_size()).grow(-8.0).has_point(p): continue
-		if segment_distance(a, b, p) > r: continue
-		var along: float = 0.0
-		if sweep.length_squared() > 0.001:
-			var length: float = sweep.length()
-			var axis: Vector2 = sweep / length
-			var projected: float = (p - a).dot(axis)
-			# Ignore overlapping robots behind the commanded motion.
-			if projected < 0.0: continue
-			var perpendicular: float = absf((p - a).cross(axis))
-			# Sort by first contact with the capture area, not by exact centre.
-			along = clampf((projected - sqrt(maxf(0.0, r * r - perpendicular * perpendicular))) / length, 0.0, 1.0)
-		hits.append({"target": e, "along": along, "distance": a.distance_to(p)})
-	hits.sort_custom(func(x, y): return x.along < y.along if not is_equal_approx(x.along, y.along) else x.distance < y.distance)
-	for item in hits:
-		if sd_targets.size() >= SD_MAX: break
-		var e = item.target
-		var start: Vector2 = pos if sd_targets.is_empty() else sd_targets.back().pos
-		if not sd_path_clear(start, e.pos, false): continue
-		sd_targets.append(e)
-		sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
-		ring(e.pos, e.radius + 22.0, Color("ff4848"))
-		haptic(0.25)
-		# One contact per segment. Discard leftover motion on capture.
-		return true
-	return false
+		if not Rect2(Vector2.ZERO, screen_size()).has_point(p): continue
+		if (p - a).dot(axis) <= 0.0: continue
+		var r: float = maxf(SD_AIM_MIN_RADIUS, e.radius * sd_draw_scale() + 16.0)
+		var hit: float = ray_circle(a, axis, p, r, length)
+		if hit < 0.0 or not sd_path_clear(sd_aim_anchor(), e.pos, false): continue
+		var center: float = a.distance_to(p)
+		if hit < nearest or (is_equal_approx(hit, nearest) and center < nearest_center):
+			first = e
+			nearest = hit
+			nearest_center = center
+	if first == null: return false
+	sd_targets.append(first)
+	sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
+	ring(first.pos, first.radius + 22.0, Color("ff4848"))
+	haptic(0.25)
+	return true
 
 func sd_execute() -> void:
 	if sd_targets.is_empty():
@@ -1654,9 +1639,7 @@ func sd_tick(dt: float) -> void:
 			stick = ((touch_positions[sd_pointer] - touch_origins[sd_pointer]) / 66.0).limit_length(1.0)
 		elif not touch_mode:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
-		if sd_latch_dir != Vector2.ZERO and not sd_targets.is_empty() and sd_candidate(sd_targets.back()):
-			sd_cursor = sd_targets.back().pos
-		sd_steer(stick, dt)
+		sd_steer(stick)
 		if sd_plan_left <= 0.0: sd_execute()
 	elif sd_state == 3:
 		sd_run_left -= dt
@@ -1735,37 +1718,43 @@ func sd_stick_throttle(magnitude: float) -> float:
 	var normalized: float = clampf((magnitude - SD_STICK_DEADZONE) / (1.0 - SD_STICK_DEADZONE), 0.0, 1.0)
 	return normalized
 
-func sd_steer(stick: Vector2, dt: float) -> void:
-	# Brief input lock at contact, using unscaled planning time even at neutral.
-	if dt <= 0.0: return
-	if sd_contact_left > 0.0:
-		var blocked: float = minf(dt, sd_contact_left)
-		sd_contact_left = maxf(0.0, sd_contact_left - blocked)
-		dt -= blocked
-		if dt <= 0.00001: return
+# The reticle is a projection, not a body or an integrated cursor.
+func sd_aim_anchor() -> Vector2:
+	for i in range(sd_targets.size() - 1, -1, -1):
+		if sd_candidate(sd_targets[i]): return sd_targets[i].pos
+	return pos
+
+func sd_aim_tip(stick: Vector2) -> Vector2:
+	var anchor: Vector2 = sd_world_to_screen(sd_aim_anchor())
 	var magnitude: float = stick.length()
-	if magnitude <= SD_STICK_DEADZONE: return
+	if magnitude <= SD_STICK_DEADZONE: return anchor
 	var direction: Vector2 = stick / magnitude
-	# A selected robot is a hard stop, even if the stick stays deflected.
+	var s: Vector2 = screen_size()
+	var reach: float = s.length() * sd_stick_throttle(magnitude)
+	# Clip the ray along its own direction, never bend it at screen edges.
+	var bounds := Rect2(Vector2.ZERO, s)
+	if bounds.has_point(anchor):
+		for i in range(2):
+			if absf(direction[i]) <= 0.00001: continue
+			var edge: float = s[i] if direction[i] > 0.0 else 0.0
+			reach = minf(reach, maxf(0.0, (edge - anchor[i]) / direction[i]))
+	return anchor + direction * reach
+
+func sd_aim_screen() -> Vector2:
+	if sd_latch_dir != Vector2.ZERO or sd_targets.size() >= SD_MAX:
+		return sd_world_to_screen(sd_aim_anchor())
+	return sd_aim_tip(sd_aim_stick)
+
+func sd_steer(stick: Vector2) -> void:
+	sd_aim_stick = stick.limit_length(1.0)
+	if sd_aim_stick.length() <= SD_STICK_DEADZONE: return
+	var direction: Vector2 = sd_aim_stick.normalized()
+	# Same held direction cannot chain automatically. No timer, no forced release.
 	if sd_latch_dir != Vector2.ZERO:
-		if not sd_targets.is_empty() and sd_candidate(sd_targets.back()):
-			sd_cursor = sd_targets.back().pos
 		if absf(sd_latch_dir.angle_to(direction)) < deg_to_rad(SD_REENGAGE_ANGLE): return
 		sd_latch_dir = Vector2.ZERO
-	if sd_targets.size() >= SD_MAX: return
-	var old_screen: Vector2 = sd_world_to_screen(sd_cursor)
-	# Direct, manual steering between contacts; no inertia or automatic target choice.
-	var next_screen: Vector2 = (old_screen + direction * SD_PREVIEW_SPEED * sd_stick_throttle(magnitude) * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
-	sd_preview_dir = direction
-	if old_screen.distance_to(next_screen) < 0.01: return
-	if sd_select_segment(old_screen, next_screen):
-		sd_cursor = sd_targets.back().pos
+	if sd_select_segment(sd_world_to_screen(sd_aim_anchor()), sd_aim_tip(sd_aim_stick)):
 		sd_latch_dir = direction
-		sd_contact_left = SD_CONTACT_LOCK
-	else:
-		sd_cursor = sd_screen_to_world(next_screen)
-	sd_preview_trail.append(sd_cursor)
-	if sd_preview_trail.size() > 14: sd_preview_trail.pop_front()
 
 func sd_add_trail() -> void:
 	trail.push_front(pos)

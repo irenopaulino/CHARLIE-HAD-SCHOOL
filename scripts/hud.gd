@@ -102,8 +102,9 @@ func draw_super_dash() -> void:
 			draw_arc(p, radius, 0.0, TAU, 32, Color(1.0, 0.28, 0.28, 0.8), 2.0, true)
 			center_label(p + Vector2(0, -radius - 12.0), str(i + 1), 18, ink)
 		# Compact red comet: a fixed directional silhouette, not a lingering trail.
-		var cursor: Vector2 = game.sd_world_to_screen(game.sd_cursor)
-		var forward: Vector2 = game.sd_preview_dir
+		var cursor: Vector2 = game.sd_aim_screen()
+		var forward: Vector2 = game.sd_aim_stick.normalized()
+		if forward == Vector2.ZERO: forward = Vector2.UP
 		var side: Vector2 = forward.orthogonal()
 		draw_colored_polygon(PackedVector2Array([cursor + forward * 8.0, cursor + side * 7.0, cursor - forward * 25.0, cursor - side * 7.0]), Color(0.82, 0.10, 0.16, 0.78))
 		draw_circle(cursor, 8.0, ink)
