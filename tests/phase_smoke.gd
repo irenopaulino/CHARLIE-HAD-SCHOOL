@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 func eliminate(game, group: int) -> void:
 	for e in game.enemies:
-		if e.alive and e.encounter == group: game.hurt(e, e.hp + 1.0)
+		if e.alive and e.encounter == group: game.hurt(e, e.hp + 1.0, Vector2.ZERO, e.role == "magnetic")
 
 func complete_arena(game, group: int) -> void:
 	for i in range(3):
@@ -84,7 +84,18 @@ func run() -> void:
 	check(game.gate_closed("puzzle"), "one relay insufficient")
 	game.break_wall(game.walls[game.relays[1]], Vector2.RIGHT, 1800.0)
 	game.advance_stage(0.016)
-	check(not game.gate_closed("puzzle"), "two relays open passage")
+	check(game.gate_closed("puzzle") and not game.walls[game.gates["puzzle"]].fixed, "two relays unlock thermal door")
+	var thermal: Dictionary = game.walls[game.gates["puzzle"]]
+	game.break_wall(thermal, Vector2.RIGHT, 1800.0)
+	check(thermal.alive, "kinetic impact cannot break thermal door")
+	game.pos = Vector2(7500, 1810)
+	game.aim = Vector2.RIGHT
+	game.facing = 1.0
+	game.laser = true
+	game.update_weapons(2.0)
+	game.laser = false
+	game.advance_stage(0.016)
+	check(not game.gate_closed("puzzle"), "laser melts thermal door")
 	game.restore_checkpoint()
 	check(game.stage == 4 and game.relays_remaining() == 0 and not game.gate_closed("puzzle"), "puzzle progress persists across checkpoint")
 	game.pos = Vector2(8180, 1810)
@@ -128,7 +139,7 @@ func run() -> void:
 	game.bullets[-1].fresh = false
 	game.update_bullets(1.0 / 60.0)
 	check(game.health == 88.0, "relative sweep catches high-speed player contact")
-	check(game.hover_speed == 450.0 and game.meteor_speed == 1800.0 and game.laser_dps == 255.0 and game.lightning_dps == 180.0, "approved parameters remain")
+	check(game.hover_speed == 450.0 and game.meteor_speed == 1800.0 and game.laser_dps == 450.0 and game.lightning_dps == 180.0, "approved parameters remain")
 	armor = null
 	boss = null
 	for p in game.audio: p.stop()

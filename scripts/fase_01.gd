@@ -34,6 +34,9 @@ var finished: bool = false
 var notice: String = ""
 var notice_time: float = 0.0
 var shot_gap: float = 0.0
+var missile_clock: float = 1.0
+const MISSILE_LAUNCHER := Vector2(7550, 1790)
+const MISSILE_LIMIT: int = 3
 const MAX_WINDUPS: int = 2
 const SHOT_GAP_SECONDS: float = 0.22
 
@@ -53,6 +56,7 @@ func reset() -> void:
 	health = HEALTH_MAX
 	hit_grace = 0.0
 	shot_gap = 0.0
+	missile_clock = 1.0
 	damage_flash = 0.0
 	death_timer = -1.0
 	deaths = 0
@@ -97,6 +101,7 @@ func build_level() -> void:
 	gate("b_in", Rect2(4650, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
 	gate("b_out", Rect2(6600, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
 	gate("puzzle", Rect2(7700, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	walls[gates["puzzle"]].laser_only = true
 	gate("boss_in", Rect2(8000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
 	gate("boss_out", Rect2(10350, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
 	# Authored destructible modules leave at least one wide flight lane in every space.
@@ -180,6 +185,11 @@ func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -
 			e.max_hp = ARMOR_HP
 			e.mass = 7.0
 			e.radius = 43.0
+		if group == 1 and encounter_wave == 1 and i == 0:
+			e.role = "magnetic"
+			e.hp = 180.0
+			e.max_hp = e.hp
+			e.radius = 28.0
 		e.region = region
 		e.encounter = group
 		e.pos = spawn_position(region, kind, e.radius, i + encounter_wave * 3)
@@ -257,13 +267,21 @@ func advance_stage(dt: float) -> void:
 					bullets.clear()
 					health = HEALTH_MAX
 					save_checkpoint()
-					announce("ARENA LIMPA - DESTRUA OS RELES")
+					missile_clock = 1.0
+					announce("DESTRUA OS RELES - ATENCAO AOS MISSEIS")
 		2:
 			if pos.x > 4780.0 and pos.y > BUNKER_ROOF + 50.0: enter_arena(3)
 		4:
-			if relays_remaining() == 0 and gate_closed("puzzle"):
-				set_gate("puzzle", false)
+			var thermal: Dictionary = walls[gates["puzzle"]]
+			if relays_remaining() == 0 and thermal.alive and thermal.fixed:
+				thermal.fixed = false
+				thermal.hp = 540.0
+				thermal.max = 540.0
 				health = HEALTH_MAX
+				save_checkpoint()
+				announce("DERRETA A PORTA COM O LASER")
+			if not thermal.alive and checkpoint.walls[gates["puzzle"]].alive:
+				bullets.clear()
 				save_checkpoint()
 				announce("PASSAGEM ABERTA")
 			if not gate_closed("puzzle") and pos.x > 8130.0: start_boss()
@@ -327,6 +345,7 @@ func restore_checkpoint() -> void:
 	previous_boost = false
 	reset_combat_transients()
 	shot_gap = 0.0
+	missile_clock = 1.0
 	fast_flight = false
 	laser = false
 	lightning = false
@@ -358,7 +377,7 @@ func electric_damage(target, amount: float) -> float:
 	return amount
 
 func can_grab_target(target) -> bool:
-	return target.role != "colossus"
+	return target.role not in ["colossus", "magnetic"]
 
 func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
 	return not line_blocked(origin, destination)
@@ -426,7 +445,9 @@ func _physics_process(dt: float) -> void:
 	super._physics_process(dt)
 	if death_timer < 0.0 and segment_pause_left <= 0.0001:
 		check_precision_hazards(player_before_tick, pos)
-		if death_timer < 0.0: advance_stage(dt)
+		if death_timer < 0.0:
+			update_missile_corridor(dt)
+			advance_stage(dt)
 	queue_redraw()
 
 # World geometry, not a dash lockout. Contact bypasses projectile protection.
@@ -570,7 +591,7 @@ func move_actor(e, dt: float) -> void:
 				if not rect.grow(e.radius * 0.75).has_point(next): continue
 				# Allow an actor thrown into geometry to escape rather than remain wedged.
 				if rect.grow(e.radius * 0.75).has_point(e.pos) and next.distance_to(rect.get_center()) > e.pos.distance_to(rect.get_center()): continue
-				if e.stun > 0.0 and e.vel.length() > 400.0 and not w.fixed:
+				if e.stun > 0.0 and e.vel.length() > 400.0 and not w.fixed and not w.get("laser_only", false):
 					w.hp -= e.vel.length() * e.mass * 0.10
 					if w.hp <= 0.0:
 						break_wall(w, e.vel.normalized(), e.vel.length())
@@ -595,11 +616,36 @@ func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: floa
 	if bullets.size() >= 150: return
 	bullets.append({"pos": origin, "vel": direction * speed, "life": 2.4, "damage": damage, "color": ENERGY, "fresh": true})
 
+func update_missile_corridor(dt: float) -> void:
+	if stage != 4 or not gate_closed("puzzle"): return
+	var visible: bool = Rect2(cam, screen_size()).grow(-22.0).has_point(MISSILE_LAUNCHER)
+	var offset: Vector2 = pos - MISSILE_LAUNCHER
+	if not visible or pos.x < 6700.0 or offset.length() < 140.0 or offset.length() > 850.0 or line_blocked(MISSILE_LAUNCHER, pos):
+		missile_clock = maxf(missile_clock, 0.65)
+		return
+	var active: int = 0
+	for shot in bullets:
+		if shot.get("missile", false): active += 1
+	if active >= MISSILE_LIMIT: return
+	missile_clock -= dt
+	if missile_clock <= 0.0:
+		fire_missile(MISSILE_LAUNCHER, offset.normalized())
+		missile_clock = 1.35
+
+func fire_missile(origin: Vector2, direction: Vector2) -> void:
+	if bullets.size() >= 150: return
+	bullets.append({"pos": origin, "vel": direction * 410.0, "life": 6.0, "damage": 18.0, "color": GOLD, "fresh": true, "missile": true})
+
 func update_bullets(dt: float) -> void:
 	for i in range(bullets.size() - 1, -1, -1):
 		var b: Dictionary = bullets[i]
 		b.life -= dt
 		var before: Vector2 = b.pos
+		var missile: bool = b.get("missile", false)
+		if missile:
+			var target: Vector2 = (pos - before).normalized()
+			var turn: float = b.vel.normalized().angle_to(target)
+			b.vel = b.vel.rotated(clampf(turn, -3.0 * dt, 3.0 * dt))
 		var step: Vector2 = b.vel * dt
 		var distance: float = step.length()
 		var end: Vector2 = before + step
@@ -615,7 +661,7 @@ func update_bullets(dt: float) -> void:
 		var relative_start: Vector2 = before - player_start
 		var relative_step: Vector2 = step - (pos - player_start)
 		var contact_t: float = -1.0
-		var radius: float = PLAYER_R + 4.5
+		var radius: float = PLAYER_R + (9.0 if missile else 4.5)
 		if relative_start.length_squared() <= radius * radius:
 			contact_t = 0.0
 		elif relative_step.length_squared() > 0.000001:
@@ -630,8 +676,9 @@ func update_bullets(dt: float) -> void:
 			# A dash must actually travel; holding boost against a wall is not protection.
 			var protected: bool = dash_travel_protected and player_start.distance_to(pos) > 0.001
 			if player_start == pos: protected = boost and vel.length() > 450.0 and dash_travel_protected
-			if not protected: damage_player(float(b.get("damage", 0.0)))
-			burst(before + step * contact_t, -b.vel * 0.2, ENERGY, 3)
+			if missile or not protected: damage_player(float(b.get("damage", 0.0)))
+			burst(before + step * contact_t, -b.vel * 0.2, GOLD if missile else ENERGY, 14 if missile else 3)
+			if missile: ring(before + step * contact_t, 55.0, GOLD)
 			bullets.remove_at(i)
 		elif wall_distance < INF:
 			burst(before + step.normalized() * wall_distance, -b.vel * 0.1, ENERGY, 2)
@@ -664,6 +711,9 @@ func draw_enemy(e) -> void:
 			draw_arc(p, 135, time * 9.0, time * 9.0 + 2.4, 24, BLUE, 3)
 		return
 	super.draw_enemy(e)
+	if e.role == "magnetic":
+		draw_arc(e.pos, e.radius + 7.0, 0.0, TAU, 40, Color("4ee4ed"), 4.0)
+		draw_arc(e.pos, e.radius + 13.0, time * 2.0, time * 2.0 + PI, 20, BLUE, 2.0)
 	if e.role == "armored":
 		draw_arc(e.pos, e.radius + 5, PI * 0.07, PI * 0.93, 18, Color("b0b9c1"), 5)
 		draw_circle(e.pos + Vector2(0, -12), 5, BLUE)
@@ -682,9 +732,17 @@ func _draw() -> void:
 		var w: Dictionary = walls[gates[id]]
 		if not w.alive: continue
 		var r: Rect2 = w.rect
-		draw_rect(r, Color("414d5c"))
+		var thermal: bool = w.get("laser_only", false)
+		draw_rect(r, Color("875039").lerp(Color("ffac46"), w.heat) if thermal else Color("414d5c"))
 		for y in range(int(r.position.y) + 18, int(r.end.y), 66):
-			draw_line(Vector2(r.position.x + 4, y), Vector2(r.end.x - 4, y + 16), ENERGY, 3)
+			draw_line(Vector2(r.position.x + 4, y), Vector2(r.end.x - 4, y + 16), GOLD if thermal else ENERGY, 3)
+		if thermal and not w.fixed:
+			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2(r.size.x - 8, 6)), RED)
+			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2((r.size.x - 8) * clampf(w.hp / w.max, 0.0, 1.0), 6)), GOLD)
+	if stage == 4 and gate_closed("puzzle"):
+		draw_rect(Rect2(MISSILE_LAUNCHER - Vector2(15, 20), Vector2(30, 40)), Color("596776"))
+		draw_circle(MISSILE_LAUNCHER, 9.0, RED if missile_clock <= 0.65 else GOLD)
+		if missile_clock <= 0.65: draw_arc(MISSILE_LAUNCHER, 30.0, 0.0, TAU, 30, RED, 2.0)
 	for id in relays:
 		var w: Dictionary = walls[id]
 		if w.alive:

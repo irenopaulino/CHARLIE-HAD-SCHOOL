@@ -105,6 +105,12 @@ func puzzle(game) -> void:
 				var aim: Vector2 = center - (game.pos + Vector2(game.facing * 4.0, -9.0))
 				drive(game, Vector2.ZERO, aim, false, true)
 			return
+		var door_center := Vector2(7724.0, 1810.0)
+		var firing_spot := Vector2(7440.0, 1810.0)
+		if game.pos.distance_to(firing_spot) > 90.0:
+			fly_to(game, firing_spot)
+		else:
+			drive(game, Vector2.ZERO, door_center - (game.pos + Vector2(game.facing * 4.0, -9.0)), false, true)
 	else:
 		precision_route(game, [Vector2(7690, 1810), Vector2(7920, 1810), Vector2(8350, 1810)])
 

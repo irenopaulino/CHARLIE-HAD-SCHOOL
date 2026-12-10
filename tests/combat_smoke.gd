@@ -173,7 +173,7 @@ func run() -> void:
 	touch(game, 3, laser, true)
 	drag(game, 3, laser + Vector2(58, 0))
 	game._physics_process(DT)
-	check(game.pos.y > 400.0 and game.vel.length() <= 225.01 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
+	check(game.pos.y > 400.0 and game.vel.length() <= 337.51 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
 	var previous_aim: Vector2 = game.laser_aim
 	drag(game, 3, laser + Vector2(0, 60))
 	game._physics_process(DT)
@@ -208,6 +208,46 @@ func run() -> void:
 	check(game.encounter_wave == 1 and game.checkpoint.encounter_wave == 1, "checkpoint captured at second wave")
 	game.restore_checkpoint()
 	check(game.encounter_wave == 1 and game.remaining(1) == 10 and game.health == 100.0, "death restores current wave")
+	# Laser-only enemies and missiles: check direct hits, immunity and reflection.
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.bullets.clear()
+	game.pos = Vector2(500, 400)
+	game.aim = Vector2.RIGHT
+	game.facing = 1.0
+	var magnet = Alvo.new(Vector2(548, 400), 0)
+	magnet.role = "magnetic"
+	magnet.region = Rect2(50, 50, 2000, 800)
+	magnet.attack = 100.0
+	game.enemies.append(magnet)
+	var shield_hp: float = magnet.hp
+	game.hurt(magnet, 1000.0)
+	check(magnet.hp == shield_hp and not game.can_grab_target(magnet), "magnetic shield rejects physical damage and grab")
+	touch(game, 2, right, true)
+	drag(game, 2, right + Vector2(66, 0))
+	for tick in range(5): game._physics_process(DT)
+	check(magnet.hp == shield_hp and game.pos.x < magnet.pos.x, "magnetic shield rejects a moving dash")
+	touch(game, 2, right, false)
+	game.pos = Vector2(500, 409)
+	game.aim = Vector2.RIGHT
+	game.laser = true
+	game.update_weapons(1.0)
+	check(not magnet.alive, "laser destroys magnetic shield robot")
+	game.enemies.clear()
+	game.fire_missile(Vector2(600, 400), Vector2.LEFT)
+	game.update_weapons(DT)
+	check(game.bullets.is_empty(), "laser intercepts missile")
+	game.laser = false
+	game.health = 100.0
+	game.hit_grace = 0.0
+	game.player_before_tick = game.pos - Vector2(30, 0)
+	game.dash_travel_protected = true
+	game.fire_missile(game.pos, Vector2.RIGHT)
+	game.bullets[-1].fresh = false
+	game.update_bullets(DT)
+	check(game.health == 82.0 and game.bullets.is_empty(), "missile impact bypasses dash projectile immunity")
+	magnet = null
 	first = null
 	second = null
 	offscreen = null

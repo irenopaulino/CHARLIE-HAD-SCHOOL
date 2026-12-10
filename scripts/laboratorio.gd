@@ -13,13 +13,13 @@ const GOLD = Color("ffc079")
 @export var meteor_speed: float = 1800.0
 @export var acceleration: float = 7200.0
 @export var braking: float = 5200.0
-@export var laser_dps: float = 255.0
+@export var laser_dps: float = 450.0
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
 @export_range(0.0, 0.25, 0.005) var segment_hitstop: float = 0.15
 @export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
-@export_range(0.1, 1.0) var laser_move_ratio: float = 0.5
+@export_range(0.1, 1.0) var laser_move_ratio: float = 0.75
 
 @export_group("Game feel")
 @export_range(0.0, 1.0) var impact_pause_scale: float = 1.0
@@ -522,7 +522,7 @@ func _physics_process(delta: float) -> void:
 			if not w.alive or w.flying: continue
 			var rect: Rect2 = w.rect
 			if not rect.grow(PLAYER_R).has_point(candidate): continue
-			if boost and vel.length() > 550 and not w.fixed:
+			if boost and vel.length() > 550 and not w.fixed and not w.get("laser_only", false):
 				var kinetic: float = 80.0 + pow(vel.length() / meteor_speed, 2) * 400.0
 				w.hp -= kinetic
 				if w.hp <= 0:
@@ -545,13 +545,16 @@ func _physics_process(delta: float) -> void:
 				var nearest: float = INF
 				var direction: Vector2 = (pos - prior).normalized()
 				for e in enemies:
-					if not e.alive or e == held or e.impact_lock > 0: continue
+					if not e.alive or e == held or (e.impact_lock > 0 and e.role != "magnetic"): continue
 					var hit: float = ray_circle(prior, direction, e.pos, e.radius + PLAYER_R, prior.distance_to(pos))
 					if hit >= 0.0 and hit < nearest:
 						nearest = hit
 						first = e
 				if first != null:
 					pos = prior + direction * nearest
+					if first.role == "magnetic":
+						reflect_magnetic(first, direction, prior)
+						break
 					var strength: float = pow(vel.length() / meteor_speed, 2)
 					first.impact_lock = 0.22
 					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
@@ -565,14 +568,20 @@ func _physics_process(delta: float) -> void:
 					segment_wait = true
 					break
 				continue
+			var reflected: bool = false
 			for e in enemies:
-				if not e.alive or e == held or e.impact_lock > 0: continue
+				if not e.alive or e == held or (e.impact_lock > 0 and e.role != "magnetic"): continue
 				if segment_distance(prior, pos, e.pos) <= e.radius + PLAYER_R:
+					if e.role == "magnetic":
+						reflect_magnetic(e, (pos - prior).normalized(), prior)
+						reflected = true
+						break
 					var strength: float = pow(vel.length() / meteor_speed, 2)
 					e.impact_lock = 0.22
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
 					vel *= 0.90 if e.kind == 2 else 0.98
+			if reflected: break
 	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
 	var now_fast: bool = boost and vel.length() >= meteor_speed * 0.8
 	if now_fast and not fast_flight:
@@ -635,8 +644,18 @@ func segment_distance(a: Vector2, b: Vector2, p: Vector2) -> float:
 	if v.length_squared() < 0.001: return a.distance_to(p)
 	return p.distance_to(a + v * clampf((p - a).dot(v) / v.length_squared(), 0, 1))
 
-func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO) -> void:
-	if not e.alive: return
+func reflect_magnetic(e, direction: Vector2, safe_pos: Vector2) -> void:
+	pos = safe_pos
+	vel = -direction * hover_speed
+	boost = false
+	segment_wait = false
+	segment_direction = Vector2.ZERO
+	previous_boost = false
+	ring(e.pos, e.radius + 22.0, BLUE)
+	impact(e.pos, 0.65, BLUE, 0.0, null, -direction)
+
+func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = false) -> void:
+	if not e.alive or (e.role == "magnetic" and not from_laser): return
 	e.hp -= amount
 	e.vel += impulse
 	e.flash = 0.12
@@ -684,7 +703,7 @@ func burst(at: Vector2, impulse: Vector2, color: Color, count: int) -> void:
 		debris.append({"pos": at, "vel": impulse + Vector2.from_angle(randf() * TAU) * randf_range(100, 450), "life": randf_range(0.45, 1.7), "size": randf_range(2, 9), "color": color})
 
 func break_wall(w: Dictionary, direction: Vector2, force: float, kinetic_contact: bool = true) -> void:
-	if not w.alive or w.fixed: return
+	if not w.alive or w.fixed or (w.get("laser_only", false) and kinetic_contact): return
 	w.alive = false
 	var r: Rect2 = w.rect
 	var colors: Array[Color] = [Color("ae916f"), Color("86949d"), Color("65717e")]
@@ -764,7 +783,7 @@ func update_weapons(dt: float) -> void:
 		var shot_index: int = -1
 		for i in range(bullets.size()):
 			var shot: Dictionary = bullets[i]
-			var hit: float = ray_circle(origin, beam_direction, shot.pos, 8.0, distance)
+			var hit: float = ray_circle(origin, beam_direction, shot.pos, 15.0 if shot.get("missile", false) else 8.0, distance)
 			if hit >= 0.0 and hit < distance:
 				distance = hit
 				shot_index = i
@@ -778,12 +797,15 @@ func update_weapons(dt: float) -> void:
 			laser_contacts.append(beam_end)
 			burst(beam_end, -shot.vel * 0.15, BLUE, 7)
 			ring(beam_end, 22.0, GOLD)
+			if shot.get("missile", false):
+				burst(beam_end, Vector2.ZERO, GOLD, 14)
+				ring(beam_end, 58.0, GOLD)
 		for e in enemies:
-			if e.alive and e != held and ray_circle(origin, beam_direction, e.pos, e.radius + 5.0, distance) >= 0.0:
+			if e.alive and e != held and ray_circle(origin, beam_direction, e.pos, e.radius + 9.0, distance) >= 0.0:
 				e.heat = minf(1.0, e.heat + dt * 4.0)
 				var contact: Vector2 = origin + beam_direction * clampf((e.pos - origin).dot(beam_direction), 0.0, distance)
 				laser_contacts.append(contact)
-				hurt(e, laser_dps * dt, beam_direction * 20.0 * dt)
+				hurt(e, laser_dps * dt, beam_direction * 20.0 * dt, true)
 		if not hit_wall.is_empty():
 			if not hit_wall.fixed: hit_wall.hp -= laser_dps * dt
 			hit_wall.heat = minf(1.0, hit_wall.heat + dt * 4.0)
@@ -799,7 +821,7 @@ func update_weapons(dt: float) -> void:
 		var best = null
 		var best_score: float = INF
 		for e in enemies:
-			if not e.alive or e == held: continue
+			if not e.alive or e == held or e.role == "magnetic": continue
 			var to: Vector2 = e.pos - origin
 			var d: float = to.length()
 			if d > 700 or to.normalized().dot(aim) < 0.55 or not electric_reachable(origin, e.pos): continue
@@ -819,7 +841,7 @@ func update_weapons(dt: float) -> void:
 			var nearest = null
 			var dist: float = 235.0
 			for e in enemies:
-				if not e.alive or e in visited or e == held: continue
+				if not e.alive or e in visited or e == held or e.role == "magnetic": continue
 				var d: float = e.pos.distance_to(current.pos)
 				if d < dist and electric_reachable(current.pos, e.pos):
 					dist = d
@@ -883,7 +905,7 @@ func toggle_grab() -> void:
 		return
 	var dist: float = 125.0
 	for e in enemies:
-		if e.alive and can_grab_target(e) and pos.distance_to(e.pos) < dist:
+		if e.alive and e.role != "magnetic" and can_grab_target(e) and pos.distance_to(e.pos) < dist:
 			dist = pos.distance_to(e.pos)
 			held = e
 			held.hit_pause = 0.0
@@ -934,7 +956,7 @@ func update_held(dt: float) -> void:
 			if other == w or not other.alive or other.flying: continue
 			var other_rect: Rect2 = other.rect
 			if r.intersects(other_rect):
-				if not other.fixed: other.hp -= v.length() * 0.19
+				if not other.fixed and not other.get("laser_only", false): other.hp -= v.length() * 0.19
 				if other.hp <= 0: break_wall(other, v.normalized(), v.length())
 				break_wall(w, v.normalized(), v.length())
 				break
@@ -1057,8 +1079,14 @@ func _draw() -> void:
 		draw_wreck(w)
 	for b in bullets:
 		var shot_color: Color = b.get("color", GOLD)
-		draw_circle(b.pos, 4.5 if b.has("damage") else 3.0, shot_color)
-		draw_line(b.pos, b.pos - b.vel * 0.015, shot_color, 2)
+		if b.get("missile", false):
+			var d: Vector2 = b.vel.normalized()
+			var n: Vector2 = d.orthogonal()
+			draw_colored_polygon(PackedVector2Array([b.pos + d * 12.0, b.pos - d * 7.0 + n * 6.0, b.pos - d * 7.0 - n * 6.0]), Color("ffad52"))
+			draw_line(b.pos - d * 8.0, b.pos - d * 22.0, RED, 4.0)
+		else:
+			draw_circle(b.pos, 4.5 if b.has("damage") else 3.0, shot_color)
+			draw_line(b.pos, b.pos - b.vel * 0.015, shot_color, 2)
 	for e in enemies:
 		if e.alive: draw_enemy(e)
 	for i in range(trail.size() - 1):
