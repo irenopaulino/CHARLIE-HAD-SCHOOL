@@ -78,11 +78,13 @@ const PRESENTATION_REF := Vector2(1152, 648)
 const PRESENTATION_PATH := "user://presentation.cfg"
 const PRESENTATION_ZOOMS := [0.9, 1.0, 1.1]
 var presentation_camera: int = 1
-var presentation_layout: int = 0
 var presentation_camera_chosen: bool = false
-const PRESENTATION_SHIFT_STEP: float = 32.0
-# Left inward/up and right inward/up. Four fixed levels per axis.
-var presentation_shifts: Array[int] = [0, 0, 0, 0]
+# Three fixed positions per hand, no independent spacing.
+var presentation_hands: Array[int] = [1, 1]
+var presentation_saved_hands: Array[int] = [1, 1]
+var presentation_saved_camera: int = 1
+var presentation_saved_camera_chosen: bool = false
+const PRESENTATION_HAND_OFFSETS := [Vector2(64, 0), Vector2.ZERO, Vector2(0, -64)]
 var presentation_zoom: float = 1.0
 const presentation_controls: float = 1.0
 const presentation_opacity: float = 1.0
@@ -358,73 +360,89 @@ func presentation_load() -> void:
 	if cfg.load(PRESENTATION_PATH) != OK: return
 	presentation_camera_chosen = cfg.has_section_key("presets", "camera")
 	presentation_camera = clampi(int(cfg.get_value("presets", "camera", 1)), 0, 2)
-	presentation_layout = clampi(int(cfg.get_value("presets", "layout", 0)), 0, 2)
-	for axis in range(4):
-		presentation_shifts[axis] = clampi(int(cfg.get_value("presets", "shift_%d" % axis, 0)), 0, 3)
+	for hand in range(2):
+		var inward: int = int(cfg.get_value("presets", "shift_%d" % (hand * 2), 0))
+		var upward: int = int(cfg.get_value("presets", "shift_%d" % (hand * 2 + 1), 0))
+		var migrated: int = 2 if upward > inward else (0 if inward > 0 else 1)
+		presentation_hands[hand] = clampi(int(cfg.get_value("presets", "hand_%d" % hand, migrated)), 0, 2)
 
 func presentation_save() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var cfg := ConfigFile.new()
 	cfg.set_value("presets", "camera", presentation_camera)
-	cfg.set_value("presets", "layout", presentation_layout)
-	for axis in range(4):
-		cfg.set_value("presets", "shift_%d" % axis, presentation_shifts[axis])
+	for hand in range(2):
+		cfg.set_value("presets", "hand_%d" % hand, presentation_hands[hand])
 	cfg.save(PRESENTATION_PATH)
 
 func presentation_button() -> Rect2:
 	return Rect2(Vector2(screen_size().x * 0.5 - 75.0, 12.0), Vector2(150, 44))
 
 func presentation_panel() -> Rect2:
-	return Rect2((screen_size() - Vector2(820, 590)) * 0.5, Vector2(820, 590))
+	return Rect2((screen_size() - Vector2(720, 430)) * 0.5, Vector2(720, 430))
 
 func presentation_choice_rect(row: int, k: int) -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(24 + k * 260, 66 + row * 130), Vector2(252, 100))
+	return Rect2(presentation_panel().position + Vector2(24 + k * 226, 72 + row * 96), Vector2(220, 62))
 
 func presentation_done_rect() -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(280, 530), Vector2(260, 44))
+	return Rect2(presentation_panel().position + Vector2(366, 358), Vector2(330, 48))
 
-func presentation_shift_rect(axis: int, level: int) -> Rect2:
-	var column: int = floori(float(axis) / 2.0)
-	var row: int = axis % 2
-	return Rect2(presentation_panel().position + Vector2(24 + column * 398 + 128 + level * 60, 371 + row * 66), Vector2(54, 48))
+func presentation_cancel_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(24, 358), Vector2(330, 48))
+
+func presentation_preset_offset(left: bool, preset: int) -> Vector2:
+	var offset: Vector2 = PRESENTATION_HAND_OFFSETS[preset]
+	return Vector2(offset.x if left else -offset.x, offset.y)
 
 func presentation_hand_offset(left: bool) -> Vector2:
-	var axis: int = 0 if left else 2
-	return Vector2(presentation_shifts[axis] * (1.0 if left else -1.0), -presentation_shifts[axis + 1]) * PRESENTATION_SHIFT_STEP
+	return presentation_preset_offset(left, presentation_hands[0 if left else 1])
 
 func presentation_stick_center(left: bool, s: Vector2) -> Vector2:
 	var base := Vector2(112, s.y - 112) if left else s - Vector2(112, 112)
 	return base + presentation_hand_offset(left)
 
-func presentation_adjusted_power(layout: int, k: int, s: Vector2) -> Vector2:
-	return presentation_button_center(layout, k, s) + presentation_hand_offset(k == 2)
+func presentation_adjusted_power(k: int, s: Vector2) -> Vector2:
+	return presentation_button_center(k, s) + presentation_hand_offset(k == 2)
 
 func presentation_debug_x() -> float:
-	# Keep experimental HUD buttons away from shifted touch controls.
-	return screen_size().x * 0.5 - 120.0 if presentation_shifts[3] > 0 else screen_size().x - 252.0
+	return screen_size().x - 252.0
 
 func presentation_choice_at(point: Vector2) -> int:
 	if not presentation_open:
-		return 7 if presentation_button().has_point(point) else -1
-	for row in range(2):
+		return 10 if presentation_button().has_point(point) else -1
+	for row in range(3):
 		for k in range(3):
 			if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
-	for axis in range(4):
-		for level in range(4):
-			if presentation_shift_rect(axis, level).has_point(point): return 8 + axis * 4 + level
-	return 6 if presentation_done_rect().has_point(point) else -1
+	if presentation_done_rect().has_point(point): return 9
+	if presentation_cancel_rect().has_point(point): return 11
+	return -1
 
 func presentation_toggle() -> void:
 	if sd_state != 0: return
-	presentation_open = not presentation_open
 	if presentation_open:
-		sd_clear_controls()
-		dash_option_touches.clear()
-		dash_option_mouse = false
-		instant_option_mouse = false
-		instant_speed_mouse = 0
-	else:
-		presentation_save()
+		presentation_cancel()
+		return
+	presentation_saved_camera = presentation_camera
+	presentation_saved_camera_chosen = presentation_camera_chosen
+	presentation_saved_hands.assign(presentation_hands)
+	presentation_open = true
+	sd_clear_controls()
+	dash_option_touches.clear()
+	dash_option_mouse = false
+	instant_option_mouse = false
+	instant_speed_mouse = 0
+	queue_redraw()
+
+func presentation_cancel() -> void:
+	presentation_camera = presentation_saved_camera
+	presentation_camera_chosen = presentation_saved_camera_chosen
+	presentation_hands.assign(presentation_saved_hands)
+	presentation_apply()
+	presentation_open = false
+	queue_redraw()
+
+func presentation_confirm() -> void:
+	presentation_save()
+	presentation_open = false
 	queue_redraw()
 
 func presentation_input(event: InputEvent) -> bool:
@@ -473,13 +491,12 @@ func presentation_input(event: InputEvent) -> bool:
 				presentation_camera = choice
 				presentation_camera_chosen = true
 				presentation_apply()
-			elif choice >= 3 and choice < 6:
-				presentation_layout = choice - 3
-			elif choice == 6 or choice == 7:
-				presentation_toggle()
-			elif choice >= 8 and choice < 24:
-				var axis: int = floori(float(choice - 8) / 4.0)
-				presentation_shifts[axis] = (choice - 8) % 4
+			elif choice >= 3 and choice < 9:
+				var hand: int = floori(float(choice - 3) / 3.0)
+				presentation_hands[hand] = (choice - 3) % 3
+			elif choice == 9: presentation_confirm()
+			elif choice == 10: presentation_toggle()
+			elif choice == 11: presentation_cancel()
 			queue_redraw()
 		return true
 	return presentation_open
@@ -510,26 +527,14 @@ func right_center() -> Vector2:
 	return presentation_stick_center(false, screen_size())
 
 # One source of geometry for HUD, hit testing, and menu previews.
-func presentation_button_center(layout: int, k: int, s: Vector2) -> Vector2:
-	match layout:
-		1: # Compact, lower reach.
-			match k:
-				0: return s - Vector2(235, 125)
-				1: return s - Vector2(112, 240)
-				_: return Vector2(232, s.y - 237)
-		2: # Spread, more separation between power buttons.
-			match k:
-				0: return s - Vector2(285, 135)
-				1: return s - Vector2(175, 305)
-				_: return Vector2(282, s.y - 257)
-		_: # Original, approved layout.
-			match k:
-				0: return s - Vector2(245, 146)
-				1: return s - Vector2(177, 250)
-				_: return Vector2(242, s.y - 257)
+func presentation_button_center(k: int, s: Vector2) -> Vector2:
+	match k:
+		0: return s - Vector2(245, 146)
+		1: return s - Vector2(177, 250)
+		_: return Vector2(242, s.y - 257)
 
 func button_center(k: int) -> Vector2:
-	return presentation_adjusted_power(presentation_layout, k, screen_size())
+	return presentation_adjusted_power(k, screen_size())
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):

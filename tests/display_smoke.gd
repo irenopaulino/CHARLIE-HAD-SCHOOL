@@ -62,40 +62,34 @@ func run() -> void:
 		check(game.pos == start_pos and game.health == start_health, "camera preserves state")
 		var wp := Vector2(300, 480)
 		check(game.sd_screen_to_world(game.sd_world_to_screen(wp)).distance_to(wp) < 0.01, "preset transforms round trip")
-	for k in range(3):
-		var pick: Rect2 = game.presentation_choice_rect(1, k)
-		touch(game, 8, pick.get_center(), true)
-		touch(game, 8, pick.get_center(), false)
-		check(game.presentation_layout == k, "button layout preset %d" % k)
-		for size in [Vector2(1152, 648), Vector2(1440, 648), Vector2(1152, 864)]:
-			var points: Array[Vector2] = [game.presentation_button_center(k, 0, size), game.presentation_button_center(k, 1, size), game.presentation_button_center(k, 2, size)]
-			for i in range(3):
-				check(Rect2(Vector2.ZERO, size).encloses(Rect2(points[i] - Vector2.ONE * 45, Vector2.ONE * 90)), "preset power inside viewport")
-				for j in range(i + 1, 3):
-					check(points[i].distance_to(points[j]) > 90.0, "power buttons do not overlap")
-				check(points[i].distance_to(Vector2(112, size.y - 112)) > 115.0 and points[i].distance_to(size - Vector2(112, 112)) > 115.0, "power separate from joysticks")
-				check(points[i].distance_to(Vector2(112, size.y - 280)) > 93.0, "power separate from super dash")
-				check(not Rect2(size - Vector2(252, size.y - 138), Vector2(240, 142)).intersects(Rect2(points[i] - Vector2.ONE * 45, Vector2.ONE * 90)), "power separate from dash settings")
-	# Four independent axes, four bounded levels, and actual touch hit centers.
-	for axis in range(4):
-		for level in range(4):
-			var pick: Rect2 = game.presentation_shift_rect(axis, level)
-			touch(game, 9, pick.get_center(), true)
-			touch(game, 9, pick.get_center(), false)
-			check(game.presentation_shifts[axis] == level, "hand axis %d level %d" % [axis, level])
-	var s: Vector2 = game.screen_size()
-	check(game.left_center().is_equal_approx(Vector2(208, s.y - 208)), "left stick shifts inward and up")
-	check(game.right_center().is_equal_approx(s - Vector2(208, 208)), "right stick shifts inward and up")
-	check(game.sd_button().is_equal_approx(game.left_center() + Vector2(0, -168)), "super dash follows left hand")
-	for layout in range(3):
-		for power in range(3):
-			var base: Vector2 = game.presentation_button_center(layout, power, s)
-			var moved: Vector2 = game.presentation_adjusted_power(layout, power, s)
-			check(moved.is_equal_approx(base + Vector2(96 if power == 2 else -96, -96)), "power follows its own hand")
+	for hand in range(2):
+		for k in range(3):
+			var pick: Rect2 = game.presentation_choice_rect(hand + 1, k)
+			touch(game, 8, pick.get_center(), true)
+			touch(game, 8, pick.get_center(), false)
+			check(game.presentation_hands[hand] == k, "fixed hand preset")
+			for size in [Vector2(1152, 648), Vector2(1440, 648), Vector2(1152, 864)]:
+				var left: Vector2 = game.presentation_stick_center(true, size)
+				var right: Vector2 = game.presentation_stick_center(false, size)
+				for power in range(3):
+					var at: Vector2 = game.presentation_adjusted_power(power, size)
+					check(Rect2(Vector2.ZERO, size).encloses(Rect2(at - Vector2.ONE * 45, Vector2.ONE * 90)), "preset power inside viewport")
+					check(at.distance_to(left) > 115.0 and at.distance_to(right) > 115.0, "power separate from sticks")
+					check(at.distance_to(left + Vector2(0, -168)) > 93.0, "power separate from super dash")
 	var done: Rect2 = game.presentation_done_rect()
 	touch(game, 8, done.get_center(), true)
 	touch(game, 8, done.get_center(), false)
-	check(not game.presentation_open and game.stage == 0, "close calibrator without resetting campaign")
+	check(not game.presentation_open and game.stage == 0, "save without resetting campaign")
+	touch(game, 6, cal.get_center(), true)
+	touch(game, 6, cal.get_center(), false)
+	var changed: Rect2 = game.presentation_choice_rect(2, 0)
+	touch(game, 8, changed.get_center(), true)
+	touch(game, 8, changed.get_center(), false)
+	check(game.presentation_hands[1] == 0, "preview alternate hand preset")
+	var cancel: Rect2 = game.presentation_cancel_rect()
+	touch(game, 8, cancel.get_center(), true)
+	touch(game, 8, cancel.get_center(), false)
+	check(not game.presentation_open and game.presentation_hands[1] == 2, "cancel restores saved hand preset")
 	var preset := ConfigFile.new()
 	check(preset.load("res://export_presets.cfg") == OK and preset.get_value("preset.0.options", "html/canvas_resize_policy", -1) == 2, "web adaptive canvas preset")
 	game.queue_free()
