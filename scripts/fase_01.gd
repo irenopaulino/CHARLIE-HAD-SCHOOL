@@ -479,6 +479,7 @@ func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = 
 	if not e.alive or amount<=0.0 or not combat_accepts(e,source): return
 	# Layer damage is capped: no huge impact or laser burst can skip a required power.
 	var damage: float = minf(amount,e.boss_layer_hp)
+	if e.boss_layer==3 and damage>=e.boss_layer_hp-0.001: damage=e.hp
 	e.boss_layer_hp = maxf(0.0,e.boss_layer_hp-damage)
 	# Heavy chassis resists displacement and repeated physical stun; electrical budget remains inherited.
 	super.hurt(e,damage,impulse.limit_length(45.0),false,source)

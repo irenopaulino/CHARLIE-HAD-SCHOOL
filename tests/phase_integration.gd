@@ -140,7 +140,7 @@ func boss_combat(game,boss) -> void:
 		if i>=0 and game.walls[i].alive and not game.walls[i].flying:
 			var point: Vector2=game.walls[i].rect.get_center()
 			var offset: Vector2=point-game.pos
-			if offset.length()<90.0 and not game.line_blocked(game.pos,point):
+			if offset.length()<90.0 and game.sf.visible(game.pos,point,i):
 				drive(game,offset.normalized()*0.15,offset,false,false)
 				press(game,9,grip)
 				release(game,9,grip)
@@ -190,6 +190,7 @@ func run() -> void:
 	var last_stage: int = -1
 	var last_deaths: int = 0
 	var reached: Dictionary = {}
+	var last_boss_layer: int = -1
 	for tick in range(MAX_TICKS):
 		if game.stage != last_stage:
 			last_stage = game.stage
@@ -200,6 +201,10 @@ func run() -> void:
 			last_deaths = game.deaths
 			route_step = 0
 			print("INTEGRATION death=", last_deaths, " stage=", game.stage)
+		var live_boss = game.boss_actor() if game.stage==5 else null
+		if live_boss!=null and live_boss.boss_layer!=last_boss_layer:
+			last_boss_layer=live_boss.boss_layer
+			print("INTEGRATION boss layer=",last_boss_layer," t=",snappedf(tick*DT,0.1))
 		if game.finished: break
 		if game.death_timer < 0.0:
 			match game.stage:
@@ -214,6 +219,8 @@ func run() -> void:
 	if not game.finished or reached.size() < 7:
 		failures += 1
 		printerr("FAIL: integration did not reach victory; stage=", game.stage, " pos=", game.pos, " hp=", game.health, " remaining=", game.remaining(game.stage), " deaths=", game.deaths)
+		var stuck_boss=game.boss_actor()
+		if stuck_boss!=null: print("INTEGRATION stuck boss layer=",stuck_boss.boss_layer," hp=",stuck_boss.hp," layer_hp=",stuck_boss.boss_layer_hp," pos=",stuck_boss.pos," held_wall=",game.held_wall)
 	else:
 		print("OK: input-driven full campaign victory; simulated_seconds=", game.level_seconds, " kills=", game.kills, " deaths=", game.deaths)
 	for p in game.audio: p.stop()
