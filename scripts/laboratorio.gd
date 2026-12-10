@@ -62,6 +62,14 @@ var debris: Array[Dictionary] = []
 var bullets: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
 var trail: Array[Vector2] = []
+# Visual-only dash events; no collision, gameplay timers or shared RNG.
+const DASH_FX_LIMIT: int = 20
+const DASH_GHOST_LIMIT: int = 12
+var dash_fx: Array[Dictionary] = []
+var dash_ghosts: Array[Dictionary] = []
+var dash_fx_clock: float = 0.0
+var dash_fx_recoil: Vector2 = Vector2.ZERO
+var dash_fx_energy: float = 0.0
 var arcs: Array[Vector2] = []
 var beam_end: Vector2 = Vector2.ZERO
 var held = null
@@ -557,6 +565,11 @@ func dash_option_rect() -> Rect2:
 	return Rect2(presentation_debug_x(), 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
+	dash_fx.clear()
+	dash_ghosts.clear()
+	dash_fx_clock = 0.0
+	dash_fx_recoil = Vector2.ZERO
+	dash_fx_energy = 0.0
 	sf.reset()
 	surface_contacts.clear()
 	segment_direction = Vector2.ZERO
@@ -845,6 +858,7 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 	var real_dt: float = delta
+	dash_fx_tick(real_dt)
 	sf.tick_fx(real_dt)
 	sd_fx_clock += real_dt
 	sd_shake = move_toward(sd_shake, 0.0, real_dt * (42.0 if sd_state == 2 else 68.0))
@@ -891,6 +905,10 @@ func _physics_process(delta: float) -> void:
 	time += delta
 	# No global freeze. Player, input, camera and powers always advance.
 	var instant_active: bool = instant_dash and boost
+	if instant_active and previous_boost and vel.length() > hover_speed and movement.dot(vel.normalized()) < 0.5:
+		dash_emit(pos, movement.normalized(), 0.85, 1)
+	elif boost and not previous_boost:
+		dash_emit(pos, movement.normalized(), 1.0, 0)
 	var instant_exit: bool = instant_dash and previous_boost and not boost
 	if instant_active and previous_boost and vel.length() > hover_speed and movement.dot(vel.normalized()) < 0.5 and time - last_instant_turn >= 0.06:
 		sound(dash_sound, -20.0, 1.28)
@@ -955,6 +973,7 @@ func _physics_process(delta: float) -> void:
 					first.impact_lock = 0.22
 					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
 					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
+					dash_emit(first.pos, direction, maxf(0.35, strength), 2)
 					trail.push_front(pos)
 					if trail.size() > 15: trail.pop_back()
 					vel = Vector2.ZERO
@@ -975,10 +994,13 @@ func _physics_process(delta: float) -> void:
 					e.impact_lock = 0.22
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
+					dash_emit(e.pos, vel.normalized(), maxf(0.35, strength), 2)
 					if not instant_active: vel *= 0.90 if e.kind == 2 else 0.98
 			if reflected: break
 	surface_contacts = contacts
 	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
+	if dash_motion and old.distance_squared_to(pos) > 1.0:
+		dash_record_motion(old, pos)
 	var now_fast: bool = boost and vel.length() >= active_dash_speed() * 0.8
 	if now_fast and not fast_flight:
 		ring(pos, 92.0, RED)
@@ -1109,6 +1131,7 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 		var normal_speed: float = maxf(0.0, -vel.dot(normal))
 		if boost and normal_speed > 750.0 and not surface_contacts.has(key) and not contacts.has(key):
 			impact(pos, 0.7, RED, 2.0 / 60.0, null, -normal)
+			dash_emit(pos, -normal, 0.85, 2)
 		contacts[key] = true
 		# Cancel inward velocity, keep tangential momentum and the unused time.
 		if vel.dot(normal) < 0.0: vel = vel.slide(normal)
@@ -1148,6 +1171,7 @@ func reflect_magnetic(e, direction: Vector2, safe_pos: Vector2) -> void:
 	previous_boost = false
 	ring(e.pos, e.radius + 22.0, BLUE)
 	impact(e.pos, 0.65, BLUE, 0.0, null, -direction)
+	dash_emit(e.pos, direction, 0.8, 3)
 
 func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = false) -> void:
 	if not e.alive or (e.role == "magnetic" and not from_laser): return
@@ -1210,6 +1234,7 @@ func break_wall(w: Dictionary, direction: Vector2, force: float, kinetic_contact
 	var power: float = clampf(force / meteor_speed, 0.15, 1.0)
 	var pause: float = wall_impact_pause(w.material, power) if kinetic_contact else 0.0
 	impact(r.get_center(), power, GOLD, pause, null, direction)
+	if kinetic_contact and boost: dash_emit(r.get_center(), direction, power, 2)
 
 func update_enemies(dt: float) -> void:
 	for e in enemies:
@@ -1628,6 +1653,79 @@ func update_bullets(dt: float) -> void:
 			continue
 		if b.life <= 0: bullets.remove_at(i)
 
+func dash_fx_tick(dt: float) -> void:
+	dash_fx_clock += dt
+	dash_fx_recoil *= exp(-dt * 19.0)
+	dash_fx_energy = move_toward(dash_fx_energy, 0.0, dt * 7.0)
+	for i in range(dash_fx.size() - 1, -1, -1):
+		if dash_fx_clock - float(dash_fx[i].born) >= float(dash_fx[i].life): dash_fx.remove_at(i)
+	for i in range(dash_ghosts.size() - 1, -1, -1):
+		if dash_fx_clock - float(dash_ghosts[i].born) >= 0.13: dash_ghosts.remove_at(i)
+
+func dash_emit(at: Vector2, direction: Vector2, strength: float, kind: int) -> void:
+	if direction.length_squared() < 0.001 or sd_state != 0: return
+	var d: Vector2 = direction.normalized()
+	var power: float = clampf(strength, 0.2, 1.0)
+	if dash_fx.size() >= DASH_FX_LIMIT: dash_fx.pop_front()
+	dash_fx.append({"pos": at, "dir": d, "power": power, "kind": kind, "born": dash_fx_clock, "life": 0.19 if kind < 2 else 0.27})
+	dash_fx_recoil = (dash_fx_recoil - d * (5.0 if kind < 2 else 14.0) * power).limit_length(19.0)
+	dash_fx_energy = maxf(dash_fx_energy, power * (0.4 if kind < 2 else 1.0))
+
+func dash_record_motion(a: Vector2, b: Vector2) -> void:
+	var direction: Vector2 = (b - a).normalized()
+	var count: int = clampi(ceili(a.distance_to(b) / 55.0), 1, 4)
+	for i in range(count):
+		if dash_ghosts.size() >= DASH_GHOST_LIMIT: dash_ghosts.pop_front()
+		var at: Vector2 = a.lerp(b, float(i) / float(count))
+		dash_ghosts.append({"pos": at, "angle": direction.angle() + PI * 0.5, "dir": direction, "born": dash_fx_clock})
+
+func dash_visual_camera_offset() -> Vector2:
+	if sd_state != 0: return Vector2.ZERO
+	return (dash_fx_recoil + Vector2(sin(dash_fx_clock * 121.0), cos(dash_fx_clock * 149.0)) * 7.0 * dash_fx_energy).limit_length(22.0) * camera_fx_scale
+
+func draw_dash_visuals() -> void:
+	# Actual sampled motion only: silhouettes never predict a collision path.
+	for ghost in dash_ghosts:
+		var fade: float = clampf(1.0 - (dash_fx_clock - float(ghost.born)) / 0.13, 0.0, 1.0)
+		var at: Vector2 = ghost.pos
+		var d: Vector2 = ghost.dir
+		draw_line(at - d * 42.0, at + d * 11.0, Color(1.0, 0.22, 0.12, fade * 0.36), 4.0 + fade * 10.0)
+		draw_set_transform(sd_world_to_screen(at), float(ghost.angle), Vector2(0.72, 1.45) * sd_draw_scale())
+		draw_charlie_body(self, Color(1.0, 0.68, 0.50, fade * 0.38), Color(0.55, 0.08, 0.10, fade * 0.46), Color(0.95, 0.22, 0.17, fade * 0.44), Color(0.65, 0.10, 0.12, fade * 0.42), Color(1.0, 0.92, 0.78, fade * 0.75))
+		draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+	for fx in dash_fx:
+		var t: float = clampf((dash_fx_clock - float(fx.born)) / float(fx.life), 0.0, 1.0)
+		var fade: float = 1.0 - t
+		var at: Vector2 = fx.pos
+		var d: Vector2 = fx.dir
+		var n: Vector2 = d.orthogonal()
+		var p: float = fx.power
+		var kind: int = fx.kind
+		var hot: Color = Color(0.32, 0.8, 1.0, fade) if kind == 3 else Color(1.0, 0.25, 0.12, fade)
+		var core := Color(1.0, 0.93, 0.76, fade)
+		var radius: float = (25.0 + t * (100.0 if kind < 2 else 135.0)) * p
+		# Flattened, broken pressure rings, with irregular sharp directional fragments.
+		for j in range(2):
+			var points := PackedVector2Array()
+			for i in range(13):
+				var angle: float = -PI * 0.42 + float(i) / 12.0 * PI * 0.84 + PI * j
+				points.append(at + d * cos(angle) * radius * 0.36 + n * sin(angle) * radius)
+			draw_polyline(points, Color(hot, fade * 0.72), 2.0 + fade * 4.0, true)
+		var rays: int = 8 if touch_mode else 12
+		for i in range(rays):
+			var side: float = -1.0 if i % 2 == 0 else 1.0
+			var spread: float = (float(i / 2) + 1.0) / float(rays / 2)
+			var ray: Vector2 = (d * (0.8 if kind >= 2 else -0.9) + n * side * spread * 0.95).normalized()
+			var start: Vector2 = at + ray * radius * (0.25 + t * 0.5)
+			var tip: Vector2 = start + ray * (26.0 + 75.0 * fade) * p
+			var width: float = 2.0 + fade * 4.0 * p
+			draw_colored_polygon(PackedVector2Array([start + ray.orthogonal() * width, tip, start - ray.orthogonal() * width]), Color(hot, fade * 0.75))
+			if i % 3 == 0: draw_line(start, start.lerp(tip, 0.7), core, 1.5)
+		if t < 0.23:
+			var size: float = (20.0 if kind < 2 else 32.0) * p * (1.0 - t / 0.23)
+			draw_colored_polygon(PackedVector2Array([at + d * size * 2.4, at + n * size, at - d * size * 1.5, at - n * size]), Color(hot, fade * 0.8))
+			draw_colored_polygon(PackedVector2Array([at + d * size * 1.4, at + n * size * 0.45, at - d * size, at - n * size * 0.45]), core)
+
 func _draw() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
@@ -1676,6 +1774,7 @@ func _draw() -> void:
 			draw_line(b.pos, b.pos - b.vel * 0.015, shot_color, 2)
 	for e in enemies:
 		if e.alive: draw_enemy(e)
+	if sd_state == 0: draw_dash_visuals()
 	for i in range(trail.size() - 1):
 		var alpha: float = 1.0 - float(i) / trail.size()
 		draw_line(trail[i], trail[i + 1], Color(1, 0.25, 0.22, alpha * 0.55), alpha * 19 + 1, true)
@@ -1782,8 +1881,8 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 
 func draw_player() -> void:
 	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
-	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
-	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09) * sd_draw_scale())
+	var stretch: float = clampf(vel.length() / active_dash_speed(), 0.0, 1.0) if boost else 0.0
+	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.19, 1.0 + stretch * 0.28) * sd_draw_scale())
 	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 
@@ -1852,7 +1951,7 @@ func sd_draw_offset() -> Vector2:
 	if sd_state == 2: return -sd_origin * sd_zoom
 	var origin: Vector2 = presentation_origin().lerp(sd_origin, sd_mix)
 	var cinematic: Vector2 = Vector2(sin(sd_fx_clock * 93.0), cos(sd_fx_clock * 117.0)) * sd_shake + sd_kick
-	return -origin * sd_draw_scale() + shake_offset * presentation_shake * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale * presentation_shake + (sf.camera_offset() + laser_camera_offset()) * presentation_shake
+	return -origin * sd_draw_scale() + shake_offset * presentation_shake * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale * presentation_shake + (sf.camera_offset() + laser_camera_offset() + dash_visual_camera_offset()) * presentation_shake
 
 func sd_world_to_screen(p: Vector2) -> Vector2:
 	return p * sd_draw_scale() + sd_draw_offset()

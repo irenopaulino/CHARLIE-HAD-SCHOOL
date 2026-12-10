@@ -335,6 +335,13 @@ func run() -> void:
 	game._physics_process(DT)
 	check(not instant_targets[0].alive and not instant_targets[1].alive and not instant_targets[2].alive and is_equal_approx(game.vel.x, game.instant_dash_speed) and not game.segment_wait, "instant dash sweeps three targets in one tick at full speed")
 	check(game.trail.size() >= 2, "instant dash first tick shows a trail")
+	check(not game.dash_ghosts.is_empty() and not game.dash_fx.is_empty(), "dash emits actual path silhouettes and pressure events")
+	var visual_pos: Vector2 = game.pos
+	var visual_vel: Vector2 = game.vel
+	for i in range(40): game.dash_emit(game.pos, Vector2.RIGHT, 1.0, 2)
+	check(game.dash_fx.size() == game.DASH_FX_LIMIT and game.pos == visual_pos and game.vel == visual_vel, "dash visuals bounded and do not alter physics")
+	game.dash_fx_tick(0.4)
+	check(game.dash_fx.is_empty() and game.dash_ghosts.is_empty(), "dash visual events expire independently")
 	instant_targets.clear()
 	touch(game, 1, inst_left, true)
 	drag(game, 1, inst_left + Vector2(0, -66))
