@@ -6,10 +6,16 @@ var message: String = ""
 var message_left: float = 0.0
 const REACH: float = 125.0
 const MIN_HIT: float = 420.0
-const MAX_SPEED: float = 2250.0
+const MAX_SPEED: float = 2500.0
+const SWIPE_MIN: float = 14.0
+var touch_id: int = -1
+var touch_start: Vector2 = Vector2.ZERO
+var swipe_aim: Vector2 = Vector2.ZERO
+var key_grip: bool = false
 const GOLD = Color("ffc079")
 
 func reset() -> void:
+	clear_gesture()
 	held_wreck = {}
 	message = ""
 	message_left = 0.0
@@ -22,12 +28,59 @@ func note(value: String) -> void:
 	message_left = 0.8
 
 func direction() -> Vector2:
+	if swipe_aim != Vector2.ZERO: return swipe_aim
 	var right: Vector2 = game.joy(game.right_id)
 	if right.length() > 0.12: return right.normalized()
 	var left: Vector2 = game.joy(game.left_id)
 	if left.length() > 0.1: return left.normalized()
 	var aim: Vector2 = game.aim
 	return aim.normalized() if aim.length_squared() > 0.001 else Vector2.RIGHT
+
+func clear_gesture() -> void:
+	touch_id = -1
+	touch_start = Vector2.ZERO
+	swipe_aim = Vector2.ZERO
+	key_grip = false
+
+func press(id: int, point: Vector2) -> void:
+	if touch_id >= 0 or key_grip: return
+	touch_id = id
+	touch_start = point
+	swipe_aim = Vector2.ZERO
+	if not holding(): toggle()
+
+func drag(id: int, point: Vector2) -> void:
+	if touch_id != id: return
+	var offset: Vector2 = point - touch_start
+	swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
+
+func release(id: int, point: Vector2, canceled: bool = false) -> void:
+	if touch_id != id: return
+	drag(id, point)
+	if holding():
+		if canceled: drop()
+		else: toggle()
+	clear_gesture()
+
+func keyboard(pressed: bool) -> void:
+	if touch_id >= 0: return
+	if pressed and not key_grip:
+		key_grip = true
+		if not holding(): toggle()
+	elif not pressed and key_grip:
+		if holding(): toggle()
+		key_grip = false
+
+func drop() -> void:
+	if game.held != null:
+		game.held.stun = maxf(game.held.stun, 0.3)
+		game.held = null
+	if game.held_wall >= 0:
+		var w: Dictionary = game.walls[game.held_wall]
+		w.vel = Vector2.ZERO
+		game.held_wall = -1
+	held_wreck = {}
+	note("OBJETO SOLTO")
 
 func mass_of(w: Dictionary) -> float:
 	return clampf(w.rect.size.x * w.rect.size.y / 2200.0 * (1.0 + float(w.material) * 0.45), 0.6, 5.0)
@@ -95,7 +148,7 @@ func toggle() -> void:
 		var actor = game.held
 		game.held = null
 		if not actor.alive: return
-		actor.vel = launch_velocity(actor.mass, 1700.0)
+		actor.vel = launch_velocity(actor.mass, 2000.0)
 		actor.stun = maxf(actor.stun, 0.9)
 		actor.hit_pause = 0.0
 		actor.throw_active = true
@@ -108,7 +161,7 @@ func toggle() -> void:
 		if index >= game.walls.size() or not game.walls[index].alive: return
 		var w: Dictionary = game.walls[index]
 		var mass: float = mass_of(w)
-		w.vel = launch_velocity(mass, 1650.0)
+		w.vel = launch_velocity(mass, 1950.0)
 		w.flying = true
 		w.throw_hits = {}
 		release_fx(w.rect.get_center(), w.vel, mass)
@@ -116,7 +169,7 @@ func toggle() -> void:
 	if not held_wreck.is_empty():
 		var w: Dictionary = held_wreck
 		held_wreck = {}
-		w.vel = launch_velocity(w.mass, 1650.0)
+		w.vel = launch_velocity(w.mass, 1950.0)
 		w.throw_active = true
 		w.throw_hits = {}
 		w.life = game.WRECK_LIFETIME
@@ -306,7 +359,7 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 		if normal_speed >= MIN_HIT:
 			var material: int = int(game.walls[hit.index].material) if hit.kind == "wall" else 2
 			contact(at, normal_speed, mass, dir, null, material)
-			self_damage += damage(normal_speed, mass) * 0.28
+			self_damage += damage(normal_speed, mass) * 0.65
 			hard_stop = true
 		v = v.slide(normal) * 0.67 + normal * normal_speed * 0.24
 		at += normal * 0.05

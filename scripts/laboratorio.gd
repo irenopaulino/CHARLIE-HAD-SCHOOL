@@ -451,12 +451,13 @@ func _input(event: InputEvent) -> void:
 			elif point.distance_to(button_center(1)) < 45 and lightning_id < 0:
 				lightning_id = id
 			elif point.distance_to(button_center(2)) < 45:
-				toggle_grab()
+				sf.press(id, point)
 			elif point.x < screen_size().x * 0.48 and left_id < 0:
 				left_id = id
 			elif right_id < 0:
 				right_id = id
 		else:
+			if sf.touch_id == id: sf.release(id, point, event.canceled)
 			if left_id == id: left_id = -1
 			if right_id == id:
 				right_id = -1
@@ -470,6 +471,7 @@ func _input(event: InputEvent) -> void:
 			touch_positions.erase(id)
 			touch_origins.erase(id)
 	elif event is InputEventScreenDrag:
+		if sf.touch_id == event.index: sf.drag(event.index, event.position)
 		touch_positions[event.index] = event.position
 		if segmented_dash and event.index == right_id and joy(right_id).length() <= 0.12:
 			segment_wait = false
@@ -516,7 +518,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	var e: bool = Input.is_physical_key_pressed(KEY_E)
 	var r: bool = Input.is_physical_key_pressed(KEY_R)
 	var n: bool = Input.is_physical_key_pressed(KEY_N)
-	if e and not prev_e: toggle_grab()
+	if e != prev_e: sf.keyboard(e)
 	if r and not prev_r: reset()
 	if n and not prev_n: spawn_wave()
 	prev_e = e
@@ -1378,6 +1380,7 @@ func sd_sound(stream: AudioStreamWAV, db: float, pitch: float) -> void:
 	player.play()
 
 func sd_clear_controls() -> void:
+	sf.clear_gesture()
 	touch_positions.clear()
 	touch_origins.clear()
 	left_id = -1
