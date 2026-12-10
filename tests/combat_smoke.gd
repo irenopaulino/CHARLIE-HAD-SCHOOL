@@ -304,6 +304,11 @@ func run() -> void:
 	check(game.sd_targets.is_empty() and game.sd_aim_screen().is_equal_approx(fixed_tip), "held stick does not accumulate displacement")
 	game.sd_steer(Vector2.ZERO)
 	check(game.sd_aim_screen().is_equal_approx(anchor), "neutral retracts aim to its anchor")
+	var diagonal: Vector2 = Vector2(-1.0, -1.0).normalized()
+	game.sd_steer(diagonal * 0.35)
+	var diagonal_segment: Vector2 = game.sd_aim_screen() - anchor
+	check(diagonal_segment.length() > 0.0 and absf(diagonal_segment.normalized().cross(diagonal)) < 0.001 and diagonal_segment.dot(diagonal) > 0.0, "casting guide stays straight in diagonal direction")
+	game.sd_steer(Vector2.ZERO)
 	var dir_a: Vector2 = (screen_a - anchor).normalized()
 	var dir_b: Vector2 = (screen_b - screen_a).normalized()
 	game.sd_steer(dir_a)
@@ -318,6 +323,7 @@ func run() -> void:
 	sd_a.pos = original_a
 	game.sd_steer(dir_b)
 	check(game.sd_targets.size() == 2 and game.sd_targets[1] == sd_b and game.sd_aim_screen().distance_to(screen_b) < 0.01, "new direction immediately anchors to second robot without timer")
+	check(game.sd_world_to_screen(game.sd_aim_anchor()).distance_to(screen_b) < 0.01, "casting guide origin is the latest confirmed robot")
 	game.sd_steer(dir_b)
 	check(game.sd_targets.size() == 2 and game.sd_aim_screen().distance_to(screen_b) < 0.01, "held direction cannot pass through second robot")
 	var sd_right: Vector2 = game.right_center()
