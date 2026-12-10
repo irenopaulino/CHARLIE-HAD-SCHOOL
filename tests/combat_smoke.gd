@@ -468,6 +468,55 @@ func run() -> void:
 	game.enemies.assign([offscreen])
 	game.update_enemies(DT)
 	check(offscreen.attack_windup == 0.0 and game.bullets.is_empty(), "offscreen enemy cannot start attack")
+	# Individual enemy decisions and shared attack budget.
+	game.enemies.clear()
+	game.bullets.clear()
+	game.pos=Vector2(500,400)
+	game.vel=Vector2(0,450)
+	var ai_ground=Alvo.new(Vector2(800,400),1)
+	ai_ground.region=Rect2(50,50,2000,800)
+	var ai_heavy=Alvo.new(Vector2(800,400),2)
+	ai_heavy.region=ai_ground.region
+	var ai_interceptor=Alvo.new(Vector2(800,400),3)
+	ai_interceptor.region=ai_ground.region
+	var ai_drone=Alvo.new(Vector2(800,400),0)
+	ai_drone.region=ai_ground.region
+	check(game.enemy_profile_id(ai_ground)=="ground" and game.enemy_profile_id(ai_heavy)=="heavy" and game.enemy_profile_id(ai_interceptor)=="interceptor" and game.enemy_profile_id(ai_drone)=="drone","ordinary robot families have distinct profiles")
+	check(game.enemy_attack_direction(ai_interceptor,game.enemy_profile(ai_interceptor)).y>0.1 and absf(game.enemy_attack_direction(ai_drone,game.enemy_profile(ai_drone)).y)<0.001,"interceptor leads motion while drone aims directly")
+	ai_ground.pos=Vector2(560,400)
+	ai_heavy.pos=Vector2(800,400)
+	check(game.enemy_motion_goal(ai_ground).x>0.0 and game.enemy_motion_goal(ai_heavy).x<0.0,"ground unit backs off at close range while heavy advances")
+	var ai_unbraced: float=absf(game.enemy_motion_goal(ai_heavy).x)
+	ai_heavy.attack_windup=0.3
+	check(absf(game.enemy_motion_goal(ai_heavy).x)<ai_unbraced*0.25,"heavy braces during windup")
+	ai_heavy.attack_aim=Vector2.LEFT
+	game.enemy_fire_profile(ai_heavy,game.enemy_profile(ai_heavy))
+	check(game.bullets.size()==2 and game.bullets[0].vel.y>0.0 and game.bullets[1].vel.y<0.0,"heavy fires a telegraphed two-shot spread")
+	game.bullets.clear()
+	ai_heavy.role="ram_guard"
+	ai_heavy.seal_hp=90.0
+	check(game.enemy_profile_id(ai_heavy)=="guard_closed","sealed guard uses protected behavior")
+	ai_heavy.seal_hp=0.0
+	check(game.enemy_profile_id(ai_heavy)=="guard_open" and game.enemy_profile(ai_heavy).speed<85.0,"opened guard slows for physical capture")
+	game.enemies.clear()
+	game.vel=Vector2.ZERO
+	game.shot_gap=0.0
+	for i in range(3):
+		var unit=Alvo.new(Vector2(670+35*i,400),0)
+		unit.region=Rect2(50,50,2000,800)
+		unit.attack=0.0
+		unit.attack_wait=float(i)
+		game.enemies.append(unit)
+	game.update_enemies(DT)
+	check(game.enemies[0].attack_windup==0.0 and game.enemies[1].attack_windup>0.0 and game.enemies[2].attack_windup>0.0,"attack scheduler prioritizes longest eligible wait")
+	var interrupted=game.enemies[2]
+	interrupted.stun=0.3
+	game.update_enemies(DT)
+	check(interrupted.attack_windup==0.0 and game.bullets.is_empty(),"stun cancels queued attack without firing")
+	var hidden=game.enemies[1]
+	hidden.pos=Vector2(1300,400)
+	game.update_enemies(DT)
+	check(hidden.attack_windup==0.0 and game.bullets.is_empty(),"offscreen move cancels existing windup")
 	game.reset()
 	game.pos = Vector2(1500, 500)
 	game.advance_stage(DT)

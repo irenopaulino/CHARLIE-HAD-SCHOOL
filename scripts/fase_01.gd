@@ -39,6 +39,20 @@ const MISSILE_LAUNCHER := Vector2(7550, 1790)
 const MISSILE_LIMIT: int = 3
 const MAX_WINDUPS: int = 2
 const SHOT_GAP_SECONDS: float = 0.22
+# Enemy-only profiles. All player damage, movement and defensive rules stay inherited.
+# Speeds are world units/sec; windup/recovery are enemy attack timing, not player cooldown.
+const AI_PROFILES := {
+	"drone": {"speed":170.0,"range":850.0,"windup":0.35,"recovery":1.15,"shot_speed":620.0,"damage":4.0,"spread":[0.0],"lead":0.0},
+	"ground": {"speed":155.0,"range":780.0,"windup":0.48,"recovery":1.65,"shot_speed":620.0,"damage":4.0,"spread":[-0.11,0.11],"lead":0.0},
+	"interceptor": {"speed":350.0,"range":850.0,"windup":0.30,"recovery":1.30,"shot_speed":720.0,"damage":4.0,"spread":[0.0],"lead":0.18},
+	"heavy": {"speed":95.0,"range":850.0,"windup":0.58,"recovery":2.40,"shot_speed":440.0,"damage":5.0,"spread":[-0.16,0.16],"lead":0.0},
+	"kinetic": {"speed":205.0,"range":620.0,"windup":0.42,"recovery":1.45,"shot_speed":620.0,"damage":4.0,"spread":[0.0],"lead":0.0},
+	"magnetic": {"speed":270.0,"range":680.0,"windup":0.45,"recovery":1.65,"shot_speed":620.0,"damage":4.0,"spread":[0.0],"lead":0.0},
+	"armored": {"speed":95.0,"range":850.0,"windup":0.65,"recovery":2.40,"shot_speed":440.0,"damage":5.0,"spread":[-0.20,0.20],"lead":0.0},
+	"guard_closed": {"speed":85.0,"range":760.0,"windup":0.55,"recovery":2.10,"shot_speed":440.0,"damage":7.0,"spread":[0.0],"lead":0.0},
+	"guard_open": {"speed":65.0,"range":650.0,"windup":0.65,"recovery":2.40,"shot_speed":440.0,"damage":7.0,"spread":[0.0],"lead":0.0},
+	"colossus": {"speed":72.0,"range":1100.0,"windup":0.55,"recovery":1.35,"shot_speed":520.0,"damage":12.0,"spread":[-0.19,0.0,0.19],"lead":0.0}
+}
 
 func reset() -> void:
 	world_size = LEVEL_SIZE
@@ -518,88 +532,160 @@ func damage_player(amount: float) -> void:
 
 # Same pursuit and stun rules as v0.2, but each authored encounter has physical bounds.
 # Axis separation avoids ground enemies becoming stuck when gravity pushes into a floor.
+func enemy_profile_id(e) -> String:
+	if e.role == "ram_guard": return "guard_closed" if e.seal_hp>0.0 else "guard_open"
+	if e.role in ["magnetic","kinetic","armored","colossus"]: return e.role
+	return ["drone","ground","heavy","interceptor"][e.kind]
+
+func enemy_profile(e) -> Dictionary:
+	return AI_PROFILES[enemy_profile_id(e)]
+
+func enemy_air_separation(e) -> Vector2:
+	# Soft spacing only: no physical collision or change to weapon hitboxes.
+	var push := Vector2.ZERO
+	for other in enemies:
+		if other==e or not other.alive or other==held or other.throw_active or other.encounter!=e.encounter: continue
+		var offset: Vector2 = e.pos-other.pos
+		var distance: float = offset.length()
+		var comfort: float = (e.radius+other.radius)*1.35
+		if distance>0.01 and distance<comfort:
+			push += offset/distance*(comfort-distance)*2.0
+	return push.limit_length(45.0)
+
+func enemy_motion_goal(e) -> Vector2:
+	var id: String = enemy_profile_id(e)
+	var profile: Dictionary = AI_PROFILES[id]
+	var radius_vector := Vector2.ONE*e.radius
+	var low: Vector2 = e.region.position+radius_vector
+	var high: Vector2 = e.region.end-radius_vector
+	var pursuit: Vector2 = pos.clamp(low,high)
+	var to_player: Vector2 = pos-e.pos
+	var radial: Vector2 = to_player.normalized() if to_player.length_squared()>0.01 else Vector2.RIGHT
+	var flying: bool = e.kind in [0,3]
+	var speed: float = profile.speed
+	if flying:
+		var offset := Vector2.ZERO
+		match id:
+			"drone":
+				offset = Vector2.from_angle(time*0.7+e.phase)*150.0
+			"interceptor":
+				# Anticipate current movement, never teleport or read future input.
+				offset = vel.limit_length(450.0)*0.30+radial.orthogonal()*sin(e.phase+time*1.4)*110.0
+			"magnetic":
+				# Move into the player's path to make the reflected dash meaningful.
+				offset = -radial*75.0+vel.limit_length(450.0)*0.16
+			"kinetic":
+				# Accessible close target for manual dashes, not an evasive chase puzzle.
+				offset = -radial*35.0
+		var desired: Vector2 = ((pursuit+offset).clamp(low,high)-e.pos).limit_length(speed)
+		if id in ["drone","interceptor"]: desired = (desired+enemy_air_separation(e)).limit_length(speed)
+		return desired
+	var dx: float = pursuit.x-e.pos.x
+	var stand_off: float = 0.0
+	match id:
+		"ground": stand_off = 145.0
+		"heavy": stand_off = 210.0
+		"armored": stand_off = 130.0
+		"guard_closed": stand_off = 100.0
+		"guard_open": stand_off = 0.0
+	var destination_x: float = clampf(pursuit.x-signf(dx)*stand_off,low.x,high.x)
+	var horizontal: float = clampf(destination_x-e.pos.x,-speed,speed)
+	# Heavy units brace during their telegraphed shot; an opened guard remains catchable.
+	if e.attack_windup>0.0 and id in ["heavy","armored","guard_closed","guard_open"]: horizontal *= 0.18
+	return Vector2(horizontal,e.vel.y)
+
+func enemy_attack_direction(e, profile: Dictionary) -> Vector2:
+	var offset: Vector2 = pos-e.pos
+	if float(profile.lead)>0.0:
+		offset += (vel*float(profile.lead)).limit_length(95.0)
+	return offset.normalized() if offset.length_squared()>0.01 else Vector2.UP
+
+func enemy_cancel_attack(e) -> void:
+	e.attack_windup = 0.0
+	e.attack_wait = 0.0
+	e.attack = maxf(e.attack,0.25)
+
+func enemy_fire_profile(e, profile: Dictionary) -> void:
+	var locked: Vector2 = e.attack_aim
+	var muzzle: Vector2 = e.pos+locked*(e.radius+5.0)
+	for spread in profile.spread:
+		fire_energy(muzzle,locked.rotated(float(spread)),float(profile.shot_speed),float(profile.damage))
+	if e.role=="colossus": ring(muzzle,62.0,ENERGY)
+	e.attack = float(profile.recovery)
+	e.attack_wait = 0.0
+	e.attack_windup = 0.0
+
 func update_enemies(dt: float) -> void:
-	if stage in [2, 4, 6]:
-		for actor in enemies: actor.attack_windup = 0.0
+	if stage in [2,4,6]:
+		for actor in enemies:
+			actor.attack_windup = 0.0
+			actor.attack_wait = 0.0
 		return
-	shot_gap = maxf(0.0, shot_gap - dt)
+	shot_gap = maxf(0.0,shot_gap-dt)
 	var preparing: int = 0
 	for actor in enemies:
-		if actor.alive and actor.attack_windup > 0.0: preparing += 1
+		if actor.alive and actor.attack_windup>0.0: preparing += 1
+	var ready: Array = []
 	for e in enemies:
 		if not e.alive: continue
-		e.impact_lock = maxf(0.0, e.impact_lock - dt)
-		e.flash = maxf(0.0, e.flash - dt)
-		e.stun = maxf(0.0, e.stun - dt)
-		e.heat = maxf(0.0, e.heat - dt * 0.7)
-		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		e.impact_lock = maxf(0.0,e.impact_lock-dt)
+		e.flash = maxf(0.0,e.flash-dt)
+		e.stun = maxf(0.0,e.stun-dt)
+		e.heat = maxf(0.0,e.heat-dt*0.7)
+		e.electric = maxf(0.0,e.electric-dt*3.0)
 		electric_tick_recovery(e,dt)
-		if e.attack_windup > 0.0 and (e == held or e.stun > 0.0 or e.hit_pause > 0.0001):
-			e.attack_windup = 0.0
-			e.attack = 0.25
-			preparing = maxi(0, preparing - 1)
-		if e == held:
+		var incapacitated: bool = e==held or e.throw_active or e.stun>0.0 or e.hit_pause>0.0001
+		if incapacitated:
+			e.attack_wait = 0.0
+			if e.attack_windup>0.0:
+				enemy_cancel_attack(e)
+				preparing = maxi(0,preparing-1)
+		if e==held:
 			e.hit_pause = 0.0
 			continue
 		if e.throw_active: continue
-		if e.hit_pause > 0.0001:
-			e.hit_pause = maxf(0.0, e.hit_pause - dt)
+		if e.hit_pause>0.0001:
+			e.hit_pause = maxf(0.0,e.hit_pause-dt)
 			continue
-		var to_player: Vector2 = pos - e.pos
-		var region: Rect2 = e.region
-		var radius_vector := Vector2(e.radius, e.radius)
-		var pursuit: Vector2 = pos.clamp(region.position + radius_vector, region.end - radius_vector)
-		var flying: bool = e.kind == 0 or e.kind == 3
-		var boss: bool = e.role == "colossus"
-		if e.stun <= 0:
-			var goal := Vector2.ZERO
-			if flying:
-				var orbit: Vector2 = Vector2.from_angle(time * (0.7 if e.kind == 0 else 1.4) + e.phase) * (150.0 if e.kind == 0 else 95.0)
-				# Interceptors cut across the flight direction; drones retain their orbit.
-				var offset: Vector2 = orbit
-				if e.kind == 3 and e.role == "":
-					offset = vel.limit_length(450.0)*0.20 + to_player.normalized().orthogonal()*sin(e.phase+time*1.4)*85.0
-				goal = ((pursuit + offset).clamp(region.position + radius_vector, region.end - radius_vector) - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
-			else:
-				var move_speed: float = 72.0 if boss else (95.0 if e.kind == 2 else 155.0)
-				goal.x = clampf(pursuit.x - e.pos.x, -move_speed, move_speed)
-				goal.y = e.vel.y + 920.0 * dt
-			e.vel = e.vel.move_toward(goal, 720.0 * dt)
+		var flying: bool = e.kind in [0,3]
+		var profile: Dictionary = enemy_profile(e)
+		if e.stun<=0.0:
+			var goal: Vector2 = enemy_motion_goal(e)
+			if not flying: goal.y += 920.0*dt
+			e.vel = e.vel.move_toward(goal,720.0*dt)
 		else:
-			if not flying: e.vel.y += 850.0 * dt
-			e.vel *= exp(-dt * 1.3)
-		move_actor(e, dt)
-		e.attack = maxf(0.0, e.attack - dt)
-		var direction: Vector2 = (pos - e.pos).normalized()
-		if direction == Vector2.ZERO: direction = Vector2.UP
-		var muzzle: Vector2 = e.pos + direction * (e.radius + 5.0)
-		var visible: bool = presentation_attack_visible(e.pos)
-		var eligible: bool = visible and e.stun <= 0.0 and e.pos.distance_to(pos) < (1100.0 if boss else 850.0) and not line_blocked(muzzle, pos)
-		if e.attack_windup > 0.0:
+			if not flying: e.vel.y += 850.0*dt
+			e.vel *= exp(-dt*1.3)
+		move_actor(e,dt)
+		e.attack = maxf(0.0,e.attack-dt)
+		var direction: Vector2 = (pos-e.pos).normalized()
+		if direction==Vector2.ZERO: direction=Vector2.UP
+		var muzzle: Vector2 = e.pos+direction*(e.radius+5.0)
+		var eligible: bool = presentation_attack_visible(e.pos) and e.stun<=0.0 and e.pos.distance_to(pos)<float(profile.range) and not line_blocked(muzzle,pos)
+		if e.attack_windup>0.0:
 			if not eligible:
-				e.attack_windup = 0.0
-				e.attack = 0.25
-				preparing = maxi(0, preparing - 1)
+				enemy_cancel_attack(e)
+				preparing = maxi(0,preparing-1)
 			else:
-				e.attack_windup = maxf(0.0001, e.attack_windup - dt)
-				if e.attack_windup <= 0.0001 and shot_gap <= 0.0 and bullets.size() < 145:
-					var locked: Vector2 = e.attack_aim
-					muzzle = e.pos + locked * (e.radius + 5.0)
-					if boss:
-						for spread in [-0.19, 0.0, 0.19]:
-							fire_energy(muzzle, locked.rotated(spread), 520.0, 12.0)
-						e.attack = 1.35
-						ring(muzzle, 62.0, ENERGY)
-					else:
-						fire_energy(muzzle, locked, 440.0 if e.kind == 2 else 620.0, 7.0 if e.kind == 2 else 4.0)
-						e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
-					e.attack_windup = 0.0
-					preparing = maxi(0, preparing - 1)
+				e.attack_windup = maxf(0.0001,e.attack_windup-dt)
+				if e.attack_windup<=0.0001 and shot_gap<=0.0 and bullets.size()<145:
+					enemy_fire_profile(e,profile)
+					preparing = maxi(0,preparing-1)
 					shot_gap = SHOT_GAP_SECONDS
-		elif eligible and e.attack <= 0.0 and preparing < MAX_WINDUPS:
-			e.attack_aim = direction
-			e.attack_windup = 0.55 if boss else 0.35
-			preparing += 1
+		elif eligible and e.attack<=0.0:
+			e.attack_wait += dt
+			ready.append(e)
+		else:
+			e.attack_wait = 0.0
+	# Longest eligible wait goes first: array order no longer monopolizes slots.
+	ready.sort_custom(func(a,b): return a.attack_wait>b.attack_wait)
+	for e in ready:
+		if preparing>=MAX_WINDUPS: break
+		var profile: Dictionary = enemy_profile(e)
+		e.attack_aim = enemy_attack_direction(e,profile)
+		e.attack_windup = float(profile.windup)
+		e.attack_wait = 0.0
+		preparing += 1
 
 func move_actor(e, dt: float) -> void:
 	var region: Rect2 = e.region
@@ -723,8 +809,11 @@ func update_bullets(dt: float) -> void:
 func draw_enemy(e) -> void:
 	if e.attack_windup > 0.0:
 		var muzzle: Vector2 = e.pos + e.attack_aim * (e.radius + 5.0)
-		draw_line(muzzle, muzzle + e.attack_aim * 112.0, Color(0.77, 0.60, 1.0, 0.75), 2.0)
-		draw_circle(muzzle, 6.0 + 3.0 * sin(time * 32.0), ENERGY)
+		var profile: Dictionary = enemy_profile(e)
+		# The displayed spread is the locked attack, not a prediction updated while firing.
+		for spread in profile.spread:
+			draw_line(muzzle,muzzle+e.attack_aim.rotated(float(spread))*112.0,Color(0.77,0.60,1.0,0.75),2.0)
+		draw_circle(muzzle,6.0+3.0*sin(time*32.0),ENERGY)
 	if e.role == "colossus":
 		var p: Vector2 = e.pos
 		var c: Color = Color("6c7680").lerp(Color("b86138"), e.heat * 0.6)
