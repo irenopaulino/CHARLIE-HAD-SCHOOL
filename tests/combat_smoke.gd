@@ -304,6 +304,7 @@ func run() -> void:
 	finger += Vector2(-30, 0) / game.SD_DRAG_GAIN
 	drag(game, 7, finger)
 	var stationary: Vector2 = game.sd_aim_screen()
+	check(not game.sd_ghost_frames.is_empty() and absf(game.sd_ghost_angle + PI / 2.0) < 0.01, "projection samples real movement and faces left")
 	check(stationary.distance_to(anchor + Vector2(-30, 0)) < 0.05 and game.sd_targets.is_empty(), "actual finger delta moves the cursor directly")
 	for tick in range(4): game.sd_tick(DT)
 	check(game.sd_aim_screen().distance_to(stationary) < 0.01, "stationary finger has zero autonomous movement")
@@ -311,6 +312,7 @@ func run() -> void:
 	finger += Vector2(0, -30) / game.SD_DRAG_GAIN
 	drag(game, 7, finger)
 	var turned: Vector2 = game.sd_aim_screen()
+	check(absf(game.sd_ghost_angle) < 0.01 and game.sd_ghost_frames.size() <= game.SD_GHOST_MAX, "projection follows new direction with bounded afterimages")
 	check(turned.distance_to(stationary + Vector2(0, -30)) < 0.05, "second drag delta translates current cursor, not root")
 	var curved: PackedVector2Array = game.sd_stroke_screen_points()
 	check(curved.size() >= 3 and absf((curved[1] - curved[0]).cross(curved[2] - curved[1])) > 1.0, "unconfirmed freehand path retains turns")
@@ -352,6 +354,9 @@ func run() -> void:
 	check(game.sd_state == 2 and game.sd_pointer == -1, "release does not prematurely execute")
 	game.sd_tick(DT)
 	check(game.sd_aim_screen().distance_to(screen_a) < 0.05, "release holds exact cursor location")
+	var ghost_route_count: int = game.sd_targets.size()
+	game.sd_age_ghost(game.SD_GHOST_LIFE + 0.01)
+	check(game.sd_ghost_frames.is_empty() and game.sd_targets.size() == ghost_route_count and game.sd_aim_screen().distance_to(screen_a) < 0.05, "afterimages fade without moving cursor or modifying confirmed route")
 	touch(game, 8, sd_right, true)
 	check(game.sd_pointer == 8 and game.sd_targets.size() == 3, "regrip has no cursor jump or selection reset")
 	touch(game, 8, sd_right, false)
@@ -380,6 +385,7 @@ func run() -> void:
 	game.sd_plan_left = 0.001
 	game.sd_tick(DT)
 	check(game.sd_state == 3, "planning deadline executes selected passage")
+	check(game.sd_ghost_frames.is_empty(), "projection disappears when physical execution begins")
 	for i in range(30):
 		if game.sd_state == 3: game.sd_tick(DT)
 	check(not sd_a.alive and not sd_b.alive and game.sd_state == 0, "physical super dash hits both targets and exits")

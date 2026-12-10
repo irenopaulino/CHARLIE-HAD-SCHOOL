@@ -110,12 +110,20 @@ const SD_TIP_SPEED: float = 850.0 # logical screen units per real second
 const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
 const SD_DRAG_GAIN: float = 6.0 # virtual mouse units per logical touch unit
+# Purely cosmetic anticipation frames, in real seconds and logical screen units.
+const SD_GHOST_SPACING: float = 24.0
+const SD_GHOST_LIFE: float = 0.38
+const SD_GHOST_MAX: int = 9
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
 # Only the unconfirmed freehand stroke; confirmed route is sd_targets.
 var sd_stroke: PackedVector2Array = PackedVector2Array()
+var sd_ghost_frames: Array[Dictionary] = []
+var sd_ghost_angle: float = 0.0
+var sd_ghost_clock: float = 0.0
+var sd_ghost_carry: float = 0.0
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1231,15 +1239,50 @@ func draw_player() -> void:
 	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
 	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
 	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09) * sd_draw_scale())
-	draw_circle(Vector2(0, -12), 9, Color("d0b6a3"))
-	draw_rect(Rect2(-9, -20, 18, 6), Color("29292e"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), Color("5e6871"))
-	draw_line(Vector2(-7, -2), Vector2(-10, 13), Color("5e6871"), 5)
-	draw_line(Vector2(7, -2), Vector2(10, 13), Color("5e6871"), 5)
-	draw_line(Vector2(-4, 12), Vector2(-5, 24), Color("343d48"), 6)
-	draw_line(Vector2(4, 12), Vector2(5, 24), Color("343d48"), 6)
-	draw_line(Vector2(-5, -12), Vector2(5, -12), RED, 2.5)
+	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+
+# Reuse exactly the current in-game Charlie silhouette for mental projections.
+# The real player uses the original geometry and unchanged palette.
+func draw_charlie_body(canvas: CanvasItem, skin: Color, hair: Color, shirt: Color, pants: Color, eyes: Color) -> void:
+	canvas.draw_circle(Vector2(0, -12), 9, skin)
+	canvas.draw_rect(Rect2(-9, -20, 18, 6), hair)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), shirt)
+	canvas.draw_line(Vector2(-7, -2), Vector2(-10, 13), shirt, 5)
+	canvas.draw_line(Vector2(7, -2), Vector2(10, 13), shirt, 5)
+	canvas.draw_line(Vector2(-4, 12), Vector2(-5, 24), pants, 6)
+	canvas.draw_line(Vector2(4, 12), Vector2(5, 24), pants, 6)
+	canvas.draw_line(Vector2(-5, -12), Vector2(5, -12), eyes, 2.5)
+
+func sd_clear_ghost() -> void:
+	sd_ghost_frames.clear()
+	sd_ghost_angle = 0.0
+	sd_ghost_clock = 0.0
+	sd_ghost_carry = 0.0
+
+func sd_age_ghost(dt: float) -> void:
+	sd_ghost_clock += dt
+	while not sd_ghost_frames.is_empty():
+		if sd_ghost_clock - float(sd_ghost_frames[0]["born"]) < SD_GHOST_LIFE: break
+		sd_ghost_frames.pop_front()
+
+func sd_record_ghost(before: Vector2, after: Vector2) -> void:
+	var delta: Vector2 = after - before
+	var distance: float = delta.length()
+	if distance <= 0.001: return
+	var direction: Vector2 = delta / distance
+	var angle: float = wrapf(direction.angle() + PI / 2.0, -PI, PI)
+	# Emit poses at actual sampled positions along the gesture, not along
+	# the confirmed attack lines. Never interpolate a gameplay cursor.
+	if sd_ghost_frames.is_empty() and sd_ghost_carry <= 0.001:
+		sd_ghost_frames.append({"pos": sd_screen_to_world(before), "angle": sd_ghost_angle, "born": sd_ghost_clock})
+	var offset: float = SD_GHOST_SPACING - sd_ghost_carry
+	while offset <= distance:
+		sd_ghost_frames.append({"pos": sd_screen_to_world(before + direction * offset), "angle": angle, "born": sd_ghost_clock})
+		if sd_ghost_frames.size() > SD_GHOST_MAX: sd_ghost_frames.pop_front()
+		offset += SD_GHOST_SPACING
+	sd_ghost_carry = fposmod(sd_ghost_carry + distance, SD_GHOST_SPACING)
+	sd_ghost_angle = angle
 
 
 # Super Dash -- input, physical execution and independent cinematic view.
@@ -1323,6 +1366,7 @@ func sd_cancel() -> void:
 	sd_swipe_ready = false
 	sd_tip_world = pos
 	sd_stroke.clear()
+	sd_clear_ghost()
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1545,6 +1589,7 @@ func sd_start_plan() -> void:
 	sd_kick = Vector2.ZERO
 	sd_tip_world = pos
 	sd_stroke.clear()
+	sd_clear_ghost()
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1595,6 +1640,7 @@ func sd_execute() -> void:
 		return
 	sd_state = 3
 	sd_stroke.clear()
+	sd_clear_ghost()
 	sd_shake = maxf(sd_shake, 7.0)
 	sd_index = 0
 	sd_pointer = -1
@@ -1639,6 +1685,7 @@ func sd_tick(dt: float) -> void:
 		elif sd_run_left <= 0.0: sd_cancel()
 	elif sd_state == 2:
 		boost = false
+		sd_age_ghost(dt)
 		sd_plan_left = minf(sd_plan_left - dt, float(sd_deadline - Time.get_ticks_msec()) / 1000.0)
 		var stick: Vector2 = Vector2.ZERO
 		# Touch is event-driven; a stationary finger cannot move the cursor.
@@ -1763,6 +1810,8 @@ func sd_move_tip(delta: Vector2) -> void:
 		sd_stroke.clear()
 	# Preserve exact pointer motion, including the remainder after a capture.
 	sd_tip_world = sd_screen_to_world(after)
+	# Observe the actual cursor path without influencing input or capture.
+	sd_record_ghost(before, after)
 	if sd_stroke.is_empty() and sd_aim_anchor().distance_to(sd_tip_world) < 0.01: return
 	sd_stroke.append(sd_tip_world)
 	# Bound visual history only; it never participates in hit detection or execution.

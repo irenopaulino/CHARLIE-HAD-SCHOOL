@@ -87,6 +87,30 @@ func draw_power(c: Vector2, title: String, active: bool, color: Color) -> void:
 	draw_arc(c, 43, 0, TAU, 48, color, 2, true)
 	center_label(c, title, 13, color.lightened(0.25))
 
+func draw_sd_projection() -> void:
+	var cursor: Vector2 = game.sd_aim_screen()
+	var scale: float = game.sd_draw_scale()
+	for i in range(game.sd_ghost_frames.size()):
+		var frame: Dictionary = game.sd_ghost_frames[i]
+		var at: Vector2 = game.sd_world_to_screen(frame["pos"])
+		if at.distance_to(cursor) < 12.0: continue
+		var age: float = game.sd_ghost_clock - float(frame["born"])
+		var fade: float = clampf(1.0 - age / game.SD_GHOST_LIFE, 0.0, 1.0)
+		var order: float = float(i + 1) / float(game.sd_ghost_frames.size())
+		var opacity: float = 0.42 * fade * lerpf(0.25, 1.0, order)
+		draw_sd_ghost_pose(at, float(frame["angle"]), scale, opacity)
+	# Main ghost sits exactly on the unchanged virtual mouse position.
+	# Small soft halo and bright eyes distinguish it from fading afterimages.
+	draw_circle(cursor, 25.0 * scale, Color(1.0, 0.12, 0.16, 0.055))
+	draw_circle(cursor, 19.0 * scale, Color(1.0, 0.14, 0.18, 0.08))
+	draw_sd_ghost_pose(cursor, game.sd_ghost_angle, scale, 0.82)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_sd_ghost_pose(at: Vector2, angle: float, scale: float, opacity: float) -> void:
+	draw_set_transform(at, angle, Vector2.ONE * scale)
+	game.draw_charlie_body(self, Color(1.0, 0.40, 0.43, opacity), Color(0.72, 0.08, 0.15, opacity), Color(0.94, 0.19, 0.25, opacity), Color(0.66, 0.08, 0.15, opacity), Color(1.0, 0.82, 0.84, opacity))
+	draw_set_transform(Vector2.ZERO)
+
 func draw_super_dash() -> void:
 	var s: Vector2 = get_viewport_rect().size
 	var rect: Rect2 = game.sd_option_rect()
@@ -105,14 +129,9 @@ func draw_super_dash() -> void:
 			var radius: float = maxf(18.0, e.radius * game.sd_draw_scale() + 7.0)
 			draw_arc(p, radius, 0.0, TAU, 32, Color(1.0, 0.28, 0.28, 0.8), 2.0, true)
 			center_label(p + Vector2(0, -radius - 12.0), str(i + 1), 18, ink)
-		# During drawing the line follows the pen's actual path, including curves.
-		# It is NOT a straight arm rotating around the last robot.
-		var stroke: PackedVector2Array = game.sd_stroke_screen_points()
-		if stroke.size() >= 2:
-			draw_polyline(stroke, Color(ink, 0.75), 2.0, true)
-		var cursor: Vector2 = game.sd_aim_screen()
-		draw_circle(cursor, 5.0, ink)
-		draw_circle(cursor, 2.0, Color("ffd0d0"))
+		# No freehand scribble: only the real Charlie's mental projection and
+		# discrete, fading snapshots of the positions/poses he just planned.
+		draw_sd_projection()
 		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "PLANEJE O PERCURSO", ink)
 		draw_rect(Rect2(s.x * 0.5 - 190, 12, 380, 66), Color(0.03, 0.05, 0.08, 0.91))
 		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  PLANEJE OS IMPACTOS", 17, ink)
