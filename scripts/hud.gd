@@ -104,16 +104,30 @@ func draw_super_dash() -> void:
 			if not game.sd_candidate(e): continue
 			var p: Vector2 = game.sd_world_to_screen(e.pos)
 			var index: int = game.sd_targets.find(e)
-			var c: Color = Color("ffc079") if index >= 0 else Color("c6d5df")
-			draw_arc(p, 27.0, 0.0, TAU, 32, c, 2.5, true)
-			if index >= 0: center_label(p + Vector2(0, -35), str(index + 1), 18, c)
+			var radius: float = maxf(18.0, e.radius * game.sd_draw_scale() + 7.0)
+			if index >= 0:
+				draw_circle(p, radius, Color(1.0, 0.65, 0.22, 0.24))
+				draw_arc(p, radius, 0.0, TAU, 32, Color("ffc079"), 3.0, true)
+				center_label(p + Vector2(0, -radius - 12.0), str(index + 1), 18, Color("ffc079"))
+			else:
+				draw_circle(p, radius, Color(0.85, 0.91, 1.0, 0.12))
+		# Preview the actual stick motion as a moving comet, not a laser from the last target.
+		var count: int = game.sd_preview_trail.size()
+		for i in range(1, count):
+			var t: float = float(i) / float(count)
+			var a: Vector2 = game.sd_world_to_screen(game.sd_preview_trail[i - 1])
+			var b: Vector2 = game.sd_world_to_screen(game.sd_preview_trail[i])
+			draw_line(a, b, Color(1.0, 0.45, 0.20, t * 0.38), 5.0 + t * 20.0, true)
+			draw_line(a, b, Color(1.0, 0.84, 0.48, t * 0.82), 2.0 + t * 5.0, true)
 		var cursor: Vector2 = game.sd_world_to_screen(game.sd_cursor)
-		draw_line(last, cursor, Color(1.0, 0.8, 0.5, 0.65), 3.0, true)
-		draw_arc(cursor, 12.0, 0.0, TAU, 24, Color("fff0c2"), 2.0, true)
-		draw_circle(cursor, 3.0, Color.WHITE)
-		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "TRACE O DASH", Color("ff786d"))
+		var forward: Vector2 = game.sd_preview_dir
+		var side: Vector2 = forward.orthogonal()
+		draw_circle(cursor, 23.0, Color(1.0, 0.40, 0.16, 0.26))
+		draw_colored_polygon(PackedVector2Array([cursor + forward * 19.0, cursor - forward * 11.0 + side * 10.0, cursor - forward * 24.0, cursor - forward * 11.0 - side * 10.0]), Color("ffc079"))
+		draw_circle(cursor + forward * 5.0, 7.0, Color("fff0c2"))
+		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "PASSE PELOS ROBOS", Color("ff786d"))
 		draw_rect(Rect2(s.x * 0.5 - 190, 12, 380, 66), Color(0.03, 0.05, 0.08, 0.91))
-		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  ANALOGICO DIREITO", 17, Color("ffc079"))
+		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  PASSE PERTO DOS ROBOS", 17, Color("ffc079"))
 		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330, 7), Color("39414b"))
 		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330 * clampf(game.sd_plan_left / game.SD_DURATION, 0.0, 1.0), 7), Color("ffc079"))
 		center_label(Vector2(s.x * 0.5, 65), "%d/10   %.1fs  /  SOLTE PARA EXECUTAR" % [game.sd_targets.size(), maxf(0.0, game.sd_plan_left)], 13)

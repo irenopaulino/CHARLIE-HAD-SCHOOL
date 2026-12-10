@@ -106,10 +106,14 @@ const SD_DAMAGE: float = 405.0
 const SD_RANGE: float = 1150.0
 const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
+const SD_PREVIEW_SPEED: float = 1650.0
+const SD_PASS_RADIUS: float = 72.0
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_cursor: Vector2 = Vector2.ZERO
+var sd_preview_trail: Array[Vector2] = []
+var sd_preview_dir: Vector2 = Vector2.UP
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1312,6 +1316,7 @@ func sd_cancel() -> void:
 	sd_state = 0
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
+	sd_preview_trail.clear()
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1525,6 +1530,9 @@ func sd_slam() -> void:
 
 func sd_start_plan() -> void:
 	sd_state = 2
+	sd_preview_trail.clear()
+	sd_preview_trail.append(sd_cursor)
+	sd_preview_dir = Vector2.UP
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1546,10 +1554,18 @@ func sd_select_segment(a: Vector2, b: Vector2) -> void:
 	for e in sd_pool:
 		if not sd_candidate(e) or sd_targets.has(e): continue
 		var p: Vector2 = sd_world_to_screen(e.pos)
-		var r: float = maxf(30.0, e.radius * sd_draw_scale() + 11.0)
+		# Broad screen-space passage, independent of zoom; no aim at the robot centre.
+		var r: float = maxf(SD_PASS_RADIUS, e.radius * sd_draw_scale() + 42.0)
 		if not Rect2(Vector2.ZERO, screen_size()).grow(-8.0).has_point(p): continue
 		if segment_distance(a, b, p) > r: continue
-		var along: float = clampf((p - a).dot(sweep) / maxf(sweep.length_squared(), 0.001), 0.0, 1.0)
+		var along: float = 0.0
+		if sweep.length_squared() > 0.001:
+			var length: float = sweep.length()
+			var axis: Vector2 = sweep / length
+			var projected: float = (p - a).dot(axis)
+			var perpendicular: float = absf((p - a).cross(axis))
+			# Sort by first contact with the capture area, not by exact centre.
+			along = clampf((projected - sqrt(maxf(0.0, r * r - perpendicular * perpendicular))) / length, 0.0, 1.0)
 		hits.append({"target": e, "along": along, "distance": a.distance_to(p)})
 	hits.sort_custom(func(x, y): return x.along < y.along if not is_equal_approx(x.along, y.along) else x.distance < y.distance)
 	for item in hits:
@@ -1618,7 +1634,7 @@ func sd_tick(dt: float) -> void:
 			stick = ((touch_positions[sd_pointer] - touch_origins[sd_pointer]) / 66.0).limit_length(1.0)
 		elif not touch_mode:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
-		if stick.length() > 0.12: sd_steer(stick, dt)
+		if stick.length() > 0.10: sd_steer(stick, dt)
 		if sd_plan_left <= 0.0: sd_execute()
 	elif sd_state == 3:
 		sd_run_left -= dt
@@ -1694,9 +1710,18 @@ func sd_tick(dt: float) -> void:
 			if sd_index >= sd_targets.size(): sd_finish()
 
 func sd_steer(stick: Vector2, dt: float) -> void:
+	var magnitude: float = stick.length()
+	if magnitude <= 0.10 or dt <= 0.0: return
 	var old_screen: Vector2 = sd_world_to_screen(sd_cursor)
-	var next_screen: Vector2 = (old_screen + stick * 1050.0 * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
+	var direction: Vector2 = stick / magnitude
+	# Reach full speed before the stick edge; soft initial response and immediate turns.
+	var throttle: float = sqrt(clampf((magnitude - 0.10) / 0.65, 0.0, 1.0))
+	var next_screen: Vector2 = (old_screen + direction * SD_PREVIEW_SPEED * throttle * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
 	sd_cursor = sd_screen_to_world(next_screen)
+	if old_screen.distance_to(next_screen) < 0.01: return
+	sd_preview_dir = direction
+	sd_preview_trail.append(sd_cursor)
+	if sd_preview_trail.size() > 14: sd_preview_trail.pop_front()
 	sd_select_segment(old_screen, next_screen)
 
 func sd_add_trail() -> void:
