@@ -299,6 +299,7 @@ func run() -> void:
 	check(game.sd_targets.is_empty(), "distant passage does not auto-target robots")
 	game.sd_cursor = game.sd_screen_to_world(screen_a + offset)
 	game.sd_steer(steer, screen_a.distance_to(screen_b) / game.SD_PREVIEW_SPEED)
+	check(game.sd_world_to_screen(game.sd_cursor).distance_to(screen_b + offset) < 0.05, "nearby robots do not bend direct planning steering")
 	check(game.sd_targets.size() == 2 and game.sd_targets[0] == sd_a and game.sd_targets[1] == sd_b, "wide passage selects two robots in travel order without precise aim")
 	game.sd_select_segment(screen_b, screen_a)
 	check(game.sd_targets.size() == 2, "revisiting passage cannot duplicate selected robots")
@@ -318,7 +319,19 @@ func run() -> void:
 	touch(game, 8, sd_right, true)
 	check(game.sd_pointer == 8 and game.sd_targets.size() == 2, "regrip preserves planned targets")
 	touch(game, 8, sd_right, false)
-	check(game.sd_stick_throttle(0.10) == 0.0 and game.sd_stick_throttle(0.4) < 0.25 and is_equal_approx(game.sd_stick_throttle(1.0), 1.0), "progressive stick has fine low input and full edge speed")
+	check(game.sd_stick_throttle(0.10) == 0.0 and is_equal_approx(game.sd_stick_throttle(0.56), 0.5) and is_equal_approx(game.sd_stick_throttle(1.0), 1.0), "planning stick is linear outside deadzone")
+	var direct_start: Vector2 = game.sd_world_to_screen(game.sd_cursor)
+	game.sd_steer(Vector2.RIGHT, DT)
+	var direct_step: Vector2 = game.sd_world_to_screen(game.sd_cursor) - direct_start
+	game.sd_steer(Vector2.LEFT, DT)
+	check(direct_step.distance_to(Vector2.RIGHT * game.SD_PREVIEW_SPEED * DT) < 0.05 and game.sd_world_to_screen(game.sd_cursor).distance_to(direct_start) < 0.05, "opposite input reverses on first tick without inertia")
+	game.sd_shake = 20.0
+	game.sd_kick = Vector2(12, -8)
+	game.sd_mix = 0.5
+	check(game.sd_world_to_screen(game.sd_cursor).distance_to(direct_start) < 0.05, "impact shake and zoom blend cannot drift planning aim")
+	game.sd_shake = 0.0
+	game.sd_kick = Vector2.ZERO
+	game.sd_mix = 1.0
 	game.sd_plan_left = 0.001
 	game.sd_tick(DT)
 	check(game.sd_state == 3, "planning deadline executes selected passage")
