@@ -188,10 +188,10 @@ func draw_presentation() -> void:
 	var panel: Rect2 = game.presentation_panel()
 	draw_rect(panel, Color("17212b"))
 	draw_rect(panel, Color("9eabb9"), false, 2)
-	center_label(panel.position + Vector2(330, 24), "CALIBRADOR", 25)
-	label(panel.position + Vector2(24, 62), "CAMERA", 16, Color("aebdca"))
-	label(panel.position + Vector2(24, 210), "POSICAO DOS BOTOES TOUCH", 16, Color("aebdca"))
-	var camera_names := ["AMPLA", "PADRAO", "PROXIMA"]
+	center_label(panel.position + Vector2(410, 24), "CALIBRADOR", 25)
+	label(panel.position + Vector2(24, 54), "CAMERA", 16, Color("aebdca"))
+	label(panel.position + Vector2(24, 184), "POSICAO DOS BOTOES TOUCH", 16, Color("aebdca"))
+	var camera_names := ["AMPLA", "DESKTOP", "MOBILE"]
 	var layout_names := ["ORIGINAL", "COMPACTO", "ESPACADO"]
 	for row in range(2):
 		for k in range(3):
@@ -199,8 +199,8 @@ func draw_presentation() -> void:
 			var active: bool = k == (game.presentation_camera if row == 0 else game.presentation_layout)
 			draw_rect(r, Color("304e45") if active else Color("253340"))
 			draw_rect(r, Color("b4dbcd") if active else Color("566674"), false, 2)
-			center_label(r.position + Vector2(100, 91), camera_names[k] if row == 0 else layout_names[k], 17)
-			var preview := Rect2(r.position + Vector2(28, 8), Vector2(144, 72))
+			center_label(r.position + Vector2(126, 84), camera_names[k] if row == 0 else layout_names[k], 17)
+			var preview := Rect2(r.position + Vector2(62, 5), Vector2(128, 64))
 			draw_rect(preview, Color("111923"))
 			if row == 0:
 				var z: float = game.PRESENTATION_ZOOMS[k]
@@ -212,13 +212,26 @@ func draw_presentation() -> void:
 				draw_line(c + Vector2(0, 8 * z), c + Vector2(0, 23 * z), Color("ff6c62"), 4 * z)
 			else:
 				var logical := Vector2(1152, 648)
-				for stick in [Vector2(112, 536), Vector2(1040, 536)]:
+				for stick in [game.presentation_stick_center(true, logical), game.presentation_stick_center(false, logical)]:
 					draw_arc(preview.position + stick / logical * preview.size, 7.5, 0, TAU, 24, Color("aebdca"), 1.5, true)
 				for power in range(3):
-					var at: Vector2 = game.presentation_button_center(k, power, logical)
+					var at: Vector2 = game.presentation_adjusted_power(k, power, logical)
 					draw_circle(preview.position + at / logical * preview.size, 4.5, [Color("ff6c62"), Color("87dfff"), Color("ffc079")][power])
 				if game.super_dash_enabled:
-					draw_circle(preview.position + Vector2(112, 368) / logical * preview.size, 4.5, Color("ffc079"))
+					draw_circle(preview.position + (game.presentation_stick_center(true, logical) + Vector2(0, -168)) / logical * preview.size, 4.5, Color("ffc079"))
+	# Separate, fixed increments; layout previews show the actual offsets.
+	center_label(panel.position + Vector2(210, 330), "MAO ESQUERDA", 18, Color("aebdca"))
+	center_label(panel.position + Vector2(608, 330), "MAO DIREITA", 18, Color("aebdca"))
+	center_label(panel.position + Vector2(410, 352), "0 = ORIGINAL  /  3 = DESLOCAMENTO MAXIMO", 14, Color("aebdca"))
+	for axis in range(4):
+		var first: Rect2 = game.presentation_shift_rect(axis, 0)
+		label(first.position + Vector2(-128, 30), "PARA DENTRO" if axis % 2 == 0 else "PARA CIMA", 15)
+		for level in range(4):
+			var cell: Rect2 = game.presentation_shift_rect(axis, level)
+			var selected: bool = game.presentation_shifts[axis] == level
+			draw_rect(cell, Color("304e45") if selected else Color("253340"))
+			draw_rect(cell, Color("b4dbcd") if selected else Color("566674"), false, 1)
+			center_label(cell.get_center(), str(level), 21)
 	var done: Rect2 = game.presentation_done_rect()
 	draw_rect(done, Color("375448"))
 	center_label(done.get_center(), "SALVAR E VOLTAR", 19)

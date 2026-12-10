@@ -79,6 +79,10 @@ const PRESENTATION_PATH := "user://presentation.cfg"
 const PRESENTATION_ZOOMS := [0.9, 1.0, 1.1]
 var presentation_camera: int = 1
 var presentation_layout: int = 0
+var presentation_camera_chosen: bool = false
+const PRESENTATION_SHIFT_STEP: float = 32.0
+# Left inward/up and right inward/up. Four fixed levels per axis.
+var presentation_shifts: Array[int] = [0, 0, 0, 0]
 var presentation_zoom: float = 1.0
 const presentation_controls: float = 1.0
 const presentation_opacity: float = 1.0
@@ -345,33 +349,59 @@ func haptic(power: float) -> void:
 
 func presentation_apply() -> void:
 	touch_mode = presentation_auto_touch
+	if not presentation_camera_chosen: presentation_camera = 2 if touch_mode else 1
 	presentation_zoom = PRESENTATION_ZOOMS[presentation_camera]
 
 func presentation_load() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var cfg := ConfigFile.new()
 	if cfg.load(PRESENTATION_PATH) != OK: return
+	presentation_camera_chosen = cfg.has_section_key("presets", "camera")
 	presentation_camera = clampi(int(cfg.get_value("presets", "camera", 1)), 0, 2)
 	presentation_layout = clampi(int(cfg.get_value("presets", "layout", 0)), 0, 2)
+	for axis in range(4):
+		presentation_shifts[axis] = clampi(int(cfg.get_value("presets", "shift_%d" % axis, 0)), 0, 3)
 
 func presentation_save() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var cfg := ConfigFile.new()
 	cfg.set_value("presets", "camera", presentation_camera)
 	cfg.set_value("presets", "layout", presentation_layout)
+	for axis in range(4):
+		cfg.set_value("presets", "shift_%d" % axis, presentation_shifts[axis])
 	cfg.save(PRESENTATION_PATH)
 
 func presentation_button() -> Rect2:
 	return Rect2(Vector2(screen_size().x * 0.5 - 75.0, 12.0), Vector2(150, 44))
 
 func presentation_panel() -> Rect2:
-	return Rect2((screen_size() - Vector2(660, 440)) * 0.5, Vector2(660, 440))
+	return Rect2((screen_size() - Vector2(820, 590)) * 0.5, Vector2(820, 590))
 
 func presentation_choice_rect(row: int, k: int) -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(24 + k * 206, 75 + row * 148), Vector2(200, 110))
+	return Rect2(presentation_panel().position + Vector2(24 + k * 260, 66 + row * 130), Vector2(252, 100))
 
 func presentation_done_rect() -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(200, 380), Vector2(260, 44))
+	return Rect2(presentation_panel().position + Vector2(280, 530), Vector2(260, 44))
+
+func presentation_shift_rect(axis: int, level: int) -> Rect2:
+	var column: int = floori(float(axis) / 2.0)
+	var row: int = axis % 2
+	return Rect2(presentation_panel().position + Vector2(24 + column * 398 + 128 + level * 60, 371 + row * 66), Vector2(54, 48))
+
+func presentation_hand_offset(left: bool) -> Vector2:
+	var axis: int = 0 if left else 2
+	return Vector2(presentation_shifts[axis] * (1.0 if left else -1.0), -presentation_shifts[axis + 1]) * PRESENTATION_SHIFT_STEP
+
+func presentation_stick_center(left: bool, s: Vector2) -> Vector2:
+	var base := Vector2(112, s.y - 112) if left else s - Vector2(112, 112)
+	return base + presentation_hand_offset(left)
+
+func presentation_adjusted_power(layout: int, k: int, s: Vector2) -> Vector2:
+	return presentation_button_center(layout, k, s) + presentation_hand_offset(k == 2)
+
+func presentation_debug_x() -> float:
+	# Keep experimental HUD buttons away from shifted touch controls.
+	return screen_size().x * 0.5 - 120.0 if presentation_shifts[3] > 0 else screen_size().x - 252.0
 
 func presentation_choice_at(point: Vector2) -> int:
 	if not presentation_open:
@@ -379,6 +409,9 @@ func presentation_choice_at(point: Vector2) -> int:
 	for row in range(2):
 		for k in range(3):
 			if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
+	for axis in range(4):
+		for level in range(4):
+			if presentation_shift_rect(axis, level).has_point(point): return 8 + axis * 4 + level
 	return 6 if presentation_done_rect().has_point(point) else -1
 
 func presentation_toggle() -> void:
@@ -438,11 +471,15 @@ func presentation_input(event: InputEvent) -> bool:
 			if canceled or choice != presentation_choice_at(point): return true
 			if choice >= 0 and choice < 3:
 				presentation_camera = choice
+				presentation_camera_chosen = true
 				presentation_apply()
 			elif choice >= 3 and choice < 6:
 				presentation_layout = choice - 3
 			elif choice == 6 or choice == 7:
 				presentation_toggle()
+			elif choice >= 8 and choice < 24:
+				var axis: int = floori(float(choice - 8) / 4.0)
+				presentation_shifts[axis] = (choice - 8) % 4
 			queue_redraw()
 		return true
 	return presentation_open
@@ -467,10 +504,10 @@ func screen_size() -> Vector2:
 	return get_viewport_rect().size
 
 func left_center() -> Vector2:
-	return Vector2(112, screen_size().y - 112)
+	return presentation_stick_center(true, screen_size())
 
 func right_center() -> Vector2:
-	return screen_size() - Vector2(112, 112)
+	return presentation_stick_center(false, screen_size())
 
 # One source of geometry for HUD, hit testing, and menu previews.
 func presentation_button_center(layout: int, k: int, s: Vector2) -> Vector2:
@@ -492,7 +529,7 @@ func presentation_button_center(layout: int, k: int, s: Vector2) -> Vector2:
 				_: return Vector2(242, s.y - 257)
 
 func button_center(k: int) -> Vector2:
-	return presentation_button_center(presentation_layout, k, screen_size())
+	return presentation_adjusted_power(presentation_layout, k, screen_size())
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):
@@ -505,7 +542,7 @@ func fullscreen_rect() -> Rect2:
 	return Rect2(screen_size().x - 362.0, 12.0, 122.0, 44.0)
 
 func dash_option_rect() -> Rect2:
-	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
+	return Rect2(presentation_debug_x(), 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
 	sf.reset()
@@ -525,10 +562,10 @@ func reset_combat_transients() -> void:
 	last_instant_turn = -10.0
 
 func instant_option_rect() -> Rect2:
-	return Rect2(screen_size().x - 252.0, 188.0, 240.0, 42.0)
+	return Rect2(presentation_debug_x(), 188.0, 240.0, 42.0)
 
 func instant_speed_rect() -> Rect2:
-	return Rect2(screen_size().x - 252.0, 238.0, 240.0, 42.0)
+	return Rect2(presentation_debug_x(), 238.0, 240.0, 42.0)
 
 # Consume the entire settings row, including its non-interactive speed label.
 func instant_speed_mode(point: Vector2) -> int:

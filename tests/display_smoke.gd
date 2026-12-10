@@ -76,6 +76,22 @@ func run() -> void:
 				check(points[i].distance_to(Vector2(112, size.y - 112)) > 115.0 and points[i].distance_to(size - Vector2(112, 112)) > 115.0, "power separate from joysticks")
 				check(points[i].distance_to(Vector2(112, size.y - 280)) > 93.0, "power separate from super dash")
 				check(not Rect2(size - Vector2(252, size.y - 138), Vector2(240, 142)).intersects(Rect2(points[i] - Vector2.ONE * 45, Vector2.ONE * 90)), "power separate from dash settings")
+	# Four independent axes, four bounded levels, and actual touch hit centers.
+	for axis in range(4):
+		for level in range(4):
+			var pick: Rect2 = game.presentation_shift_rect(axis, level)
+			touch(game, 9, pick.get_center(), true)
+			touch(game, 9, pick.get_center(), false)
+			check(game.presentation_shifts[axis] == level, "hand axis %d level %d" % [axis, level])
+	var s: Vector2 = game.screen_size()
+	check(game.left_center().is_equal_approx(Vector2(208, s.y - 208)), "left stick shifts inward and up")
+	check(game.right_center().is_equal_approx(s - Vector2(208, 208)), "right stick shifts inward and up")
+	check(game.sd_button().is_equal_approx(game.left_center() + Vector2(0, -168)), "super dash follows left hand")
+	for layout in range(3):
+		for power in range(3):
+			var base: Vector2 = game.presentation_button_center(layout, power, s)
+			var moved: Vector2 = game.presentation_adjusted_power(layout, power, s)
+			check(moved.is_equal_approx(base + Vector2(96 if power == 2 else -96, -96)), "power follows its own hand")
 	var done: Rect2 = game.presentation_done_rect()
 	touch(game, 8, done.get_center(), true)
 	touch(game, 8, done.get_center(), false)
