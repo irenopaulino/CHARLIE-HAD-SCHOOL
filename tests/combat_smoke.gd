@@ -311,7 +311,17 @@ func run() -> void:
 	game.sd_tick(DT)
 	check(game.sd_cursor.y < before_steer.y, "right stick immediately changes preview direction")
 	touch(game, 7, sd_right, false)
-	check(game.sd_state == 3, "releasing right stick executes selected passage")
+	check(game.sd_state == 2 and game.sd_pointer == -1, "releasing stick allows regrip without executing")
+	var stationary: Vector2 = game.sd_cursor
+	game.sd_tick(DT)
+	check(game.sd_cursor.is_equal_approx(stationary), "neutral stick stops mental preview immediately")
+	touch(game, 8, sd_right, true)
+	check(game.sd_pointer == 8 and game.sd_targets.size() == 2, "regrip preserves planned targets")
+	touch(game, 8, sd_right, false)
+	check(game.sd_stick_throttle(0.10) == 0.0 and game.sd_stick_throttle(0.4) < 0.25 and is_equal_approx(game.sd_stick_throttle(1.0), 1.0), "progressive stick has fine low input and full edge speed")
+	game.sd_plan_left = 0.001
+	game.sd_tick(DT)
+	check(game.sd_state == 3, "planning deadline executes selected passage")
 	for i in range(30):
 		if game.sd_state == 3: game.sd_tick(DT)
 	check(not sd_a.alive and not sd_b.alive and game.sd_state == 0, "physical super dash hits both targets and exits")

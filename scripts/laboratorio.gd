@@ -106,7 +106,9 @@ const SD_DAMAGE: float = 405.0
 const SD_RANGE: float = 1150.0
 const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
-const SD_PREVIEW_SPEED: float = 1650.0
+const SD_PREVIEW_SPEED: float = 1100.0
+const SD_STICK_DEADZONE: float = 0.12
+const SD_STICK_EXPONENT: float = 1.45
 const SD_PASS_RADIUS: float = 72.0
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
@@ -1473,7 +1475,7 @@ func sd_input(event: InputEvent) -> bool:
 			touch_positions.erase(id)
 			sd_pointer = -1
 			if canceled: sd_cancel()
-			elif not sd_targets.is_empty(): sd_execute()
+			# Neutral/regrip pauses steering; the independent planning timer commits the route.
 	return true
 
 func sd_slam() -> void:
@@ -1575,7 +1577,7 @@ func sd_select_segment(a: Vector2, b: Vector2) -> void:
 		if not sd_path_clear(start, e.pos, false): continue
 		sd_targets.append(e)
 		sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
-		ring(e.pos, e.radius + 22.0, GOLD)
+		ring(e.pos, e.radius + 22.0, Color("c0d5ee"))
 		haptic(0.25)
 
 func sd_execute() -> void:
@@ -1634,7 +1636,7 @@ func sd_tick(dt: float) -> void:
 			stick = ((touch_positions[sd_pointer] - touch_origins[sd_pointer]) / 66.0).limit_length(1.0)
 		elif not touch_mode:
 			stick = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
-		if stick.length() > 0.10: sd_steer(stick, dt)
+		if stick.length() > SD_STICK_DEADZONE: sd_steer(stick, dt)
 		if sd_plan_left <= 0.0: sd_execute()
 	elif sd_state == 3:
 		sd_run_left -= dt
@@ -1709,16 +1711,37 @@ func sd_tick(dt: float) -> void:
 			haptic(0.8)
 			if sd_index >= sd_targets.size(): sd_finish()
 
+func sd_stick_throttle(magnitude: float) -> float:
+	var normalized: float = clampf((magnitude - SD_STICK_DEADZONE) / (1.0 - SD_STICK_DEADZONE), 0.0, 1.0)
+	return pow(normalized, SD_STICK_EXPONENT)
+
 func sd_steer(stick: Vector2, dt: float) -> void:
 	var magnitude: float = stick.length()
-	if magnitude <= 0.10 or dt <= 0.0: return
+	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0: return
 	var old_screen: Vector2 = sd_world_to_screen(sd_cursor)
 	var direction: Vector2 = stick / magnitude
-	# Reach full speed before the stick edge; soft initial response and immediate turns.
-	var throttle: float = sqrt(clampf((magnitude - 0.10) / 0.65, 0.0, 1.0))
-	var next_screen: Vector2 = (old_screen + direction * SD_PREVIEW_SPEED * throttle * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
-	sd_cursor = sd_screen_to_world(next_screen)
+	# Only a nearby, unselected robot in the intended direction can gently guide the preview.
+	var assistance: float = 0.0
+	var assisted_direction: Vector2 = direction
+	for e in sd_pool:
+		if not sd_candidate(e) or sd_targets.has(e): continue
+		var p: Vector2 = sd_world_to_screen(e.pos)
+		if not Rect2(Vector2.ZERO, screen_size()).grow(-8.0).has_point(p): continue
+		var delta: Vector2 = p - old_screen
+		var distance: float = delta.length()
+		if distance < 1.0 or distance > SD_PASS_RADIUS * 1.25: continue
+		var toward: Vector2 = delta / distance
+		if direction.dot(toward) < 0.65: continue
+		var start: Vector2 = pos if sd_targets.is_empty() else sd_targets.back().pos
+		if not sd_path_clear(start, e.pos, false): continue
+		var weight: float = 0.20 * (1.0 - distance / (SD_PASS_RADIUS * 1.25))
+		if weight > assistance:
+			assistance = weight
+			assisted_direction = toward
+	direction = direction.lerp(assisted_direction, assistance).normalized()
+	var next_screen: Vector2 = (old_screen + direction * SD_PREVIEW_SPEED * sd_stick_throttle(magnitude) * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
 	if old_screen.distance_to(next_screen) < 0.01: return
+	sd_cursor = sd_screen_to_world(next_screen)
 	sd_preview_dir = direction
 	sd_preview_trail.append(sd_cursor)
 	if sd_preview_trail.size() > 14: sd_preview_trail.pop_front()
