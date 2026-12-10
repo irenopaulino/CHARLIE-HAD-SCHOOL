@@ -32,6 +32,8 @@ func run() -> void:
 	check(special.x < game.screen_size().x * 0.25 and special.distance_to(game.left_center()) > 118.0, "super dash lives above left stick without hitbox overlap")
 	check(special.distance_to(game.right_center()) > 153.0, "super dash leaves right-stick route input clear")
 	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(Rect2(special - Vector2(48, 48), Vector2(96, 96))), "super dash button is on screen")
+	var instant: Rect2 = game.instant_option_rect()
+	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(instant) and not instant.intersects(game.dash_option_rect()) and not instant.intersects(game.sd_option_rect()), "instant mode control has isolated hitbox")
 	var start_pos: Vector2 = game.pos
 	var start_health: float = game.health
 	touch(game, 5, area.get_center(), true)

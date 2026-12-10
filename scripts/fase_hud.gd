@@ -28,7 +28,7 @@ func _draw() -> void:
 		if e.alive: draw_circle(map.position + e.pos / game.world_size * map.size, 2.0, Color("ff7569"))
 	if game.touch_mode:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
-		draw_joystick(game.right_center(), game.right_id, "METEORO", Color("ff6c62"))
+		draw_joystick(game.right_center(), game.right_id, "DASH %d" % roundi(game.instant_dash_speed) if game.instant_dash else "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
 		draw_power(game.button_center(2), "LANCAR" if game.held != null or game.held_wall >= 0 else "AGARRAR", game.held != null or game.held_wall >= 0, Color("ffc079"))

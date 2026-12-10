@@ -118,6 +118,8 @@ func run() -> void:
 	seed(42)
 	var scene: PackedScene = load("res://scenes/fase_01.tscn")
 	var game = scene.instantiate()
+	# Retain original route as regression for analog dash.
+	game.instant_dash = false
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio = false

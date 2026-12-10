@@ -17,6 +17,7 @@ func run() -> void:
 	var game = scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
+	check(game.instant_dash and game.active_dash_speed() == 4500.0, "laboratory starts with approved instant dash")
 	check(game.enemies.size() == 11, "initial wave")
 	check(game.walls.size() == 37, "modular obstacles")
 	check(is_equal_approx(game.segment_distance(Vector2.ZERO, Vector2(100, 0), Vector2(50, 10)), 10), "segment collision")

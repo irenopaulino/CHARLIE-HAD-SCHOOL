@@ -31,11 +31,11 @@ func _draw() -> void:
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	if game.touch_mode:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
-		draw_joystick(game.right_center(), game.right_id, "METEORO", Color("ff6c62"))
+		draw_joystick(game.right_center(), game.right_id, "DASH %d" % roundi(game.instant_dash_speed) if game.instant_dash else "METEORO", Color("ff6c62"))
 		draw_power(game.button_center(0), "LASER", game.laser, Color("ff6c62"))
 		draw_power(game.button_center(1), "RAIO", game.lightning, Color("87dfff"))
 		draw_power(game.button_center(2), "LANCAR" if game.held != null or game.held_wall >= 0 else "AGARRAR", game.held != null or game.held_wall >= 0, Color("ffc079"))
-		center_label(Vector2(s.x / 2, s.y - 24), "Arraste os poderes para mirar  /  Force o analógico direito para acelerar", 14, Color("c3d1dd"))
+		center_label(Vector2(s.x / 2, s.y - 24), ("Arraste os poderes para mirar  /  DASH: velocidade fixa" if game.instant_dash else "Arraste os poderes para mirar  /  Force o analógico direito para acelerar"), 14, Color("c3d1dd"))
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
 		center_label(Vector2(s.x / 2, s.y - 27), "WASD / SETAS: levitar   SHIFT / ESPACO: meteoro   MOUSE E: laser   MOUSE D: raio   E: agarrar/lancar   N: onda   R: reiniciar", 15)
@@ -60,6 +60,19 @@ func draw_dash_option() -> void:
 	draw_rect(rect, Color("375448") if game.segmented_dash else Color("35424e"))
 	draw_rect(rect, Color("9eabb9"), false, 1.0)
 	center_label(rect.get_center(), "DASH SEQUENCIAL: ON" if game.segmented_dash else "DASH SEQUENCIAL: OFF", 14)
+	var instant: Rect2 = game.instant_option_rect()
+	draw_rect(instant, Color("684435") if game.instant_dash else Color("35424e"))
+	draw_rect(instant, Color("ffc079") if game.instant_dash else Color("9eabb9"), false, 1.0)
+	center_label(instant.get_center(), "DASH INSTANTANEO: ON" if game.instant_dash else "DASH INSTANTANEO: OFF", 14)
+	if game.instant_dash:
+		var speed_rect: Rect2 = game.instant_speed_rect()
+		draw_rect(speed_rect, Color("35424e"))
+		draw_rect(speed_rect, Color("9eabb9"), false, 1.0)
+		draw_rect(Rect2(speed_rect.position, Vector2(48, 42)), Color("684435"))
+		draw_rect(Rect2(speed_rect.end - Vector2(48, 42), Vector2(48, 42)), Color("684435"))
+		center_label(speed_rect.position + Vector2(24, 21), "-", 22)
+		center_label(speed_rect.end - Vector2(24, 21), "+", 22)
+		center_label(speed_rect.get_center(), "%d u/s" % roundi(game.instant_dash_speed), 15, Color("ffc079"))
 
 func draw_fullscreen_control() -> void:
 	var rect: Rect2 = game.fullscreen_rect()
