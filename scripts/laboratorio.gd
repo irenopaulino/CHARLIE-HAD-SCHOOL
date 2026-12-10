@@ -18,7 +18,7 @@ const GOLD = Color("ffc079")
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
 @export var instant_dash: bool = false
-@export var instant_dash_speed: float = 4500.0
+@export_range(4500.0, 18000.0, 4500.0) var instant_dash_speed: float = 9000.0
 @export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
 @export_range(0.1, 1.0) var laser_move_ratio: float = 0.75
 
@@ -83,6 +83,8 @@ var dash_travel_protected: bool = false
 var dash_option_touches: Dictionary = {}
 var dash_option_mouse: bool = false
 var instant_option_mouse: bool = false
+var instant_speed_mouse: int = 0
+var last_instant_turn: float = -10.0
 var laser_aim: Vector2 = Vector2.RIGHT
 var laser_block_time: float = 0.0
 var laser_block_distance: float = 0.0
@@ -298,6 +300,10 @@ func update_power_audio(dt: float) -> void:
 	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if moving_boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
 	for i in range(power_loops.size()):
 		var p: AudioStreamPlayer = power_loops[i]
+		if i == 0 and instant_dash and not moving_boost:
+			p.stop()
+			p.volume_db = -60.0
+			continue
 		var target: float = levels[i] if continuous_audio else -60.0
 		if target > -59.0 and not p.playing:
 			p.volume_db = -60.0
@@ -354,9 +360,26 @@ func reset_combat_transients() -> void:
 	dash_option_touches.clear()
 	dash_option_mouse = false
 	instant_option_mouse = false
+	instant_speed_mouse = 0
+	last_instant_turn = -10.0
 
 func instant_option_rect() -> Rect2:
 	return Rect2(screen_size().x - 252.0, 188.0, 240.0, 42.0)
+
+func instant_speed_rect() -> Rect2:
+	return Rect2(screen_size().x - 252.0, 238.0, 240.0, 42.0)
+
+# Consume the entire settings row, including its non-interactive speed label.
+func instant_speed_mode(point: Vector2) -> int:
+	if not instant_dash or not instant_speed_rect().has_point(point): return 0
+	var offset: float = point.x - instant_speed_rect().position.x
+	if offset < 48.0: return 3
+	if offset >= 192.0: return 4
+	return 5
+
+func adjust_instant_speed(mode: int) -> void:
+	if mode == 3: instant_dash_speed = maxf(4500.0, instant_dash_speed - 4500.0)
+	elif mode == 4: instant_dash_speed = minf(18000.0, instant_dash_speed + 4500.0)
 
 func toggle_instant_dash() -> void:
 	instant_dash = not instant_dash
@@ -406,8 +429,9 @@ func _input(event: InputEvent) -> void:
 		return
 	# Consume the whole option gesture; never let it become a power input.
 	if event is InputEventScreenTouch:
-		if event.pressed and (dash_option_rect().has_point(event.position) or instant_option_rect().has_point(event.position)):
-			dash_option_touches[event.index] = 2 if instant_option_rect().has_point(event.position) else 1
+		var speed_mode: int = instant_speed_mode(event.position)
+		if event.pressed and (speed_mode != 0 or dash_option_rect().has_point(event.position) or instant_option_rect().has_point(event.position)):
+			dash_option_touches[event.index] = speed_mode if speed_mode != 0 else (2 if instant_option_rect().has_point(event.position) else 1)
 			get_viewport().set_input_as_handled()
 			return
 		if dash_option_touches.has(event.index):
@@ -417,12 +441,22 @@ func _input(event: InputEvent) -> void:
 				if not event.canceled:
 					if mode == 1 and dash_option_rect().has_point(event.position): toggle_segmented_dash()
 					elif mode == 2 and instant_option_rect().has_point(event.position): toggle_instant_dash()
+					elif mode >= 3 and mode == instant_speed_mode(event.position): adjust_instant_speed(mode)
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and dash_option_touches.has(event.index):
 		get_viewport().set_input_as_handled()
 		return
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and instant_speed_mode(event.position) != 0:
+			instant_speed_mouse = instant_speed_mode(event.position)
+			get_viewport().set_input_as_handled()
+			return
+		if not event.pressed and instant_speed_mouse != 0:
+			if instant_speed_mouse == instant_speed_mode(event.position): adjust_instant_speed(instant_speed_mouse)
+			instant_speed_mouse = 0
+			get_viewport().set_input_as_handled()
+			return
 		if event.pressed and instant_option_rect().has_point(event.position):
 			instant_option_mouse = true
 			get_viewport().set_input_as_handled()
@@ -541,7 +575,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
 			elif d.length() > 18:
 				aim = d.normalized()
-	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(get_global_mouse_position()) or sd_mouse_block
+	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(get_global_mouse_position()) or instant_speed_mouse != 0 or instant_speed_mode(get_global_mouse_position()) != 0 or sd_mouse_block
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
@@ -550,6 +584,9 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 		charge = clampf(right.length(), 0.15, 1.0) if right.length() > 0.12 else 1.0
 		if right.length() > 0.12: move = right.normalized()
 		elif move.length() < 0.1: move = aim
+		if instant_dash:
+			charge = 1.0
+			move = move.normalized()
 	var e: bool = Input.is_physical_key_pressed(KEY_E)
 	var r: bool = Input.is_physical_key_pressed(KEY_R)
 	var n: bool = Input.is_physical_key_pressed(KEY_N)
@@ -609,7 +646,13 @@ func _physics_process(delta: float) -> void:
 				segment_charge = charge
 	time += delta
 	# No global freeze. Player, input, camera and powers always advance.
+	var instant_active: bool = instant_dash and boost
+	var instant_exit: bool = instant_dash and previous_boost and not boost
+	if instant_active and previous_boost and vel.length() > hover_speed and movement.dot(vel.normalized()) < 0.5 and time - last_instant_turn >= 0.06:
+		sound(dash_sound, -20.0, 1.28)
+		last_instant_turn = time
 	if boost and not previous_boost:
+		if instant_active: trail.clear()
 		ring(pos, 65, RED)
 		sound(dash_sound, -11)
 	previous_boost = boost
@@ -620,7 +663,7 @@ func _physics_process(delta: float) -> void:
 	if movement.length() < 0.10: accel = braking
 	# Launch/relaunch immediately; subsequent frames retain normal analog steering.
 	# No forced flight direction, timed cooldown or automatic target selection.
-	if instant_dash or new_segment:
+	if instant_active or instant_exit or new_segment:
 		vel = desired
 		# Align the pose with the fresh trajectory, without changing free-flight steering.
 		if vel.length() > 12.0: visual_angle = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
@@ -688,7 +731,7 @@ func _physics_process(delta: float) -> void:
 					e.impact_lock = 0.22
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
-					vel *= 0.90 if e.kind == 2 else 0.98
+					if not instant_active: vel *= 0.90 if e.kind == 2 else 0.98
 			if reflected: break
 	surface_contacts = contacts
 	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
@@ -697,7 +740,12 @@ func _physics_process(delta: float) -> void:
 		ring(pos, 92.0, RED)
 		sound(dash_sound, -16.0, 0.82)
 	fast_flight = now_fast
-	if boost and vel.length() > 480:
+	if instant_active and old.distance_squared_to(pos) > 0.001:
+		# Capture the launch point too, so the first high-speed tick has a visible streak.
+		if trail.is_empty() or trail[0].distance_squared_to(old) > 0.001: trail.push_front(old)
+		trail.push_front(pos)
+		while trail.size() > 15: trail.pop_back()
+	elif boost and vel.length() > 480 and not instant_dash:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
 	elif not trail.is_empty(): trail.pop_back()
@@ -726,7 +774,7 @@ func _physics_process(delta: float) -> void:
 	var pose_target: float = 0.0
 	if vel.length() > 12.0:
 		pose_target = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
-	visual_angle = pose_target if instant_dash else lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
+	visual_angle = pose_target if instant_active or instant_exit else lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
 	queue_redraw()
 
 # Swept face contact against an expanded rectangle. Exact tangent travel
@@ -811,7 +859,7 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 				w.hp -= kinetic
 				if w.hp <= 0.0:
 					break_wall(w, vel.normalized(), vel.length())
-					vel *= 0.87 if w.material == 2 else 0.96
+					if not instant_dash: vel *= 0.87 if w.material == 2 else 0.96
 					continue
 		pos += remaining * fraction
 		var normal_speed: float = maxf(0.0, -vel.dot(normal))
@@ -827,7 +875,9 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 
 func update_camera(dt: float) -> void:
 	var s: Vector2 = screen_size()
-	var lead: Vector2 = (vel * 0.12).clamp(-s * 0.18, s * 0.18) * camera_fx_scale
+	# The instant mode reverses too quickly for a large velocity-driven lookahead.
+	var lead_limit: float = 0.04 if instant_dash and boost else 0.18
+	var lead: Vector2 = (vel * 0.12).clamp(-s * lead_limit, s * lead_limit) * camera_fx_scale
 	camera_lead = camera_lead.lerp(lead, 1.0 - exp(-dt * 10.0))
 	var limit: Vector2 = (world_size - s).max(Vector2.ZERO)
 	var target: Vector2 = (pos - s * 0.5 + camera_lead).clamp(Vector2.ZERO, limit)
@@ -1244,6 +1294,8 @@ func _draw() -> void:
 	for i in range(trail.size() - 1):
 		var alpha: float = 1.0 - float(i) / trail.size()
 		draw_line(trail[i], trail[i + 1], Color(1, 0.25, 0.22, alpha * 0.55), alpha * 19 + 1, true)
+		if instant_dash and sd_state == 0:
+			draw_line(trail[i], trail[i + 1], Color(1.0, 0.72, 0.55, alpha * 0.65), 2.0 + alpha * 2.0, true)
 	if fast_flight and trail.size() > 1:
 		var direction: Vector2 = vel.normalized()
 		var side: Vector2 = direction.orthogonal()
