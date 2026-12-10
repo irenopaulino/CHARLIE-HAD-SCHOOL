@@ -1422,6 +1422,8 @@ func sd_input(event: InputEvent) -> bool:
 	return true
 
 func sd_slam() -> void:
+	# Leave a tiny separation from the expanded floor before tracing upward.
+	pos.y = maxf(PLAYER_R, pos.y - 0.5)
 	sd_charges -= 1
 	vel = Vector2.ZERO
 	fast_flight = false
@@ -1601,11 +1603,13 @@ func sd_add_trail() -> void:
 	if trail.size() > 15: trail.pop_back()
 
 func sd_finish() -> void:
+	var protected_travel: bool = dash_travel_protected
 	if sd_hits > 0:
 		sd_notice("SUPER DASH  /  %d IMPACTOS" % sd_hits)
 		sd_sound(impact_sound, -13.0, 0.64)
 		sd_flash = 0.28
 	sd_cancel()
+	dash_travel_protected = protected_travel
 
 func sd_world_update(dt: float, real_dt: float) -> void:
 	update_enemies(dt)
@@ -1625,6 +1629,8 @@ func sd_world_update(dt: float, real_dt: float) -> void:
 	queue_redraw()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and sd_state != 0:
-		sd_cancel()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if sd_state != 0 or sd_armed != -1: sd_cancel()
 		sd_mix = 0.0
+		sd_ui.clear()
+		sd_mouse_block = false

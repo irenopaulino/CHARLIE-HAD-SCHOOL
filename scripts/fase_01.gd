@@ -311,6 +311,8 @@ func save_checkpoint() -> void:
 func restore_checkpoint() -> void:
 	sd_cancel()
 	sd_mix = 0.0
+	sd_flash = 0.0
+	sd_message_left = 0.0
 	if checkpoint.is_empty():
 		reset()
 		return
@@ -432,6 +434,7 @@ func _physics_process(dt: float) -> void:
 	damage_flash = maxf(0.0, damage_flash - dt * 3.5)
 	hit_grace = maxf(0.0, hit_grace - dt)
 	if death_timer >= 0.0:
+		sd_flash = maxf(0.0, sd_flash - raw_dt * 3.5)
 		death_timer -= dt
 		if death_timer <= 0.0: restore_checkpoint()
 		queue_redraw()
