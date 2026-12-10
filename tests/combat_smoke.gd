@@ -1,0 +1,149 @@
+extends SceneTree
+
+const Alvo = preload("res://scripts/alvo.gd")
+const DT: float = 1.0 / 60.0
+var failures: int = 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(ok: bool, label: String) -> void:
+	if ok: print("OK: ", label)
+	else:
+		failures += 1
+		printerr("FAIL: ", label)
+
+func touch(game, id: int, at: Vector2, down: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = id
+	event.position = at
+	event.pressed = down
+	game._input(event)
+
+func drag(game, id: int, at: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = id
+	event.position = at
+	game._input(event)
+
+func run() -> void:
+	seed(52)
+	var scene: PackedScene = load("res://scenes/fase_01.tscn")
+	var game = scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos = Vector2(500, 400)
+	game.aim = Vector2.RIGHT
+	game.laser = true
+	var origin: Vector2 = game.pos + Vector2(4, -9)
+	game.fire_energy(origin + Vector2(100, 0), Vector2.LEFT, 0.0, 4.0)
+	game.fire_energy(origin + Vector2(180, 0), Vector2.LEFT, 0.0, 4.0)
+	game.update_weapons(DT)
+	check(game.bullets.size() == 1 and game.beam_end.distance_to(origin) < 110.0, "laser intercepts only nearest projectile")
+	game.update_weapons(DT)
+	check(game.bullets.size() == 1, "laser cannot wipe multiple shots in same interruption")
+	game.laser_block_time = 0.0
+	game.update_weapons(DT)
+	check(game.bullets.is_empty(), "laser resumes to next projectile")
+	game.laser = false
+	game.laser_block_time = 0.0
+	game.health = 100.0
+	game.player_before_tick = game.pos - Vector2(30, 0)
+	game.dash_travel_protected = true
+	game.fire_energy(game.pos - Vector2(15, 0), Vector2.UP, 0.0, 4.0)
+	game.bullets[-1].fresh = false
+	game.update_bullets(DT)
+	check(game.health == 100.0 and game.bullets.is_empty(), "moving dash absorbs projectile")
+	game.dash_travel_protected = false
+	game.boost = true
+	game.vel = Vector2.ZERO
+	game.player_before_tick = game.pos
+	game.fire_energy(game.pos, Vector2.UP, 0.0, 4.0)
+	game.update_bullets(DT)
+	check(game.health == 96.0, "stationary boost does not protect")
+	game.boost = false
+	game.hit_grace = 0.0
+	var option: Vector2 = game.dash_option_rect().get_center()
+	check(not game.segmented_dash, "original dash default")
+	touch(game, 8, option, true)
+	drag(game, 8, option + Vector2(3, 0))
+	touch(game, 8, option, false)
+	check(game.segmented_dash and game.right_id == -1 and game.laser_id == -1 and not game.touch_positions.has(8), "mode switch isolated from gameplay")
+	var right: Vector2 = game.right_center()
+	game.pos = Vector2(500, 400)
+	game.vel = Vector2.ZERO
+	var first = Alvo.new(Vector2(548, 400), 0)
+	var second = Alvo.new(Vector2(595, 400), 0)
+	first.region = Rect2(50, 50, 2000, 800)
+	second.region = first.region
+	first.attack = 100.0
+	second.attack = 100.0
+	game.enemies.assign([second, first])
+	touch(game, 2, right, true)
+	drag(game, 2, right + Vector2(66, 0))
+	game._physics_process(DT)
+	check(not first.alive and second.alive and game.vel == Vector2.ZERO and game.segment_wait, "segmented dash stops at closest target regardless of array order")
+	var stop: Vector2 = game.pos
+	game._physics_process(DT)
+	check(game.pos == stop and second.alive, "held direction does not restart dash")
+	drag(game, 2, right + Vector2(0, 66))
+	game._physics_process(DT)
+	check(game.pos.y > stop.y and not game.segment_wait, "direction change launches new straight segment")
+	touch(game, 2, right, false)
+	touch(game, 8, option, true)
+	touch(game, 8, option, false)
+	check(not game.segmented_dash, "mode switches back to continuous dash")
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos = Vector2(500, 400)
+	game.cam = Vector2.ZERO
+	var left: Vector2 = game.left_center()
+	var laser: Vector2 = game.button_center(0)
+	touch(game, 1, left, true)
+	drag(game, 1, left + Vector2(0, 66))
+	touch(game, 3, laser, true)
+	drag(game, 3, laser + Vector2(58, 0))
+	game._physics_process(DT)
+	check(game.pos.y > 400.0 and game.vel.length() <= 180.01 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
+	touch(game, 1, left, false)
+	touch(game, 3, laser, false)
+	game.enemies.clear()
+	game.bullets.clear()
+	for i in range(5):
+		var actor = Alvo.new(Vector2(640 + 35 * i, 400), 0)
+		actor.region = Rect2(50, 50, 2000, 800)
+		actor.attack = 0.0
+		game.enemies.append(actor)
+	game.update_enemies(DT)
+	var count: int = 0
+	for actor in game.enemies:
+		if actor.attack_windup > 0.0: count += 1
+	check(count == 2 and game.bullets.is_empty(), "two windups maximum and no unannounced shot")
+	var offscreen = Alvo.new(Vector2(1300, 400), 0)
+	offscreen.region = Rect2(50, 50, 2000, 800)
+	offscreen.attack = 0.0
+	game.enemies.assign([offscreen])
+	game.update_enemies(DT)
+	check(offscreen.attack_windup == 0.0 and game.bullets.is_empty(), "offscreen enemy cannot start attack")
+	game.reset()
+	game.pos = Vector2(1500, 500)
+	game.advance_stage(DT)
+	for actor in game.enemies:
+		if actor.encounter == 1: actor.alive = false
+	game.advance_stage(2.0)
+	check(game.encounter_wave == 1 and game.checkpoint.encounter_wave == 1, "checkpoint captured at second wave")
+	game.restore_checkpoint()
+	check(game.encounter_wave == 1 and game.remaining(1) == 10 and game.health == 100.0, "death restores current wave")
+	first = null
+	second = null
+	offscreen = null
+	game.queue_free()
+	await process_frame
+	scene = null
+	call_deferred("finish")
+
+func finish() -> void:
+	quit(failures)

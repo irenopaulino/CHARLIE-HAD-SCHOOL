@@ -33,6 +33,9 @@ var player_before_tick: Vector2 = Vector2.ZERO
 var finished: bool = false
 var notice: String = ""
 var notice_time: float = 0.0
+var shot_gap: float = 0.0
+const MAX_WINDUPS: int = 2
+const SHOT_GAP_SECONDS: float = 0.22
 
 func reset() -> void:
 	world_size = LEVEL_SIZE
@@ -49,6 +52,7 @@ func reset() -> void:
 	next_group = -1.0
 	health = HEALTH_MAX
 	hit_grace = 0.0
+	shot_gap = 0.0
 	damage_flash = 0.0
 	death_timer = -1.0
 	deaths = 0
@@ -238,6 +242,7 @@ func advance_stage(dt: float) -> void:
 					encounter_wave += 1
 					next_group = -1.0
 					spawn_arena_group()
+					save_checkpoint()
 			else:
 				if stage == 1:
 					set_gate("a_in", false)
@@ -321,6 +326,8 @@ func restore_checkpoint() -> void:
 	held_wall = -1
 	boost = false
 	previous_boost = false
+	reset_combat_transients()
+	shot_gap = 0.0
 	fast_flight = false
 	laser = false
 	lightning = false
@@ -441,6 +448,10 @@ func damage_player(amount: float) -> void:
 # Same pursuit and stun rules as v0.2, but each authored encounter has physical bounds.
 # Axis separation avoids ground enemies becoming stuck when gravity pushes into a floor.
 func update_enemies(dt: float) -> void:
+	shot_gap = maxf(0.0, shot_gap - dt)
+	var preparing: int = 0
+	for actor in enemies:
+		if actor.alive and actor.attack_windup > 0.0: preparing += 1
 	for e in enemies:
 		if not e.alive: continue
 		e.impact_lock = maxf(0.0, e.impact_lock - dt)
@@ -448,6 +459,10 @@ func update_enemies(dt: float) -> void:
 		e.stun = maxf(0.0, e.stun - dt)
 		e.heat = maxf(0.0, e.heat - dt * 0.7)
 		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		if e.attack_windup > 0.0 and (e == held or e.stun > 0.0 or e.hit_pause > 0.0001):
+			e.attack_windup = 0.0
+			e.attack = 0.25
+			preparing = maxi(0, preparing - 1)
 		if e == held:
 			e.hit_pause = 0.0
 			continue
@@ -474,22 +489,37 @@ func update_enemies(dt: float) -> void:
 			if not flying: e.vel.y += 850.0 * dt
 			e.vel *= exp(-dt * 1.3)
 		move_actor(e, dt)
-		e.attack -= dt
-		if e.attack <= 0.0 and e.stun <= 0.0 and to_player.length() < (1100.0 if boss else 850.0) and bullets.size() < 145:
-			var direction: Vector2 = (pos - e.pos).normalized()
-			if direction == Vector2.ZERO: direction = Vector2.UP
-			var muzzle: Vector2 = e.pos + direction * (e.radius + 5.0)
-			if not line_blocked(muzzle, pos):
-				if boss:
-					for spread in [-0.19, 0.0, 0.19]:
-						fire_energy(muzzle, direction.rotated(spread), 520.0, 12.0)
-					e.attack = 1.35
-					ring(muzzle, 62.0, ENERGY)
-				else:
-					fire_energy(muzzle, direction, 440.0 if e.kind == 2 else 620.0, 7.0 if e.kind == 2 else 4.0)
-					e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
-			else:
+		e.attack = maxf(0.0, e.attack - dt)
+		var direction: Vector2 = (pos - e.pos).normalized()
+		if direction == Vector2.ZERO: direction = Vector2.UP
+		var muzzle: Vector2 = e.pos + direction * (e.radius + 5.0)
+		var visible: bool = Rect2(cam, screen_size()).grow(-22.0).has_point(e.pos)
+		var eligible: bool = visible and e.stun <= 0.0 and e.pos.distance_to(pos) < (1100.0 if boss else 850.0) and not line_blocked(muzzle, pos)
+		if e.attack_windup > 0.0:
+			if not eligible:
+				e.attack_windup = 0.0
 				e.attack = 0.25
+				preparing = maxi(0, preparing - 1)
+			else:
+				e.attack_windup = maxf(0.0001, e.attack_windup - dt)
+				if e.attack_windup <= 0.0001 and shot_gap <= 0.0 and bullets.size() < 145:
+					var locked: Vector2 = e.attack_aim
+					muzzle = e.pos + locked * (e.radius + 5.0)
+					if boss:
+						for spread in [-0.19, 0.0, 0.19]:
+							fire_energy(muzzle, locked.rotated(spread), 520.0, 12.0)
+						e.attack = 1.35
+						ring(muzzle, 62.0, ENERGY)
+					else:
+						fire_energy(muzzle, locked, 440.0 if e.kind == 2 else 620.0, 7.0 if e.kind == 2 else 4.0)
+						e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
+					e.attack_windup = 0.0
+					preparing = maxi(0, preparing - 1)
+					shot_gap = SHOT_GAP_SECONDS
+		elif eligible and e.attack <= 0.0 and preparing < MAX_WINDUPS:
+			e.attack_aim = direction
+			e.attack_windup = 0.55 if boss else 0.35
+			preparing += 1
 
 func move_actor(e, dt: float) -> void:
 	var region: Rect2 = e.region
@@ -570,7 +600,10 @@ func update_bullets(dt: float) -> void:
 				var t: float = (-bcoef - sqrt(disc)) / (2.0 * a)
 				if t >= 0.0 and t <= 1.0: contact_t = t
 		if contact_t >= 0.0 and contact_t * distance <= wall_distance:
-			damage_player(float(b.get("damage", 0.0)))
+			# A dash must actually travel; holding boost against a wall is not protection.
+			var protected: bool = dash_travel_protected and player_start.distance_to(pos) > 0.001
+			if player_start == pos: protected = boost and vel.length() > 450.0 and dash_travel_protected
+			if not protected: damage_player(float(b.get("damage", 0.0)))
 			burst(before + step * contact_t, -b.vel * 0.2, ENERGY, 3)
 			bullets.remove_at(i)
 		elif wall_distance < INF:
@@ -582,6 +615,10 @@ func update_bullets(dt: float) -> void:
 			b.pos = end
 
 func draw_enemy(e) -> void:
+	if e.attack_windup > 0.0:
+		var muzzle: Vector2 = e.pos + e.attack_aim * (e.radius + 5.0)
+		draw_line(muzzle, muzzle + e.attack_aim * 112.0, Color(0.77, 0.60, 1.0, 0.75), 2.0)
+		draw_circle(muzzle, 6.0 + 3.0 * sin(time * 32.0), ENERGY)
 	if e.role == "colossus":
 		var p: Vector2 = e.pos
 		var c: Color = Color("6c7680").lerp(Color("b86138"), e.heat * 0.6)

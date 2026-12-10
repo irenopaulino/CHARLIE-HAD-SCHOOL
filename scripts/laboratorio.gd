@@ -16,6 +16,8 @@ const GOLD = Color("ffc079")
 @export var laser_dps: float = 255.0
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
+@export var segmented_dash: bool = false
+@export_range(0.1, 1.0) var laser_move_ratio: float = 0.5
 
 @export_group("Game feel")
 @export_range(0.0, 1.0) var impact_pause_scale: float = 1.0
@@ -69,6 +71,14 @@ var laser_id: int = -1
 var lightning_id: int = -1
 var touch_mode: bool = false
 var previous_boost: bool = false
+var segment_direction: Vector2 = Vector2.ZERO
+var segment_wait: bool = false
+var dash_travel_protected: bool = false
+var dash_option_touches: Dictionary = {}
+var dash_option_mouse: bool = false
+var laser_aim: Vector2 = Vector2.RIGHT
+var laser_block_time: float = 0.0
+var laser_block_distance: float = 0.0
 var prev_e: bool = false
 var prev_r: bool = false
 var prev_n: bool = false
@@ -109,6 +119,7 @@ func reset() -> void:
 	held_wall = -1
 	boost = false
 	previous_boost = false
+	reset_combat_transients()
 	laser = false
 	lightning = false
 	camera_kick = Vector2.ZERO
@@ -244,6 +255,24 @@ func joy(id: int) -> Vector2:
 func fullscreen_rect() -> Rect2:
 	return Rect2(screen_size().x - 362.0, 12.0, 122.0, 44.0)
 
+func dash_option_rect() -> Rect2:
+	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
+
+func reset_combat_transients() -> void:
+	segment_direction = Vector2.ZERO
+	segment_wait = false
+	dash_travel_protected = false
+	laser_block_time = 0.0
+	laser_block_distance = 0.0
+	laser_aim = aim
+	dash_option_touches.clear()
+	dash_option_mouse = false
+
+func toggle_segmented_dash() -> void:
+	segmented_dash = not segmented_dash
+	segment_direction = Vector2.ZERO
+	segment_wait = false
+
 func is_fullscreen() -> bool:
 	var mode: int = DisplayServer.window_get_mode()
 	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
@@ -265,6 +294,31 @@ func display_hint() -> String:
 	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
 
 func _input(event: InputEvent) -> void:
+	# Consume the whole option gesture; never let it become a power input.
+	if event is InputEventScreenTouch:
+		if event.pressed and dash_option_rect().has_point(event.position):
+			dash_option_touches[event.index] = true
+			get_viewport().set_input_as_handled()
+			return
+		if dash_option_touches.has(event.index):
+			if not event.pressed:
+				dash_option_touches.erase(event.index)
+				if not event.canceled and dash_option_rect().has_point(event.position): toggle_segmented_dash()
+			get_viewport().set_input_as_handled()
+			return
+	elif event is InputEventScreenDrag and dash_option_touches.has(event.index):
+		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and dash_option_rect().has_point(event.position):
+			dash_option_mouse = true
+			get_viewport().set_input_as_handled()
+			return
+		if not event.pressed and dash_option_mouse:
+			dash_option_mouse = false
+			if dash_option_rect().has_point(event.position): toggle_segmented_dash()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		toggle_fullscreen()
 		get_viewport().set_input_as_handled()
@@ -301,6 +355,7 @@ func _input(event: InputEvent) -> void:
 				reset()
 			elif point.distance_to(button_center(0)) < 45 and laser_id < 0:
 				laser_id = id
+				laser_aim = aim
 			elif point.distance_to(button_center(1)) < 45 and lightning_id < 0:
 				lightning_id = id
 			elif point.distance_to(button_center(2)) < 45:
@@ -340,8 +395,10 @@ func read_controls() -> Vector2:
 	for id in [laser_id, lightning_id]:
 		if id >= 0 and touch_positions.has(id):
 			var d: Vector2 = touch_positions[id] - touch_origins[id]
-			if d.length() > 18: aim = d.normalized()
-	var mouse_on_ui: bool = get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370
+			if d.length() > 18:
+				aim = d.normalized()
+				if id == laser_id: laser_aim = aim
+	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
@@ -365,6 +422,25 @@ func read_controls() -> Vector2:
 
 func _physics_process(delta: float) -> void:
 	var movement: Vector2 = read_controls()
+	dash_travel_protected = false
+	laser_block_time = maxf(0.0, laser_block_time - delta)
+	var new_segment: bool = false
+	if segmented_dash:
+		if not boost:
+			segment_wait = false
+			segment_direction = Vector2.ZERO
+		elif movement.length() > 0.1:
+			var requested: Vector2 = movement.normalized()
+			if segment_direction == Vector2.ZERO or (segment_wait and requested.dot(segment_direction) < 0.90):
+				segment_direction = requested
+				segment_wait = false
+				new_segment = true
+			if segment_wait:
+				boost = false
+				movement = Vector2.ZERO
+				vel = Vector2.ZERO
+			else:
+				movement = segment_direction
 	time += delta
 	# No global freeze. Player, input, camera and powers always advance.
 	if boost and not previous_boost:
@@ -372,11 +448,17 @@ func _physics_process(delta: float) -> void:
 		sound(dash_sound, -11)
 	previous_boost = boost
 	var speed: float = lerpf(hover_speed, meteor_speed, charge) if boost else hover_speed
+	if laser and not boost: speed *= laser_move_ratio
 	var desired: Vector2 = movement * speed
 	var accel: float = acceleration * (2.1 if boost else 1.0)
 	if movement.length() < 0.10: accel = braking
-	vel = vel.move_toward(desired, accel * delta)
+	# A new straight segment reaches its requested speed immediately, so nearby targets
+	# do not lose impact strength just because the previous segment stopped.
+	if new_segment: vel = desired
+	else: vel = vel.move_toward(desired, accel * delta)
+	if laser and not boost: vel = vel.limit_length(hover_speed * laser_move_ratio)
 	if vel.length() < 2: vel = Vector2.ZERO
+	var dash_motion: bool = boost and vel.length() > 450.0
 	var old: Vector2 = pos
 	var new_pos: Vector2 = pos + vel * delta
 	# Continuous sweep avoids skipping enemies or thin walls at high speed.
@@ -391,6 +473,10 @@ func _physics_process(delta: float) -> void:
 			if bounded.x != candidate.x: vel.x = 0
 			if bounded.y != candidate.y: vel.y = 0
 			pos = bounded
+			if segmented_dash and boost:
+				segment_wait = true
+				boost = false
+				vel = Vector2.ZERO
 			break
 		var blocked: bool = false
 		for w in walls:
@@ -407,10 +493,38 @@ func _physics_process(delta: float) -> void:
 			blocked = true
 			vel = Vector2.ZERO
 			break
-		if blocked: break
+		if blocked:
+			if segmented_dash and boost:
+				segment_wait = true
+				boost = false
+			break
 		var prior: Vector2 = pos
 		pos = candidate
 		if boost and vel.length() > 450:
+			if segmented_dash:
+				var first = null
+				var nearest: float = INF
+				var direction: Vector2 = (pos - prior).normalized()
+				for e in enemies:
+					if not e.alive or e == held or e.impact_lock > 0: continue
+					var hit: float = ray_circle(prior, direction, e.pos, e.radius + PLAYER_R, prior.distance_to(pos))
+					if hit >= 0.0 and hit < nearest:
+						nearest = hit
+						first = e
+				if first != null:
+					pos = prior + direction * nearest
+					var strength: float = pow(vel.length() / meteor_speed, 2)
+					first.impact_lock = 0.22
+					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
+					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
+					trail.push_front(pos)
+					if trail.size() > 15: trail.pop_back()
+					vel = Vector2.ZERO
+					boost = false
+					previous_boost = false
+					segment_wait = true
+					break
+				continue
 			for e in enemies:
 				if not e.alive or e == held or e.impact_lock > 0: continue
 				if segment_distance(prior, pos, e.pos) <= e.radius + PLAYER_R:
@@ -419,6 +533,7 @@ func _physics_process(delta: float) -> void:
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
 					vel *= 0.90 if e.kind == 2 else 0.98
+	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
 	var now_fast: bool = boost and vel.length() >= meteor_speed * 0.8
 	if now_fast and not fast_flight:
 		ring(pos, 92.0, RED)
@@ -590,32 +705,50 @@ func update_weapons(dt: float) -> void:
 	var origin: Vector2 = pos + Vector2(facing * 4, -9)
 	beam_end = origin + aim * 1100
 	if laser:
+		var beam_direction: Vector2 = laser_aim if laser_id >= 0 else aim
 		var distance: float = 1100.0
 		var hit_wall: Dictionary = {}
 		for w in walls:
 			if not w.alive: continue
-			var r: Rect2 = w.rect
-			var hit: float = ray_rect(origin, aim, r, distance)
+			var hit: float = ray_rect(origin, beam_direction, w.rect, distance)
 			if hit >= 0 and hit < distance:
 				distance = hit
 				hit_wall = w
-		beam_end = origin + aim * distance
+		if laser_block_time > 0.0001 and laser_block_distance < distance:
+			distance = laser_block_distance
+			hit_wall = {}
+		var shot_index: int = -1
+		for i in range(bullets.size()):
+			var shot: Dictionary = bullets[i]
+			var hit: float = ray_circle(origin, beam_direction, shot.pos, 8.0, distance)
+			if hit >= 0.0 and hit < distance:
+				distance = hit
+				shot_index = i
+				hit_wall = {}
+		beam_end = origin + beam_direction * distance
+		if shot_index >= 0 and laser_block_time <= 0.0001:
+			var shot: Dictionary = bullets[shot_index]
+			bullets.remove_at(shot_index)
+			laser_block_time = 3.0 / 60.0
+			laser_block_distance = distance
+			laser_contacts.append(beam_end)
+			burst(beam_end, -shot.vel * 0.15, BLUE, 7)
+			ring(beam_end, 22.0, GOLD)
 		for e in enemies:
-			if e.alive and e != held and segment_distance(origin, beam_end, e.pos) < e.radius + 5:
+			if e.alive and e != held and ray_circle(origin, beam_direction, e.pos, e.radius + 5.0, distance) >= 0.0:
 				e.heat = minf(1.0, e.heat + dt * 4.0)
-				# Closest beam point: cosmetic contact stays on the actual hit line.
-				var contact: Vector2 = origin + aim * clampf((e.pos - origin).dot(aim), 0.0, distance)
+				var contact: Vector2 = origin + beam_direction * clampf((e.pos - origin).dot(beam_direction), 0.0, distance)
 				laser_contacts.append(contact)
-				hurt(e, laser_dps * dt, aim * 20.0 * dt)
+				hurt(e, laser_dps * dt, beam_direction * 20.0 * dt)
 		if not hit_wall.is_empty():
 			if not hit_wall.fixed: hit_wall.hp -= laser_dps * dt
 			hit_wall.heat = minf(1.0, hit_wall.heat + dt * 4.0)
 			hit_wall.heat_pos = beam_end
 			laser_contacts.append(beam_end)
-			if hit_wall.hp <= 0: break_wall(hit_wall, aim, 300, false)
+			if hit_wall.hp <= 0: break_wall(hit_wall, beam_direction, 300, false)
 		if not laser_contacts.is_empty() and time >= next_laser_fx:
 			for i in range(mini(laser_contacts.size(), 4)):
-				burst(laser_contacts[i], -aim * 110.0, GOLD, 2)
+				burst(laser_contacts[i], -beam_direction * 110.0, GOLD, 2)
 			next_laser_fx = time + 0.055
 	if lightning:
 		arcs.append(origin)
@@ -665,6 +798,17 @@ func electric_reachable(_origin: Vector2, _destination: Vector2) -> bool:
 
 func can_grab_target(_target) -> bool:
 	return true
+
+func ray_circle(origin: Vector2, direction: Vector2, center: Vector2, radius: float, maximum: float) -> float:
+	var offset: Vector2 = origin - center
+	var c: float = offset.length_squared() - radius * radius
+	if c <= 0.0: return 0.0
+	if direction.length_squared() < 0.001: return -1.0
+	var b: float = offset.dot(direction)
+	var disc: float = b * b - c
+	if disc < 0.0: return -1.0
+	var hit: float = -b - sqrt(disc)
+	return hit if hit >= 0.0 and hit <= maximum else -1.0
 
 func ray_rect(origin: Vector2, direction: Vector2, r: Rect2, maximum: float) -> float:
 	var low: float = 0.0

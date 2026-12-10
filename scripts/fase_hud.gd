@@ -49,3 +49,4 @@ func _draw() -> void:
 		center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	# Draw last so the control is accessible even on victory or defeat overlays.
 	draw_fullscreen_control()
+	draw_dash_option()

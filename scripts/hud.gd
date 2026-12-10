@@ -49,6 +49,13 @@ func _draw() -> void:
 	if game.enemies.is_empty():
 		center_label(Vector2(s.x / 2, 90), "ARENA LIMPA  /  PROXIMA ONDA", 22, Color("ffc079"))
 	draw_fullscreen_control()
+	draw_dash_option()
+
+func draw_dash_option() -> void:
+	var rect: Rect2 = game.dash_option_rect()
+	draw_rect(rect, Color("375448") if game.segmented_dash else Color("35424e"))
+	draw_rect(rect, Color("9eabb9"), false, 1.0)
+	center_label(rect.get_center(), "DASH SEGMENTADO: ON" if game.segmented_dash else "DASH SEGMENTADO: OFF", 14)
 
 func draw_fullscreen_control() -> void:
 	var rect: Rect2 = game.fullscreen_rect()

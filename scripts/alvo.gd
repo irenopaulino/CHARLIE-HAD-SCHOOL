@@ -8,6 +8,8 @@ var max_hp: float
 var mass: float
 var radius: float
 var attack: float = 0.0
+var attack_windup: float = 0.0
+var attack_aim: Vector2 = Vector2.RIGHT
 var impact_lock: float = 0.0
 var hit_pause: float = 0.0
 var heat: float = 0.0

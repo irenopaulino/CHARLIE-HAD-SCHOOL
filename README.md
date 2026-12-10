@@ -59,3 +59,10 @@ Teste local (após importar): `godot --headless --path . --script res://tests/sm
 
 ## Tela cheia no celular / Web
 Toque **TELA CHEIA** no canto superior direito do HUD (ou F11 no PC). O botão alterna para **SAIR DA TELA** enquanto a tela cheia estiver ativa. Use o preset `Web` com Canvas Resize Policy = Adaptive; a janela usa stretch aspect expand, sem deformar a imagem. Recomenda-se jogar na horizontal. Reexporte o projeto a partir do commit atualizado. Caso a página seja incorporada em iframe, o host precisa permitir fullscreen (`allowfullscreen` ou `allow="fullscreen"`) e dimensionar o iframe para toda a tela; se a WebView bloquear, abra a URL do jogo diretamente no navegador. A aplicação não pode alterar permissões de um host externo. Testes headless não validam a permissão do navegador físico.
+
+## Experimento de combate V0.4 (test)
+- DASH SEGMENTADO: OFF preserva o voo meteórico contínuo; ON trava cada trajetória em linha reta e para no primeiro impacto. Solte o comando ou mude a direção em mais de aproximadamente 26 graus para relançar. Sem mira automática ou morte garantida; a potência segue a velocidade/intensidade original. O novo segmento começa na velocidade pedida para preservar a força em distâncias curtas.
+- Projéteis não causam dano durante deslocamento meteórico efetivo acima de 450 u/s. Parado contra obstáculo não protege.
+- Laser intercepta primeiro projétil no raio, respeita paredes, segura o comprimento do feixe por 3 frames de física antes de nova interceptação. No voo normal, laser reduz velocidade a 50%; arraste o próprio botão para mirar independentemente do movimento. Dash simultâneo continua permitido.
+- Campanha: até dois robôs preparando tiros, intervalo global de 0,22s entre salvas, aviso de 0,35s (0,55s para chefe) e proibição de iniciar/disparar fora da câmera. Mira é fixada no início do aviso. Raio elétrico, vida, danos e ondas preservados. Checkpoint no começo de cada onda, sem cura automática entre ondas; restauração continua com vida cheia.
+- Valores iniciais de calibração, não substituem playtest humano mobile.
