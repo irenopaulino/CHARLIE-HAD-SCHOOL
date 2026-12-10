@@ -55,6 +55,7 @@ func _draw() -> void:
 	draw_fullscreen_control()
 	draw_dash_option()
 	draw_super_dash()
+	draw_presentation()
 
 func draw_dash_option() -> void:
 	var rect: Rect2 = game.dash_option_rect()
@@ -90,16 +91,20 @@ func draw_fullscreen_control() -> void:
 func draw_joystick(base: Vector2, id: int, title: String, color: Color) -> void:
 	var c: Vector2 = base
 	if id >= 0 and game.touch_origins.has(id): c = game.touch_origins[id]
-	var fill := Color(color, 0.10)
-	draw_circle(c, 70, fill)
-	draw_arc(c, 70, 0, TAU, 48, Color(color, 0.6), 2, true)
-	draw_circle(c + game.joy(id) * 66, 24, Color(color, 0.65))
-	center_label(c + Vector2(0, -87), title, 14, color)
+	var scale_ui: float = game.presentation_controls
+	var alpha: float = game.presentation_opacity
+	var fill := Color(color, 0.10 * alpha)
+	draw_circle(c, 70 * scale_ui, fill)
+	draw_arc(c, 70 * scale_ui, 0, TAU, 48, Color(color, 0.6 * alpha), 2, true)
+	draw_circle(c + game.joy(id) * 66 * scale_ui, 24 * scale_ui, Color(color, 0.65 * alpha))
+	center_label(c + Vector2(0, -87 * scale_ui), title, roundi(14 * scale_ui), Color(color, alpha))
 
 func draw_power(c: Vector2, title: String, active: bool, color: Color) -> void:
-	draw_circle(c, 43, Color(color, 0.5 if active else 0.13))
-	draw_arc(c, 43, 0, TAU, 48, color, 2, true)
-	center_label(c, title, 13, color.lightened(0.25))
+	var radius: float = 43.0 * game.presentation_controls
+	var alpha: float = game.presentation_opacity
+	draw_circle(c, radius, Color(color, (0.5 if active else 0.13) * alpha))
+	draw_arc(c, radius, 0, TAU, 48, Color(color, alpha), 2, true)
+	center_label(c, title, roundi(13 * game.presentation_controls), Color(color.lightened(0.25), alpha))
 
 func draw_sd_projection() -> void:
 	var cursor: Vector2 = game.sd_aim_screen()
@@ -172,3 +177,40 @@ func draw_super_dash() -> void:
 	draw_rect(rect, Color("654734") if game.super_dash_enabled else Color("35424e"))
 	draw_rect(rect, Color("9eabb9"), false, 1.0)
 	center_label(rect.get_center(), "SUPER DASH: ON" if game.super_dash_enabled else "SUPER DASH: OFF", 14)
+
+func draw_presentation() -> void:
+	if game.sd_state != 0: return
+	var button: Rect2 = game.presentation_button()
+	draw_rect(button, Color("35424e"))
+	draw_rect(button, Color("9eabb9"), false, 1)
+	center_label(button.get_center(), "CALIBRAR / F2", 15)
+	if not game.presentation_open: return
+	var panel: Rect2 = game.presentation_panel()
+	draw_rect(panel, Color("17212b"))
+	draw_rect(panel, Color("9eabb9"), false, 2)
+	center_label(panel.position + Vector2(310, 27), "CALIBRADOR MULTIPLATAFORMA", 23)
+	center_label(panel.position + Vector2(310, 49), "Ajustes visuais; nenhum poder ou dano alterado", 14, Color("aebdca"))
+	var names := ["INTERFACE", "ENQUADRAMENTO", "CONTROLES TOUCH", "OPACIDADE TOUCH", "TREMOR DE CAMERA", "EFEITOS COSMETICOS"]
+	var modes := ["AUTOMATICO", "MOBILE", "DESKTOP"]
+	var qualities := ["AUTO", "BAIXA", "EQUILIBRADA", "MAXIMA"]
+	var values: Array[float] = [0.0, game.presentation_zoom, game.presentation_controls, game.presentation_opacity, game.presentation_shake]
+	var minimums := [0.0, 0.9, 0.8, 0.35, 0.0]
+	var maximums := [1.0, 1.1, 1.15, 1.0, 1.0]
+	for k in range(6):
+		var r: Rect2 = game.presentation_row(k)
+		draw_rect(r, Color("253340"))
+		label(r.position + Vector2(12, 30), names[k], 16)
+		if k == 0 or k == 5:
+			center_label(r.position + Vector2(400, 24), (modes[game.presentation_mode] if k == 0 else qualities[game.presentation_quality]) + "  > ", 18, Color("ffc079"))
+		else:
+			var slider: Rect2 = game.presentation_slider(k)
+			var t: float = clampf((values[k] - minimums[k]) / (maximums[k] - minimums[k]), 0.0, 1.0)
+			var track := Rect2(slider.position + Vector2(0, 30), Vector2(slider.size.x, 4))
+			draw_rect(track, Color("566674"))
+			draw_rect(Rect2(track.position, Vector2(track.size.x * t, 4)), Color("b4dbcd"))
+			draw_circle(track.position + Vector2(track.size.x * t, 2), 8, Color("b4dbcd"))
+			center_label(slider.position + Vector2(slider.size.x * 0.5, 12), "%d%%" % roundi(values[k] * 100.0), 14)
+	for k in range(2):
+		var r: Rect2 = game.presentation_footer(k)
+		draw_rect(r, Color("35424e") if k == 0 else Color("375448"))
+		center_label(r.get_center(), "RESTAURAR PADRAO" if k == 0 else "SALVAR E VOLTAR", 17)
