@@ -188,29 +188,37 @@ func draw_presentation() -> void:
 	var panel: Rect2 = game.presentation_panel()
 	draw_rect(panel, Color("17212b"))
 	draw_rect(panel, Color("9eabb9"), false, 2)
-	center_label(panel.position + Vector2(310, 27), "CALIBRADOR MULTIPLATAFORMA", 23)
-	center_label(panel.position + Vector2(310, 49), "Ajustes visuais; nenhum poder ou dano alterado", 14, Color("aebdca"))
-	var names := ["INTERFACE", "ENQUADRAMENTO", "CONTROLES TOUCH", "OPACIDADE TOUCH", "TREMOR DE CAMERA", "EFEITOS COSMETICOS"]
-	var modes := ["AUTOMATICO", "MOBILE", "DESKTOP"]
-	var qualities := ["AUTO", "BAIXA", "EQUILIBRADA", "MAXIMA"]
-	var values: Array[float] = [0.0, game.presentation_zoom, game.presentation_controls, game.presentation_opacity, game.presentation_shake]
-	var minimums := [0.0, 0.9, 0.8, 0.35, 0.0]
-	var maximums := [1.0, 1.1, 1.15, 1.0, 1.0]
-	for k in range(6):
-		var r: Rect2 = game.presentation_row(k)
-		draw_rect(r, Color("253340"))
-		label(r.position + Vector2(12, 30), names[k], 16)
-		if k == 0 or k == 5:
-			center_label(r.position + Vector2(400, 24), (modes[game.presentation_mode] if k == 0 else qualities[game.presentation_quality]) + "  > ", 18, Color("ffc079"))
-		else:
-			var slider: Rect2 = game.presentation_slider(k)
-			var t: float = clampf((values[k] - minimums[k]) / (maximums[k] - minimums[k]), 0.0, 1.0)
-			var track := Rect2(slider.position + Vector2(0, 30), Vector2(slider.size.x, 4))
-			draw_rect(track, Color("566674"))
-			draw_rect(Rect2(track.position, Vector2(track.size.x * t, 4)), Color("b4dbcd"))
-			draw_circle(track.position + Vector2(track.size.x * t, 2), 8, Color("b4dbcd"))
-			center_label(slider.position + Vector2(slider.size.x * 0.5, 12), "%d%%" % roundi(values[k] * 100.0), 14)
-	for k in range(2):
-		var r: Rect2 = game.presentation_footer(k)
-		draw_rect(r, Color("35424e") if k == 0 else Color("375448"))
-		center_label(r.get_center(), "RESTAURAR PADRAO" if k == 0 else "SALVAR E VOLTAR", 17)
+	center_label(panel.position + Vector2(330, 24), "CALIBRADOR", 25)
+	label(panel.position + Vector2(24, 62), "CAMERA", 16, Color("aebdca"))
+	label(panel.position + Vector2(24, 210), "POSICAO DOS BOTOES TOUCH", 16, Color("aebdca"))
+	var camera_names := ["AMPLA", "PADRAO", "PROXIMA"]
+	var layout_names := ["ORIGINAL", "COMPACTO", "ESPACADO"]
+	for row in range(2):
+		for k in range(3):
+			var r: Rect2 = game.presentation_choice_rect(row, k)
+			var active: bool = k == (game.presentation_camera if row == 0 else game.presentation_layout)
+			draw_rect(r, Color("304e45") if active else Color("253340"))
+			draw_rect(r, Color("b4dbcd") if active else Color("566674"), false, 2)
+			center_label(r.position + Vector2(100, 91), camera_names[k] if row == 0 else layout_names[k], 17)
+			var preview := Rect2(r.position + Vector2(28, 8), Vector2(144, 72))
+			draw_rect(preview, Color("111923"))
+			if row == 0:
+				var z: float = game.PRESENTATION_ZOOMS[k]
+				var c: Vector2 = preview.get_center()
+				for side in [-1, 1]:
+					var enemy_at: Vector2 = c + Vector2(side * 48.0 * z, -8.0 * z)
+					draw_rect(Rect2(enemy_at - Vector2.ONE * 5 * z, Vector2.ONE * 10 * z), Color("8398aa"))
+				draw_circle(c, 8.0 * z, Color("ff6c62"))
+				draw_line(c + Vector2(0, 8 * z), c + Vector2(0, 23 * z), Color("ff6c62"), 4 * z)
+			else:
+				var logical := Vector2(1152, 648)
+				for stick in [Vector2(112, 536), Vector2(1040, 536)]:
+					draw_arc(preview.position + stick / logical * preview.size, 7.5, 0, TAU, 24, Color("aebdca"), 1.5, true)
+				for power in range(3):
+					var at: Vector2 = game.presentation_button_center(k, power, logical)
+					draw_circle(preview.position + at / logical * preview.size, 4.5, [Color("ff6c62"), Color("87dfff"), Color("ffc079")][power])
+				if game.super_dash_enabled:
+					draw_circle(preview.position + Vector2(112, 368) / logical * preview.size, 4.5, Color("ffc079"))
+	var done: Rect2 = game.presentation_done_rect()
+	draw_rect(done, Color("375448"))
+	center_label(done.get_center(), "SALVAR E VOLTAR", 19)

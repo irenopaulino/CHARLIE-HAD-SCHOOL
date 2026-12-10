@@ -76,16 +76,17 @@ var lightning_id: int = -1
 var touch_mode: bool = false
 const PRESENTATION_REF := Vector2(1152, 648)
 const PRESENTATION_PATH := "user://presentation.cfg"
-var presentation_mode: int = 0 # 0 auto, 1 touch, 2 desktop
+const PRESENTATION_ZOOMS := [0.9, 1.0, 1.1]
+var presentation_camera: int = 1
+var presentation_layout: int = 0
 var presentation_zoom: float = 1.0
-var presentation_controls: float = 1.0
-var presentation_opacity: float = 1.0
-var presentation_shake: float = 1.0
-var presentation_quality: int = 0 # auto, low, balanced, high
+const presentation_controls: float = 1.0
+const presentation_opacity: float = 1.0
+const presentation_shake: float = 1.0
 var presentation_open: bool = false
 var presentation_pointer: int = -1
 var presentation_mouse: bool = false
-var presentation_drag_row: int = -1
+var presentation_pressed_choice: int = -1
 var presentation_auto_touch: bool = false
 var previous_boost: bool = false
 var segment_direction: Vector2 = Vector2.ZERO
@@ -343,64 +344,42 @@ func haptic(power: float) -> void:
 	last_haptic = time
 
 func presentation_apply() -> void:
-	touch_mode = presentation_mode == 1 or (presentation_mode == 0 and presentation_auto_touch)
+	touch_mode = presentation_auto_touch
+	presentation_zoom = PRESENTATION_ZOOMS[presentation_camera]
 
 func presentation_load() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var cfg := ConfigFile.new()
 	if cfg.load(PRESENTATION_PATH) != OK: return
-	presentation_mode = clampi(int(cfg.get_value("display", "mode", 0)), 0, 2)
-	presentation_zoom = clampf(float(cfg.get_value("display", "zoom", 1.0)), 0.9, 1.1)
-	presentation_controls = clampf(float(cfg.get_value("display", "controls", 1.0)), 0.8, 1.15)
-	presentation_opacity = clampf(float(cfg.get_value("display", "opacity", 1.0)), 0.35, 1.0)
-	presentation_shake = clampf(float(cfg.get_value("display", "shake", 1.0)), 0.0, 1.0)
-	presentation_quality = clampi(int(cfg.get_value("display", "quality", 0)), 0, 3)
+	presentation_camera = clampi(int(cfg.get_value("presets", "camera", 1)), 0, 2)
+	presentation_layout = clampi(int(cfg.get_value("presets", "layout", 0)), 0, 2)
 
 func presentation_save() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var cfg := ConfigFile.new()
-	cfg.set_value("display", "mode", presentation_mode)
-	cfg.set_value("display", "zoom", presentation_zoom)
-	cfg.set_value("display", "controls", presentation_controls)
-	cfg.set_value("display", "opacity", presentation_opacity)
-	cfg.set_value("display", "shake", presentation_shake)
-	cfg.set_value("display", "quality", presentation_quality)
+	cfg.set_value("presets", "camera", presentation_camera)
+	cfg.set_value("presets", "layout", presentation_layout)
 	cfg.save(PRESENTATION_PATH)
-
-func presentation_defaults() -> void:
-	presentation_mode = 0
-	presentation_zoom = 1.0
-	presentation_controls = 1.0
-	presentation_opacity = 1.0
-	presentation_shake = 1.0
-	presentation_quality = 0
-	presentation_apply()
 
 func presentation_button() -> Rect2:
 	return Rect2(Vector2(screen_size().x * 0.5 - 75.0, 12.0), Vector2(150, 44))
 
 func presentation_panel() -> Rect2:
-	return Rect2((screen_size() - Vector2(620, 490)) * 0.5, Vector2(620, 490))
+	return Rect2((screen_size() - Vector2(660, 440)) * 0.5, Vector2(660, 440))
 
-func presentation_row(k: int) -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(24, 66 + k * 55), Vector2(572, 48))
+func presentation_choice_rect(row: int, k: int) -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(24 + k * 206, 75 + row * 148), Vector2(200, 110))
 
-func presentation_slider(k: int) -> Rect2:
-	var r := presentation_row(k)
-	return Rect2(r.position + Vector2(260, 0), Vector2(288, 48))
+func presentation_done_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(200, 380), Vector2(260, 44))
 
-func presentation_footer(k: int) -> Rect2:
-	return Rect2(presentation_panel().position + Vector2(24 + k * 290, 426), Vector2(280, 46))
-
-func presentation_set_slider(k: int, point: Vector2) -> void:
-	var r := presentation_slider(k)
-	var t: float = clampf((point.x - r.position.x) / r.size.x, 0.0, 1.0)
-	match k:
-		1: presentation_zoom = snappedf(lerpf(0.9, 1.1, t), 0.01)
-		2: presentation_controls = snappedf(lerpf(0.8, 1.15, t), 0.01)
-		3: presentation_opacity = snappedf(lerpf(0.35, 1.0, t), 0.01)
-		4: presentation_shake = snappedf(t, 0.01)
-	queue_redraw()
+func presentation_choice_at(point: Vector2) -> int:
+	if not presentation_open:
+		return 7 if presentation_button().has_point(point) else -1
+	for row in range(2):
+		for k in range(3):
+			if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
+	return 6 if presentation_done_rect().has_point(point) else -1
 
 func presentation_toggle() -> void:
 	if sd_state != 0: return
@@ -424,7 +403,6 @@ func presentation_input(event: InputEvent) -> bool:
 	var point := Vector2.ZERO
 	var down: bool = false
 	var up: bool = false
-	var drag: bool = false
 	var canceled: bool = false
 	if event is InputEventScreenTouch:
 		id = event.index
@@ -434,48 +412,38 @@ func presentation_input(event: InputEvent) -> bool:
 		canceled = event.canceled
 	elif event is InputEventScreenDrag:
 		id = event.index
-		point = event.position
-		drag = true
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		id = -2
 		point = event.position
 		down = event.pressed
 		up = not down
 	elif event is InputEventMouseMotion and presentation_mouse:
-		id = -2
-		point = event.position
-		drag = true
+		return true
 	else:
 		return presentation_open
 	if down and presentation_pointer == -1 and (presentation_open or presentation_button().has_point(point)):
 		presentation_pointer = id
 		presentation_mouse = id == -2
-		presentation_drag_row = -1
-		if presentation_open:
-			for k in range(1, 5):
-				if presentation_slider(k).has_point(point):
-					presentation_drag_row = k
-					presentation_set_slider(k, point)
+		presentation_pressed_choice = presentation_choice_at(point)
+		if id >= 0:
+			presentation_auto_touch = true
+			presentation_apply()
 		return true
 	if id == presentation_pointer and id != -1:
-		if drag and presentation_drag_row >= 0:
-			presentation_set_slider(presentation_drag_row, point)
 		if up:
-			var was_slider: bool = presentation_drag_row >= 0
+			var choice: int = presentation_pressed_choice
 			presentation_pointer = -1
 			presentation_mouse = false
-			presentation_drag_row = -1
-			if canceled: return true
-			if not presentation_open:
-				if presentation_button().has_point(point): presentation_toggle()
-			elif not was_slider:
-				if presentation_row(0).has_point(point):
-					presentation_mode = (presentation_mode + 1) % 3
-					presentation_apply()
-				elif presentation_row(5).has_point(point):
-					presentation_quality = (presentation_quality + 1) % 4
-				elif presentation_footer(0).has_point(point): presentation_defaults()
-				elif presentation_footer(1).has_point(point): presentation_toggle()
+			presentation_pressed_choice = -1
+			if canceled or choice != presentation_choice_at(point): return true
+			if choice >= 0 and choice < 3:
+				presentation_camera = choice
+				presentation_apply()
+			elif choice >= 3 and choice < 6:
+				presentation_layout = choice - 3
+			elif choice == 6 or choice == 7:
+				presentation_toggle()
+			queue_redraw()
 		return true
 	return presentation_open
 
@@ -493,11 +461,7 @@ func presentation_attack_visible(at: Vector2) -> bool:
 	return Rect2(cam, PRESENTATION_REF).grow(-22.0).has_point(at) and Rect2(presentation_origin(), presentation_visible_size()).grow(-22.0).has_point(at)
 
 func presentation_particle_ratio() -> float:
-	match presentation_quality:
-		1: return 0.45
-		2: return 0.75
-		3: return 1.0
-		_: return 0.75 if touch_mode else 1.0
+	return 0.75 if touch_mode else 1.0
 
 func screen_size() -> Vector2:
 	return get_viewport_rect().size
@@ -508,12 +472,27 @@ func left_center() -> Vector2:
 func right_center() -> Vector2:
 	return screen_size() - Vector2(112, 112)
 
+# One source of geometry for HUD, hit testing, and menu previews.
+func presentation_button_center(layout: int, k: int, s: Vector2) -> Vector2:
+	match layout:
+		1: # Compact, lower reach.
+			match k:
+				0: return s - Vector2(235, 125)
+				1: return s - Vector2(112, 240)
+				_: return Vector2(232, s.y - 237)
+		2: # Spread, more separation between power buttons.
+			match k:
+				0: return s - Vector2(285, 135)
+				1: return s - Vector2(175, 305)
+				_: return Vector2(282, s.y - 257)
+		_: # Original, approved layout.
+			match k:
+				0: return s - Vector2(245, 146)
+				1: return s - Vector2(177, 250)
+				_: return Vector2(242, s.y - 257)
+
 func button_center(k: int) -> Vector2:
-	var s: Vector2 = screen_size()
-	match k:
-		0: return s - Vector2(245, 146)
-		1: return s - Vector2(177, 250)
-		_: return left_center() + Vector2(130.0, -145.0)
+	return presentation_button_center(presentation_layout, k, screen_size())
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):
@@ -689,7 +668,6 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
-		if presentation_mode == 2: return
 		presentation_auto_touch = true
 		presentation_apply()
 		var id: int = event.index
@@ -734,7 +712,7 @@ func _input(event: InputEvent) -> void:
 			touch_positions.erase(id)
 			touch_origins.erase(id)
 	elif event is InputEventScreenDrag:
-		if presentation_mode == 2 or not touch_positions.has(event.index): return
+		if not touch_positions.has(event.index): return
 		if sf.touch_id == event.index: sf.drag(event.index, event.position)
 		touch_positions[event.index] = event.position
 		if segmented_dash and event.index == right_id and joy(right_id).length() <= 0.12:
@@ -2396,7 +2374,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		presentation_pointer = -1
 		presentation_mouse = false
-		presentation_drag_row = -1
+		presentation_pressed_choice = -1
 		clear_laser_gestures()
 		laser_id = -1
 		laser = false
