@@ -108,7 +108,6 @@ const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
 const SD_PREVIEW_SPEED: float = 1100.0
 const SD_STICK_DEADZONE: float = 0.12
-const SD_STICK_EXPONENT: float = 1.45
 const SD_PASS_RADIUS: float = 72.0
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
@@ -1250,9 +1249,12 @@ func sd_button() -> Vector2:
 	return left_center() + Vector2(0.0, -168.0)
 
 func sd_draw_scale() -> float:
+	if sd_state == 2: return sd_zoom
 	return lerpf(1.0, sd_zoom, sd_mix)
 
 func sd_draw_offset() -> Vector2:
+	# Lock the planning view; lingering impact shake must never move the aim.
+	if sd_state == 2: return -sd_origin * sd_zoom
 	var origin: Vector2 = cam.lerp(sd_origin, sd_mix)
 	var cinematic: Vector2 = Vector2(sin(sd_fx_clock * 93.0), cos(sd_fx_clock * 117.0)) * sd_shake + sd_kick
 	return -origin * sd_draw_scale() + shake_offset * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale
@@ -1532,6 +1534,9 @@ func sd_slam() -> void:
 
 func sd_start_plan() -> void:
 	sd_state = 2
+	sd_mix = 1.0
+	sd_shake = 0.0
+	sd_kick = Vector2.ZERO
 	sd_preview_trail.clear()
 	sd_preview_trail.append(sd_cursor)
 	sd_preview_dir = Vector2.UP
@@ -1577,7 +1582,7 @@ func sd_select_segment(a: Vector2, b: Vector2) -> void:
 		if not sd_path_clear(start, e.pos, false): continue
 		sd_targets.append(e)
 		sd_sound(zap_sound, -15.0, 0.95 + sd_targets.size() * 0.09)
-		ring(e.pos, e.radius + 22.0, Color("c0d5ee"))
+		ring(e.pos, e.radius + 22.0, Color("ff4848"))
 		haptic(0.25)
 
 func sd_execute() -> void:
@@ -1713,36 +1718,19 @@ func sd_tick(dt: float) -> void:
 
 func sd_stick_throttle(magnitude: float) -> float:
 	var normalized: float = clampf((magnitude - SD_STICK_DEADZONE) / (1.0 - SD_STICK_DEADZONE), 0.0, 1.0)
-	return pow(normalized, SD_STICK_EXPONENT)
+	return normalized
 
 func sd_steer(stick: Vector2, dt: float) -> void:
 	var magnitude: float = stick.length()
 	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0: return
 	var old_screen: Vector2 = sd_world_to_screen(sd_cursor)
 	var direction: Vector2 = stick / magnitude
-	# Only a nearby, unselected robot in the intended direction can gently guide the preview.
-	var assistance: float = 0.0
-	var assisted_direction: Vector2 = direction
-	for e in sd_pool:
-		if not sd_candidate(e) or sd_targets.has(e): continue
-		var p: Vector2 = sd_world_to_screen(e.pos)
-		if not Rect2(Vector2.ZERO, screen_size()).grow(-8.0).has_point(p): continue
-		var delta: Vector2 = p - old_screen
-		var distance: float = delta.length()
-		if distance < 1.0 or distance > SD_PASS_RADIUS * 1.25: continue
-		var toward: Vector2 = delta / distance
-		if direction.dot(toward) < 0.65: continue
-		var start: Vector2 = pos if sd_targets.is_empty() else sd_targets.back().pos
-		if not sd_path_clear(start, e.pos, false): continue
-		var weight: float = 0.20 * (1.0 - distance / (SD_PASS_RADIUS * 1.25))
-		if weight > assistance:
-			assistance = weight
-			assisted_direction = toward
-	direction = direction.lerp(assisted_direction, assistance).normalized()
+	# Direct stick response: no acceleration, directional attraction or smoothing.
+	# Forgiving capture is handled independently by sd_select_segment.
 	var next_screen: Vector2 = (old_screen + direction * SD_PREVIEW_SPEED * sd_stick_throttle(magnitude) * dt).clamp(Vector2(18, 18), screen_size() - Vector2(18, 18))
+	sd_preview_dir = direction
 	if old_screen.distance_to(next_screen) < 0.01: return
 	sd_cursor = sd_screen_to_world(next_screen)
-	sd_preview_dir = direction
 	sd_preview_trail.append(sd_cursor)
 	if sd_preview_trail.size() > 14: sd_preview_trail.pop_front()
 	sd_select_segment(old_screen, next_screen)
