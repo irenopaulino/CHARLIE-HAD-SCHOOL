@@ -92,49 +92,22 @@ func draw_super_dash() -> void:
 	var rect: Rect2 = game.sd_option_rect()
 	if game.sd_state == 2:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.05, 0.10, 0.19))
-		var ink := Color("d4e5fa")
-		var last: Vector2 = game.sd_world_to_screen(game.pos)
+		var ink := Color("ff4848")
+		# Keep only the ordered target confirmations; no route lines or unselected reticles.
 		for i in range(game.sd_targets.size()):
 			var e = game.sd_targets[i]
 			if not e.alive: continue
 			var p: Vector2 = game.sd_world_to_screen(e.pos)
-			# A thin dotted mental route, never a beam or a fire trail.
-			var distance: float = last.distance_to(p)
-			var direction: Vector2 = (p - last).normalized()
-			for j in range(ceili(distance / 15.0)):
-				var begin: float = float(j) * 15.0
-				draw_line(last + direction * begin, last + direction * minf(begin + 7.0, distance), Color(0.83, 0.90, 0.98, 0.72), 2.0, true)
-			last = p
-		for e in game.sd_pool:
-			if not game.sd_candidate(e): continue
-			var p: Vector2 = game.sd_world_to_screen(e.pos)
-			var index: int = game.sd_targets.find(e)
 			var radius: float = maxf(18.0, e.radius * game.sd_draw_scale() + 7.0)
-			if index >= 0:
-				draw_arc(p, radius, 0.0, TAU, 32, ink, 2.0, true)
-				center_label(p + Vector2(0, -radius - 12.0), str(index + 1), 18, ink)
-			else:
-				draw_arc(p, radius, 0.0, TAU, 24, Color(0.85, 0.91, 1.0, 0.28), 1.0, true)
-		# Charlie's imagined body leads the route: cool monochrome, no flame or aiming reticle.
-		var count: int = game.sd_preview_trail.size()
-		for i in range(1, count, 3):
-			var p: Vector2 = game.sd_world_to_screen(game.sd_preview_trail[i - 1])
-			draw_circle(p, 2.0, Color(0.83, 0.90, 0.98, float(i) / float(count) * 0.28))
+			draw_arc(p, radius, 0.0, TAU, 32, Color(1.0, 0.28, 0.28, 0.8), 2.0, true)
+			center_label(p + Vector2(0, -radius - 12.0), str(i + 1), 18, ink)
+		# Compact red comet: a fixed directional silhouette, not a lingering trail.
 		var cursor: Vector2 = game.sd_world_to_screen(game.sd_cursor)
-		var angle: float = game.sd_preview_dir.angle() + PI * 0.5
-		var ghost_scale: float = maxf(0.80, game.sd_draw_scale())
-		draw_set_transform(cursor, angle, Vector2.ONE * ghost_scale)
-		var ghost := Color(0.82, 0.90, 1.0, 0.70)
-		var ghost_dark := Color(0.58, 0.71, 0.86, 0.62)
-		draw_circle(Vector2(0, -12), 9.0, ghost)
-		draw_rect(Rect2(-9, -20, 18, 6), ghost_dark)
-		draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), ghost)
-		draw_line(Vector2(-7, -2), Vector2(-10, 13), ghost, 5.0, true)
-		draw_line(Vector2(7, -2), Vector2(10, 13), ghost, 5.0, true)
-		draw_line(Vector2(-4, 12), Vector2(-5, 24), ghost_dark, 6.0, true)
-		draw_line(Vector2(4, 12), Vector2(5, 24), ghost_dark, 6.0, true)
-		draw_line(Vector2(-5, -12), Vector2(5, -12), Color(0.96, 0.98, 1.0, 0.9), 2.0, true)
-		draw_set_transform(Vector2.ZERO)
+		var forward: Vector2 = game.sd_preview_dir
+		var side: Vector2 = forward.orthogonal()
+		draw_colored_polygon(PackedVector2Array([cursor + forward * 8.0, cursor + side * 7.0, cursor - forward * 25.0, cursor - side * 7.0]), Color(0.82, 0.10, 0.16, 0.78))
+		draw_circle(cursor, 8.0, ink)
+		draw_circle(cursor, 3.0, Color("ffd0d0"))
 		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "PLANEJE O PERCURSO", ink)
 		draw_rect(Rect2(s.x * 0.5 - 190, 12, 380, 66), Color(0.03, 0.05, 0.08, 0.91))
 		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  PLANEJE OS IMPACTOS", 17, ink)
