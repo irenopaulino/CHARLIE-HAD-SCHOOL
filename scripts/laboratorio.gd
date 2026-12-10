@@ -72,6 +72,7 @@ var lightning_id: int = -1
 var touch_mode: bool = false
 var previous_boost: bool = false
 var segment_direction: Vector2 = Vector2.ZERO
+var segment_charge: float = 0.0
 var segment_wait: bool = false
 var dash_travel_protected: bool = false
 var dash_option_touches: Dictionary = {}
@@ -260,6 +261,7 @@ func dash_option_rect() -> Rect2:
 
 func reset_combat_transients() -> void:
 	segment_direction = Vector2.ZERO
+	segment_charge = 0.0
 	segment_wait = false
 	dash_travel_protected = false
 	laser_block_time = 0.0
@@ -271,6 +273,7 @@ func reset_combat_transients() -> void:
 func toggle_segmented_dash() -> void:
 	segmented_dash = not segmented_dash
 	segment_direction = Vector2.ZERO
+	segment_charge = 0.0
 	segment_wait = false
 
 func is_fullscreen() -> bool:
@@ -319,6 +322,11 @@ func _input(event: InputEvent) -> void:
 			if dash_option_rect().has_point(event.position): toggle_segmented_dash()
 			get_viewport().set_input_as_handled()
 			return
+	if segmented_dash and event is InputEventKey and not event.pressed and event.physical_keycode in [KEY_SHIFT, KEY_SPACE]:
+		if not Input.is_physical_key_pressed(KEY_SHIFT) and not Input.is_physical_key_pressed(KEY_SPACE):
+			segment_wait = false
+			segment_direction = Vector2.ZERO
+			segment_charge = 0.0
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		toggle_fullscreen()
 		get_viewport().set_input_as_handled()
@@ -366,13 +374,23 @@ func _input(event: InputEvent) -> void:
 				right_id = id
 		else:
 			if left_id == id: left_id = -1
-			if right_id == id: right_id = -1
+			if right_id == id:
+				right_id = -1
+				# A release/repress between physics frames must still rearm the dash.
+				if segmented_dash:
+					segment_wait = false
+					segment_direction = Vector2.ZERO
+					segment_charge = 0.0
 			if laser_id == id: laser_id = -1
 			if lightning_id == id: lightning_id = -1
 			touch_positions.erase(id)
 			touch_origins.erase(id)
 	elif event is InputEventScreenDrag:
 		touch_positions[event.index] = event.position
+		if segmented_dash and event.index == right_id and joy(right_id).length() <= 0.12:
+			segment_wait = false
+			segment_direction = Vector2.ZERO
+			segment_charge = 0.0
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var point: Vector2 = event.position
 		if Rect2(Vector2(screen_size().x - 232, 12), Vector2(100, 44)).has_point(point):
@@ -429,18 +447,24 @@ func _physics_process(delta: float) -> void:
 		if not boost:
 			segment_wait = false
 			segment_direction = Vector2.ZERO
+			segment_charge = 0.0
 		elif movement.length() > 0.1:
 			var requested: Vector2 = movement.normalized()
-			if segment_direction == Vector2.ZERO or (segment_wait and requested.dot(segment_direction) < 0.90):
-				segment_direction = requested
-				segment_wait = false
-				new_segment = true
+			# Only the impact latches the command. In flight, steering is always free.
+			# A fresh direction or intensity gesture re-launches on this very tick.
 			if segment_wait:
-				boost = false
-				movement = Vector2.ZERO
-				vel = Vector2.ZERO
-			else:
-				movement = segment_direction
+				var fresh_command: bool = requested.dot(segment_direction) < 0.99 or absf(charge - segment_charge) >= 0.12
+				if fresh_command:
+					segment_wait = false
+					new_segment = true
+				else:
+					boost = false
+					movement = Vector2.ZERO
+					vel = Vector2.ZERO
+			if not segment_wait:
+				new_segment = new_segment or not previous_boost or segment_direction == Vector2.ZERO
+				segment_direction = requested
+				segment_charge = charge
 	time += delta
 	# No global freeze. Player, input, camera and powers always advance.
 	if boost and not previous_boost:
@@ -452,8 +476,8 @@ func _physics_process(delta: float) -> void:
 	var desired: Vector2 = movement * speed
 	var accel: float = acceleration * (2.1 if boost else 1.0)
 	if movement.length() < 0.10: accel = braking
-	# A new straight segment reaches its requested speed immediately, so nearby targets
-	# do not lose impact strength just because the previous segment stopped.
+	# Launch/relaunch immediately; subsequent frames retain normal analog steering.
+	# No forced flight direction, timed cooldown or automatic target selection.
 	if new_segment: vel = desired
 	else: vel = vel.move_toward(desired, accel * delta)
 	if laser and not boost: vel = vel.limit_length(hover_speed * laser_move_ratio)
