@@ -41,7 +41,12 @@ func run() -> void:
 	game.restore_checkpoint()
 	check(game.stage == 1 and game.remaining(1) == 8 and game.health == 100.0 and game.deaths == 1, "checkpoint restores wave and retains death count")
 	complete_arena(game, 1)
-	check(game.stage == 2 and not game.gate_closed("a_out") and game.remaining(2) == 4, "arena one opens descent")
+	check(game.stage == 2 and not game.gate_closed("a_out") and game.remaining(2) == 0, "arena one opens descent")
+	game.check_precision_hazards(Vector2(4440, 1090), Vector2(4440, 1190))
+	check(game.health == 100.0, "safe precision gap")
+	game.check_precision_hazards(Vector2(4100, 1090), Vector2(4100, 1190))
+	check(game.health == 0.0, "hazard catches high-speed swept crossing")
+	game.restore_checkpoint()
 	game.pos = Vector2(4820, 1800)
 	game.advance_stage(0.016)
 	check(game.stage == 3 and game.gate_closed("b_in"), "bunker arena")
@@ -123,7 +128,7 @@ func run() -> void:
 	game.bullets[-1].fresh = false
 	game.update_bullets(1.0 / 60.0)
 	check(game.health == 88.0, "relative sweep catches high-speed player contact")
-	check(game.hover_speed == 360.0 and game.meteor_speed == 1800.0 and game.laser_dps == 255.0 and game.lightning_dps == 180.0, "approved parameters remain")
+	check(game.hover_speed == 450.0 and game.meteor_speed == 1800.0 and game.laser_dps == 255.0 and game.lightning_dps == 180.0, "approved parameters remain")
 	armor = null
 	boss = null
 	for p in game.audio: p.stop()

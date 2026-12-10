@@ -33,3 +33,7 @@ Testes de jogo necessários: atravessar todos os portões a alta velocidade, mor
 - Auditoria geométrica independente: 14 verificações de conectividade e progressão por grade de 25 unidades com raio de 15, usando estruturas e portões (obstáculos rompíveis omitidos). Caminho entre todas as regiões confirmado e saídas fechadas não têm rota alternativa nessa modelagem.
 - Teste de integração determinístico, seed 42: controle tátil simulado, sem alterar vida, HP, posição, estágio ou portões diretamente. Vitória em 38,77 segundos de simulação, 69 inimigos derrotados e nenhuma morte. A fase prevê 76 inimigos, incluindo 8 opcionais. O bot usa mira precisa e combina laser/choque; o tempo não representa um playtest humano. A meta de duração de 10–15 minutos está **não atingida/validada**; não inflar HP ou corredores para compensar sem testar a diversão.
 - Ainda pendentes: teste humano do ritmo e desafio, áudio real (não reproduzido em headless), controles em aparelho físico, estabilidade/FPS em mobile e arte final. Não há garantia de ausência de defeitos não cobertos pelos testes.
+
+
+## Test branch — precision traversal
+Two offset corrosive gaps on the shaft, one after the relay puzzle, one after the boss. Hazards are visible, lethal on contact at any speed, swept against the player radius, and do not disable dash. No active enemy fire during traversal. Four former shaft enemies moved into first bunker wave; total count preserved. Existing arena/boss/puzzle retained. Human duration and difficulty remain unverified.

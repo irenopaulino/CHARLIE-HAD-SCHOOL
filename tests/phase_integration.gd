@@ -5,6 +5,7 @@ extends SceneTree
 const DT: float = 1.0 / 60.0
 const MAX_TICKS: int = 60 * 240
 var failures: int = 0
+var route_step: int = 0
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -55,6 +56,15 @@ func fly_to(game, destination: Vector2) -> void:
 	var movement: Vector2 = (delta / 100.0).limit_length(1.0)
 	drive(game, movement, delta, delta.length() > 250.0, false)
 
+func precision_route(game, route: Array[Vector2]) -> void:
+	if route_step >= route.size(): return
+	var delta: Vector2 = route[route_step] - game.pos
+	if delta.length() < 22.0:
+		route_step += 1
+		drive(game, Vector2.ZERO, Vector2.RIGHT, false, false)
+		return
+	drive(game, (delta / 95.0).limit_length(1.0), delta, false, false)
+
 func combat(game) -> void:
 	var target = null
 	var score: float = INF
@@ -96,7 +106,7 @@ func puzzle(game) -> void:
 				drive(game, Vector2.ZERO, aim, false, true)
 			return
 	else:
-		fly_to(game, Vector2(8350, 1810))
+		precision_route(game, [Vector2(7690, 1810), Vector2(7920, 1810), Vector2(8350, 1810)])
 
 func run() -> void:
 	seed(42)
@@ -111,10 +121,12 @@ func run() -> void:
 	for tick in range(MAX_TICKS):
 		if game.stage != last_stage:
 			last_stage = game.stage
+			route_step = 0
 			reached[last_stage] = true
 			print("INTEGRATION stage=", game.stage, " t=", snappedf(tick * DT, 0.1), " pos=", game.pos)
 		if game.deaths != last_deaths:
 			last_deaths = game.deaths
+			route_step = 0
 			print("INTEGRATION death=", last_deaths, " stage=", game.stage)
 		if game.finished: break
 		if game.death_timer < 0.0:
@@ -122,11 +134,9 @@ func run() -> void:
 				0: fly_to(game, Vector2(1475, 530))
 				1, 3, 5: combat(game)
 				2:
-					if game.pos.x < 4050.0 and game.pos.y < 970.0: fly_to(game, Vector2(4300, 600))
-					elif game.pos.y < 1740.0: fly_to(game, Vector2(4300, 1840))
-					else: fly_to(game, Vector2(4880, 1810))
+					precision_route(game, [Vector2(4300, 600), Vector2(4440, 1050), Vector2(4440, 1230), Vector2(4160, 1330), Vector2(4160, 1510), Vector2(4450, 1770), Vector2(4880, 1810)])
 				4: puzzle(game)
-				6: fly_to(game, Vector2(10750, 1800))
+				6: precision_route(game, [Vector2(10420, 1800), Vector2(10600, 1800), Vector2(10750, 1800)])
 		game._physics_process(DT)
 		if tick % 120 == 0: await process_frame
 	if not game.finished or reached.size() < 7:

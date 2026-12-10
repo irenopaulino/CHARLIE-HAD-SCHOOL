@@ -86,8 +86,8 @@ func run() -> void:
 	game._physics_process(DT)
 	check(not first.alive and second.alive and game.vel == Vector2.ZERO and game.segment_wait, "impact dash stops at closest target regardless of array order")
 	var stop: Vector2 = game.pos
-	game._physics_process(DT)
-	check(game.pos == stop and second.alive, "held direction does not restart dash")
+	for i in range(12): game._physics_process(DT)
+	check(game.pos == stop and second.alive, "held direction does not restart dash after hitstop")
 	# A new target can be struck on the very next physics tick, no timer.
 	var third = Alvo.new(stop + Vector2(0, 48), 0)
 	third.region = first.region
@@ -95,7 +95,8 @@ func run() -> void:
 	game.enemies.append(third)
 	drag(game, 2, right + Vector2(0, 66))
 	game._physics_process(DT)
-	check(game.pos.y > stop.y and not third.alive and game.segment_wait and game.vel == Vector2.ZERO, "new direction immediately hits and stops at next robot")
+	check(game.pos.y > stop.y and not third.alive and game.segment_wait and game.vel == Vector2.ZERO, "new direction hits and stops at next robot")
+	check(game.segment_pause_left > 0.1, "impact beat exists even when robot is destroyed")
 	stop = game.pos
 	var fourth = Alvo.new(stop + Vector2(0, 48), 0)
 	fourth.region = first.region
@@ -104,11 +105,15 @@ func run() -> void:
 	# Neutral and re-engage between ticks: same direction is allowed.
 	drag(game, 2, right)
 	drag(game, 2, right + Vector2(0, 66))
+	while game.segment_pause_left > 0.0001:
+		game._physics_process(DT)
+		check(game.pos == stop and fourth.alive, "input buffered without movement during impact beat")
 	game._physics_process(DT)
-	check(game.pos.y > stop.y and not fourth.alive and game.segment_wait, "same direction relaunch after neutral without delay")
+	check(game.pos.y > stop.y and not fourth.alive and game.segment_wait, "same direction relaunch on first free tick")
 	# Test physical release/repress, then steering mid-flight with no impact.
 	touch(game, 2, right, false)
 	game.enemies.clear()
+	while game.segment_pause_left > 0.0001: game._physics_process(DT)
 	touch(game, 2, right, true)
 	drag(game, 2, right + Vector2(66, 0))
 	game._physics_process(DT)
@@ -135,7 +140,12 @@ func run() -> void:
 	touch(game, 3, laser, true)
 	drag(game, 3, laser + Vector2(58, 0))
 	game._physics_process(DT)
-	check(game.pos.y > 400.0 and game.vel.length() <= 180.01 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
+	check(game.pos.y > 400.0 and game.vel.length() <= 225.01 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
+	var previous_aim: Vector2 = game.laser_aim
+	drag(game, 3, laser + Vector2(0, 60))
+	game._physics_process(DT)
+	check(absf(previous_aim.angle_to(game.laser_aim)) <= game.laser_turn_rate * DT + 0.001, "laser aim angular speed bounded")
+	check(laser == game.screen_size() - Vector2(245, 146), "laser and grab locations swapped")
 	touch(game, 1, left, false)
 	touch(game, 3, laser, false)
 	game.enemies.clear()

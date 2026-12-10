@@ -9,7 +9,7 @@ const PLAYER_R = 15.0
 const RED = Color("ff514d")
 const BLUE = Color("86dfff")
 const GOLD = Color("ffc079")
-@export var hover_speed: float = 360.0
+@export var hover_speed: float = 450.0
 @export var meteor_speed: float = 1800.0
 @export var acceleration: float = 7200.0
 @export var braking: float = 5200.0
@@ -17,6 +17,8 @@ const GOLD = Color("ffc079")
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
+@export_range(0.0, 0.25, 0.005) var segment_hitstop: float = 0.15
+@export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
 @export_range(0.1, 1.0) var laser_move_ratio: float = 0.5
 
 @export_group("Game feel")
@@ -74,6 +76,7 @@ var previous_boost: bool = false
 var segment_direction: Vector2 = Vector2.ZERO
 var segment_charge: float = 0.0
 var segment_wait: bool = false
+var segment_pause_left: float = 0.0
 var dash_travel_protected: bool = false
 var dash_option_touches: Dictionary = {}
 var dash_option_mouse: bool = false
@@ -242,9 +245,9 @@ func right_center() -> Vector2:
 func button_center(k: int) -> Vector2:
 	var s: Vector2 = screen_size()
 	match k:
-		0: return s - Vector2(75, 255)
+		0: return s - Vector2(245, 146)
 		1: return s - Vector2(177, 250)
-		_: return s - Vector2(245, 146)
+		_: return s - Vector2(75, 255)
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):
@@ -260,6 +263,7 @@ func dash_option_rect() -> Rect2:
 	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
+	segment_pause_left = 0.0
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
 	segment_wait = false
@@ -271,6 +275,7 @@ func reset_combat_transients() -> void:
 	dash_option_mouse = false
 
 func toggle_segmented_dash() -> void:
+	segment_pause_left = 0.0
 	segmented_dash = not segmented_dash
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
@@ -398,7 +403,7 @@ func _input(event: InputEvent) -> void:
 		elif Rect2(Vector2(screen_size().x - 122, 12), Vector2(110, 44)).has_point(point):
 			reset()
 
-func read_controls() -> Vector2:
+func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	var move := Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))).limit_length(1.0)
 	var j := joy(left_id)
 	var right := joy(right_id)
@@ -413,9 +418,12 @@ func read_controls() -> Vector2:
 	for id in [laser_id, lightning_id]:
 		if id >= 0 and touch_positions.has(id):
 			var d: Vector2 = touch_positions[id] - touch_origins[id]
-			if d.length() > 18:
+			if id == laser_id:
+				if d.length() > 26.0:
+					var turn: float = laser_aim.angle_to(d.normalized())
+					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
+			elif d.length() > 18:
 				aim = d.normalized()
-				if id == laser_id: laser_aim = aim
 	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
@@ -439,8 +447,15 @@ func read_controls() -> Vector2:
 	return move
 
 func _physics_process(delta: float) -> void:
-	var movement: Vector2 = read_controls()
+	var movement: Vector2 = read_controls(delta)
 	dash_travel_protected = false
+	# Freeze combat, not input. Latest deliberate direction is used after impact.
+	if segment_pause_left > 0.0001:
+		segment_pause_left = maxf(0.0, segment_pause_left - delta)
+		boost = false
+		vel = Vector2.ZERO
+		queue_redraw()
+		return
 	laser_block_time = maxf(0.0, laser_block_time - delta)
 	var new_segment: bool = false
 	if segmented_dash:
@@ -451,9 +466,9 @@ func _physics_process(delta: float) -> void:
 		elif movement.length() > 0.1:
 			var requested: Vector2 = movement.normalized()
 			# Only the impact latches the command. In flight, steering is always free.
-			# A fresh direction or intensity gesture re-launches on this very tick.
+			# A fresh direction or neutral/repress re-launches on the first available tick.
 			if segment_wait:
-				var fresh_command: bool = requested.dot(segment_direction) < 0.99 or absf(charge - segment_charge) >= 0.12
+				var fresh_command: bool = requested.dot(segment_direction) < cos(deg_to_rad(15.0))
 				if fresh_command:
 					segment_wait = false
 					new_segment = true
@@ -540,7 +555,8 @@ func _physics_process(delta: float) -> void:
 					var strength: float = pow(vel.length() / meteor_speed, 2)
 					first.impact_lock = 0.22
 					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
-					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
+					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, maxf(enemy_impact_pause(first.kind, strength), segment_hitstop), first)
+					segment_pause_left = segment_hitstop
 					trail.push_front(pos)
 					if trail.size() > 15: trail.pop_back()
 					vel = Vector2.ZERO
@@ -567,6 +583,10 @@ func _physics_process(delta: float) -> void:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
 	elif not trail.is_empty(): trail.pop_back()
+	if segment_pause_left > 0.0001:
+		fast_flight = false
+		queue_redraw()
+		return
 	update_enemies(delta)
 	update_weapons(delta)
 	update_held(delta)

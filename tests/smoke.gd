@@ -79,7 +79,7 @@ func run() -> void:
 	check(not game.mobile_haptics, "haptics opt-in")
 	game.reset()
 	check(game.wrecks.is_empty() and game.rings.is_empty() and game.laser_contacts.is_empty(), "reset clears feedback")
-	check(is_equal_approx(game.hover_speed, 360.0) and is_equal_approx(game.meteor_speed, 1800.0), "approved movement speeds")
+	check(is_equal_approx(game.hover_speed, 450.0) and is_equal_approx(game.meteor_speed, 1800.0), "approved movement speeds")
 	check(is_equal_approx(game.laser_dps, 255.0) and is_equal_approx(game.lightning_dps, 180.0), "approved weapon damage")
 	target = null
 	heavy = null

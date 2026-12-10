@@ -16,7 +16,7 @@ const ARMOR_HP: float = 780.0
 const BOSS_HP: float = 2350.0
 const STAGE_TITLES := ["AVANCE ATE A PRIMEIRA ARENA", "DESTRUA OS ROBOS DA ARENA", "DESCA PELO BUNKER", "ELIMINE A RESISTENCIA DO BUNKER", "DESTRUA OS DOIS RELES", "DERROTE O COLOSSO", "ALCANCE A SAIDA", "FASE CONCLUIDA"]
 const A_WAVES := [[0, 0, 1, 1, 3, 0, 1, 2], [3, 3, 0, 1, 2, 2, 0, 1, 3, 0], [2, 2, 3, 3, 1, 0, 0, 3, 1, 2, 1, 0]]
-const B_WAVES := [[1, 0, 1, 2, 0, 3, 3, 1, 0], [2, 0, 3, 1, 2, 3, 0, 1, 3, 0, 2], [0, 3, 2, 2, 1, 1, 3, 0, 3, 2, 1, 0, 3]]
+const B_WAVES := [[1, 0, 1, 2, 0, 3, 3, 1, 0, 0, 3, 0, 3], [2, 0, 3, 1, 2, 3, 0, 1, 3, 0, 2], [0, 3, 2, 2, 1, 1, 3, 0, 3, 2, 1, 0, 3]]
 var stage: int = 0
 var encounter_wave: int = 0
 var next_group: float = -1.0
@@ -107,10 +107,7 @@ func build_level() -> void:
 		add_wall(Rect2(x, 410, 135, 26), 1)
 	for x in [500, 1650, 2200, 2950, 3650]:
 		add_wall(Rect2(x, SURFACE - 46, 54, 44), 0, true)
-	# Shaft shelves can be destroyed or flown around.
-	add_wall(Rect2(3950, 1100, 340, 40), 1)
-	add_wall(Rect2(4320, 1320, 330, 40), 2)
-	add_wall(Rect2(3950, 1670, 280, 40), 1)
+	# Enemy-free precision traversal with alternating hazard gaps.
 	for x in [5050, 5600, 6150]:
 		for j in range(3):
 			add_wall(Rect2(x, LEVEL_FLOOR - 50.0 * (j + 1), 45, 48), j % 3)
@@ -249,14 +246,15 @@ func advance_stage(dt: float) -> void:
 					set_gate("a_out", false)
 					stage = 2
 					encounter_wave = 0
-					spawn_group([0, 3, 0, 3], SHAFT_ZONE, 2)
+					bullets.clear()
 					health = HEALTH_MAX
 					save_checkpoint()
-					announce("ARENA LIMPA - BUNKER ABERTO")
+					announce("CUIDADO: CORROSAO - USE O VOO PRECISO")
 				else:
 					set_gate("b_in", false)
 					set_gate("b_out", false)
 					stage = 4
+					bullets.clear()
 					health = HEALTH_MAX
 					save_checkpoint()
 					announce("ARENA LIMPA - DESTRUA OS RELES")
@@ -274,6 +272,7 @@ func advance_stage(dt: float) -> void:
 				set_gate("boss_in", false)
 				set_gate("boss_out", false)
 				stage = 6
+				bullets.clear()
 				health = HEALTH_MAX
 				save_checkpoint()
 				announce("COLOSSO DESTRUIDO")
@@ -425,8 +424,33 @@ func _physics_process(dt: float) -> void:
 	level_seconds += dt
 	player_before_tick = pos
 	super._physics_process(dt)
-	if death_timer < 0.0: advance_stage(dt)
+	if death_timer < 0.0 and segment_pause_left <= 0.0001:
+		check_precision_hazards(player_before_tick, pos)
+		if death_timer < 0.0: advance_stage(dt)
 	queue_redraw()
+
+# World geometry, not a dash lockout. Contact bypasses projectile protection.
+func precision_hazards() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	match stage:
+		2:
+			result.assign([Rect2(3950, 1120, 415, 45), Rect2(4515, 1120, 135, 45), Rect2(3950, 1410, 135, 45), Rect2(4235, 1410, 415, 45)])
+		4:
+			if not gate_closed("puzzle"):
+				result.assign([Rect2(7830, BUNKER_ROOF, 45, 285), Rect2(7830, 1885, 45, LEVEL_FLOOR - 1885)])
+		6:
+			result.assign([Rect2(10510, BUNKER_ROOF, 45, 280), Rect2(10510, 1870, 45, LEVEL_FLOOR - 1870)])
+	return result
+
+func check_precision_hazards(from: Vector2, to: Vector2) -> void:
+	var travel: Vector2 = to - from
+	for hazard in precision_hazards():
+		var bounds: Rect2 = hazard.grow(PLAYER_R)
+		if bounds.has_point(from) or bounds.has_point(to) or (travel.length() > 0.001 and ray_rect(from, travel.normalized(), bounds, travel.length()) >= 0.0):
+			hit_grace = 0.0
+			damage_player(HEALTH_MAX)
+			announce("RISCO AMBIENTAL - VOO PRECISO")
+			return
 
 func damage_player(amount: float) -> void:
 	if amount <= 0.0 or death_timer >= 0.0 or finished or hit_grace > 0.0: return
@@ -448,6 +472,9 @@ func damage_player(amount: float) -> void:
 # Same pursuit and stun rules as v0.2, but each authored encounter has physical bounds.
 # Axis separation avoids ground enemies becoming stuck when gravity pushes into a floor.
 func update_enemies(dt: float) -> void:
+	if stage in [2, 4, 6]:
+		for actor in enemies: actor.attack_windup = 0.0
+		return
 	shot_gap = maxf(0.0, shot_gap - dt)
 	var preparing: int = 0
 	for actor in enemies:
@@ -646,6 +673,11 @@ func draw_enemy(e) -> void:
 func _draw() -> void:
 	super._draw()
 	draw_set_transform(-cam + shake_offset)
+	for hazard in precision_hazards():
+		draw_rect(hazard, Color("557c36"))
+		draw_rect(hazard, Color("c6e66b"), false, 3.0)
+		for x in range(int(hazard.position.x) + 8, int(hazard.end.x), 24):
+			draw_line(Vector2(x, hazard.position.y + 3), Vector2(minf(x + 12, hazard.end.x), minf(hazard.position.y + 16, hazard.end.y)), Color("d3e88b"), 3.0)
 	for id in gates:
 		var w: Dictionary = walls[gates[id]]
 		if not w.alive: continue

@@ -27,3 +27,7 @@ Teste manual no PC e Android/HTML5: atravesse 3+ inimigos sem soltar propulsão,
 - https://arxiv.org/abs/2208.06155
 - https://docs.godotengine.org/en/4.5/classes/class_input.html
 - https://docs.godotengine.org/en/4.5/classes/class_audiostreamwav.html
+
+
+## Test branch — deliberate impact chaining
+Impact mode (optional, original remains default): 150 ms local combat freeze after contact, even on destruction; touch input continues, no auto targeting or forced direction. 15-degree deliberate direction change or neutral/repress rearms. Flight remains steerable. The next dash starts on the first available tick. Touch laser has a 26-unit deadzone and 8 rad/s maximum turn speed; laser and grab positions exchanged. Hover 450 u/s (+25%); weapon damage unchanged. Initial tuning choices, not validated human playtest results.
