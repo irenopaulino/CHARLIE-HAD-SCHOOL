@@ -17,6 +17,8 @@ const GOLD = Color("ffc079")
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
+@export var instant_dash: bool = false
+@export var instant_dash_speed: float = 4500.0
 @export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
 @export_range(0.1, 1.0) var laser_move_ratio: float = 0.75
 
@@ -80,6 +82,7 @@ var hover_input: Vector2 = Vector2.ZERO
 var dash_travel_protected: bool = false
 var dash_option_touches: Dictionary = {}
 var dash_option_mouse: bool = false
+var instant_option_mouse: bool = false
 var laser_aim: Vector2 = Vector2.RIGHT
 var laser_block_time: float = 0.0
 var laser_block_distance: float = 0.0
@@ -290,7 +293,7 @@ func setup_power_audio() -> void:
 
 func update_power_audio(dt: float) -> void:
 	if not audio_output_enabled: return
-	var speed_ratio: float = clampf(vel.length() / meteor_speed, 0.0, 1.0)
+	var speed_ratio: float = clampf(vel.length() / active_dash_speed(), 0.0, 1.0)
 	var moving_boost: bool = boost and (sd_state != 0 or surface_contacts.is_empty() or vel.length() > 2.0)
 	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if moving_boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
 	for i in range(power_loops.size()):
@@ -350,9 +353,29 @@ func reset_combat_transients() -> void:
 	laser_aim = aim
 	dash_option_touches.clear()
 	dash_option_mouse = false
+	instant_option_mouse = false
+
+func instant_option_rect() -> Rect2:
+	return Rect2(screen_size().x - 252.0, 188.0, 240.0, 42.0)
+
+func toggle_instant_dash() -> void:
+	instant_dash = not instant_dash
+	if instant_dash: segmented_dash = false
+	segment_direction = Vector2.ZERO
+	segment_charge = 0.0
+	segment_wait = false
+	vel = Vector2.ZERO
+	previous_boost = false
+
+func active_dash_speed() -> float:
+	return instant_dash_speed if instant_dash else meteor_speed
+
+func dash_impact_strength() -> float:
+	return clampf(pow(vel.length() / active_dash_speed(), 2.0), 0.0, 1.0)
 
 func toggle_segmented_dash() -> void:
 	segmented_dash = not segmented_dash
+	if segmented_dash: instant_dash = false
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
 	segment_wait = false
@@ -383,20 +406,32 @@ func _input(event: InputEvent) -> void:
 		return
 	# Consume the whole option gesture; never let it become a power input.
 	if event is InputEventScreenTouch:
-		if event.pressed and dash_option_rect().has_point(event.position):
-			dash_option_touches[event.index] = true
+		if event.pressed and (dash_option_rect().has_point(event.position) or instant_option_rect().has_point(event.position)):
+			dash_option_touches[event.index] = 2 if instant_option_rect().has_point(event.position) else 1
 			get_viewport().set_input_as_handled()
 			return
 		if dash_option_touches.has(event.index):
 			if not event.pressed:
+				var mode: int = dash_option_touches[event.index]
 				dash_option_touches.erase(event.index)
-				if not event.canceled and dash_option_rect().has_point(event.position): toggle_segmented_dash()
+				if not event.canceled:
+					if mode == 1 and dash_option_rect().has_point(event.position): toggle_segmented_dash()
+					elif mode == 2 and instant_option_rect().has_point(event.position): toggle_instant_dash()
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and dash_option_touches.has(event.index):
 		get_viewport().set_input_as_handled()
 		return
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and instant_option_rect().has_point(event.position):
+			instant_option_mouse = true
+			get_viewport().set_input_as_handled()
+			return
+		if not event.pressed and instant_option_mouse:
+			instant_option_mouse = false
+			if instant_option_rect().has_point(event.position): toggle_instant_dash()
+			get_viewport().set_input_as_handled()
+			return
 		if event.pressed and dash_option_rect().has_point(event.position):
 			dash_option_mouse = true
 			get_viewport().set_input_as_handled()
@@ -506,7 +541,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 					laser_aim = laser_aim.rotated(clampf(turn, -laser_turn_rate * dt, laser_turn_rate * dt)).normalized()
 			elif d.length() > 18:
 				aim = d.normalized()
-	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or sd_mouse_block
+	var mouse_on_ui: bool = (get_global_mouse_position().y < 65 and get_global_mouse_position().x > screen_size().x - 370) or dash_option_rect().has_point(get_global_mouse_position()) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(get_global_mouse_position()) or sd_mouse_block
 	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
@@ -578,14 +613,14 @@ func _physics_process(delta: float) -> void:
 		ring(pos, 65, RED)
 		sound(dash_sound, -11)
 	previous_boost = boost
-	var speed: float = lerpf(hover_speed, meteor_speed, charge) if boost else hover_speed
+	var speed: float = lerpf(hover_speed, active_dash_speed(), charge) if boost else hover_speed
 	if laser and not boost: speed *= laser_move_ratio
 	var desired: Vector2 = movement * speed
 	var accel: float = acceleration * (2.1 if boost else 1.0)
 	if movement.length() < 0.10: accel = braking
 	# Launch/relaunch immediately; subsequent frames retain normal analog steering.
 	# No forced flight direction, timed cooldown or automatic target selection.
-	if new_segment:
+	if instant_dash or new_segment:
 		vel = desired
 		# Align the pose with the fresh trajectory, without changing free-flight steering.
 		if vel.length() > 12.0: visual_angle = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
@@ -629,7 +664,7 @@ func _physics_process(delta: float) -> void:
 					if first.role == "magnetic":
 						reflect_magnetic(first, direction, prior)
 						break
-					var strength: float = pow(vel.length() / meteor_speed, 2)
+					var strength: float = dash_impact_strength()
 					first.impact_lock = 0.22
 					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
 					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
@@ -649,7 +684,7 @@ func _physics_process(delta: float) -> void:
 						reflect_magnetic(e, (pos - prior).normalized(), prior)
 						reflected = true
 						break
-					var strength: float = pow(vel.length() / meteor_speed, 2)
+					var strength: float = dash_impact_strength()
 					e.impact_lock = 0.22
 					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
@@ -657,7 +692,7 @@ func _physics_process(delta: float) -> void:
 			if reflected: break
 	surface_contacts = contacts
 	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
-	var now_fast: bool = boost and vel.length() >= meteor_speed * 0.8
+	var now_fast: bool = boost and vel.length() >= active_dash_speed() * 0.8
 	if now_fast and not fast_flight:
 		ring(pos, 92.0, RED)
 		sound(dash_sound, -16.0, 0.82)
@@ -691,7 +726,7 @@ func _physics_process(delta: float) -> void:
 	var pose_target: float = 0.0
 	if vel.length() > 12.0:
 		pose_target = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
-	visual_angle = lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
+	visual_angle = pose_target if instant_dash else lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
 	queue_redraw()
 
 # Swept face contact against an expanded rectangle. Exact tangent travel
@@ -772,7 +807,7 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 			# Preserve authored breakable momentum/damage, once per tick.
 			if boost and vel.length() > 550.0 and not w.fixed and not w.get("laser_only", false) and not damaged_walls.has(hit_wall):
 				damaged_walls[hit_wall] = true
-				var kinetic: float = 80.0 + pow(vel.length() / meteor_speed, 2) * 400.0
+				var kinetic: float = 80.0 + dash_impact_strength() * 400.0
 				w.hp -= kinetic
 				if w.hp <= 0.0:
 					break_wall(w, vel.normalized(), vel.length())

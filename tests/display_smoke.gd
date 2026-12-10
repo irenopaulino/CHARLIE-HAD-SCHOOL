@@ -35,6 +35,8 @@ func run() -> void:
 	var grip: Vector2 = game.button_center(2)
 	check(grip.x < game.screen_size().x * 0.48 and grip.distance_to(special) > 93.0 and grip.distance_to(game.left_center()) > 115.0, "left grab button is separate from super dash and levitation")
 	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(Rect2(grip - Vector2(45, 45), Vector2(90, 90))), "grab button is on screen")
+	var instant: Rect2 = game.instant_option_rect()
+	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(instant) and not instant.intersects(game.dash_option_rect()) and not instant.intersects(game.sd_option_rect()), "instant mode control has isolated hitbox")
 	var start_pos: Vector2 = game.pos
 	var start_health: float = game.health
 	touch(game, 5, area.get_center(), true)

@@ -60,6 +60,10 @@ func draw_dash_option() -> void:
 	draw_rect(rect, Color("375448") if game.segmented_dash else Color("35424e"))
 	draw_rect(rect, Color("9eabb9"), false, 1.0)
 	center_label(rect.get_center(), "DASH SEQUENCIAL: ON" if game.segmented_dash else "DASH SEQUENCIAL: OFF", 14)
+	var instant: Rect2 = game.instant_option_rect()
+	draw_rect(instant, Color("684435") if game.instant_dash else Color("35424e"))
+	draw_rect(instant, Color("ffc079") if game.instant_dash else Color("9eabb9"), false, 1.0)
+	center_label(instant.get_center(), "DASH INSTANTANEO: ON" if game.instant_dash else "DASH INSTANTANEO: OFF", 14)
 
 func draw_fullscreen_control() -> void:
 	var rect: Rect2 = game.fullscreen_rect()
