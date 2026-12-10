@@ -282,15 +282,20 @@ func run() -> void:
 	game.enemies.append(sd_a)
 	game.enemies.append(sd_b)
 	game.structure(Rect2(1300, 930, 1800, 100))
-	check(game.sd_begin(), "super dash starts while levitating")
+	check(game.sd_start_charge(), "super dash charges while levitating")
+	for tick in range(25): game.sd_tick(DT)
+	check(game.sd_state == 4 and game.sd_charge_time > 0.3, "charge remains held and accumulates")
+	check(game.sd_begin(), "release initiates meteor dive")
 	for i in range(20):
-		if game.sd_state == 1: game.sd_tick(DT)
+		if game.sd_state in [1, 5]: game.sd_tick(DT)
 	check(game.sd_state == 2, "slam enters planning without charge limit")
 	game.sd_mix = 1.0
 	var screen_a: Vector2 = game.sd_world_to_screen(sd_a.pos)
 	var screen_b: Vector2 = game.sd_world_to_screen(sd_b.pos)
 	check(game.sd_screen_to_world(screen_a).distance_to(sd_a.pos) < 0.01, "zoom touch transform is invertible")
-	game.sd_select_segment(screen_a, screen_b)
+	game.sd_cursor = sd_a.pos
+	var steer: Vector2 = (screen_b - screen_a).normalized()
+	game.sd_steer(steer, screen_a.distance_to(screen_b) / 1050.0)
 	check(game.sd_targets.size() == 2 and game.sd_targets[0] == sd_a, "swipe selects two robots in order")
 	game.sd_execute()
 	for i in range(30):
@@ -307,7 +312,7 @@ func run() -> void:
 		game.enemies.append(repeat_target)
 		check(game.sd_begin(), "unlimited special activation %d" % (attempt + 2))
 		for tick in range(20):
-			if game.sd_state == 1: game.sd_tick(DT)
+			if game.sd_state in [1, 5]: game.sd_tick(DT)
 		check(game.sd_state == 2, "unlimited special planning %d" % (attempt + 2))
 		game.sd_mix = 1.0
 		var target_screen: Vector2 = game.sd_world_to_screen(repeat_target.pos)

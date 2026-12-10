@@ -107,10 +107,13 @@ func draw_super_dash() -> void:
 			var c: Color = Color("ffc079") if index >= 0 else Color("c6d5df")
 			draw_arc(p, 27.0, 0.0, TAU, 32, c, 2.5, true)
 			if index >= 0: center_label(p + Vector2(0, -35), str(index + 1), 18, c)
-		if game.sd_pointer != -1:
-			draw_line(last, game.sd_last_touch, Color(1.0, 0.8, 0.5, 0.50), 2.0, true)
+		var cursor: Vector2 = game.sd_world_to_screen(game.sd_cursor)
+		draw_line(last, cursor, Color(1.0, 0.8, 0.5, 0.65), 3.0, true)
+		draw_arc(cursor, 12.0, 0.0, TAU, 24, Color("fff0c2"), 2.0, true)
+		draw_circle(cursor, 3.0, Color.WHITE)
+		if game.touch_mode: draw_joystick(game.right_center(), game.sd_pointer, "TRACE O DASH", Color("ff786d"))
 		draw_rect(Rect2(s.x * 0.5 - 190, 12, 380, 66), Color(0.03, 0.05, 0.08, 0.91))
-		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  LIGUE OS ALVOS", 17, Color("ffc079"))
+		center_label(Vector2(s.x * 0.5, 29), "SUPER DASH  /  ANALOGICO DIREITO", 17, Color("ffc079"))
 		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330, 7), Color("39414b"))
 		draw_rect(Rect2(s.x * 0.5 - 165, 46, 330 * clampf(game.sd_plan_left / game.SD_DURATION, 0.0, 1.0), 7), Color("ffc079"))
 		center_label(Vector2(s.x * 0.5, 65), "%d/10   %.1fs  /  SOLTE PARA EXECUTAR" % [game.sd_targets.size(), maxf(0.0, game.sd_plan_left)], 13)
@@ -121,7 +124,9 @@ func draw_super_dash() -> void:
 			draw_arc(p, 46.0, 0.0, TAU, 40, Color("ffc079"), 2.0, true)
 			center_label(p - Vector2(0, 8), "SUPER", 15, Color("ffc079"))
 			center_label(p + Vector2(0, 9), "DASH  INF", 14)
-			center_label(p + Vector2(0, 57), "SWIPE PARA BAIXO / G", 12)
+			center_label(p + Vector2(0, 57), "SEGURE + SWIPE / G", 12)
+		if game.sd_state == 4:
+			center_label(Vector2(s.x * 0.5, 110), "ENERGIA  /  %d%%" % roundi(clampf(game.sd_charge_time / 0.7, 0.0, 1.0) * 100.0), 22, Color("ffc079"))
 		if game.sd_state == 3:
 			center_label(Vector2(s.x * 0.5, 110), "SUPER DASH  /  %d IMPACTOS" % game.sd_hits, 25, Color("ffc079"))
 		if game.sd_message_left > 0.0:
