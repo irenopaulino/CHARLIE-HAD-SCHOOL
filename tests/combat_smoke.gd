@@ -176,6 +176,45 @@ func run() -> void:
 	touch(game, 8, option, true)
 	touch(game, 8, option, false)
 	check(not game.segmented_dash, "mode switches back to continuous dash")
+	# Surface contacts are identical in both normal dash modes. No repeated
+	# impact, no tangential truncation, no loss of control after leaving.
+	for sequential in [false, true]:
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.segmented_dash = sequential
+		game.pos = Vector2(500, 400)
+		game.structure(Rect2(550, 200, 30, 700))
+		game.vel = Vector2(1000, 1000)
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(1, 1).normalized() * 66.0)
+		for tick in range(4): game._physics_process(DT)
+		var wall_x: float = 550.0 - game.PLAYER_R
+		check(absf(game.pos.x - wall_x) < 0.05 and absf(game.vel.x) < 0.01 and game.vel.y > 900.0 and not game.segment_wait, "diagonal dash slides along fixed wall")
+		var surface_y: float = game.pos.y
+		var impact_at: float = game.last_impact
+		for tick in range(8): game._physics_process(DT)
+		check(game.pos.y > surface_y + 100.0 and absf(game.pos.x - wall_x) < 0.05 and game.last_impact == impact_at, "held wall slide keeps momentum without impact spam")
+		drag(game, 2, right + Vector2(-66, 0))
+		game._physics_process(DT)
+		check(game.pos.x < wall_x and not game.segment_wait, "wall exit is available on next tick")
+		touch(game, 2, right, false)
+		game.walls.clear()
+		game.surface_contacts.clear()
+		game.pos = Vector2(500, game.world_floor - game.PLAYER_R - 10.0)
+		game.vel = Vector2(1000, 1000)
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(1, 1).normalized() * 66.0)
+		game._physics_process(DT)
+		var floor_x: float = game.pos.x
+		var floor_impact: float = game.last_impact
+		for tick in range(8): game._physics_process(DT)
+		check(absf(game.pos.y - (game.world_floor - game.PLAYER_R)) < 0.05 and game.pos.x > floor_x + 100.0 and absf(game.vel.y) < 0.01 and game.last_impact == floor_impact, "floor dash slides smoothly without repeated impacts")
+		drag(game, 2, right + Vector2(0, -66))
+		game._physics_process(DT)
+		check(game.pos.y < game.world_floor - game.PLAYER_R and not game.segment_wait, "floor exit has no latch")
+		touch(game, 2, right, false)
+	game.segmented_dash = false
 	game.reset()
 	game.enemies.clear()
 	game.walls.clear()

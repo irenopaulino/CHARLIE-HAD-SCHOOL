@@ -126,6 +126,8 @@ var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
+# Ordinary flight contacts only; never shared with the Super Dash planner.
+var surface_contacts: Dictionary = {}
 var sd_drag_axis: Vector2 = Vector2.ZERO
 var sd_drag_residual: Vector2 = Vector2.ZERO
 var sd_drag_last_side: float = 0.0
@@ -287,7 +289,8 @@ func setup_power_audio() -> void:
 func update_power_audio(dt: float) -> void:
 	if not audio_output_enabled: return
 	var speed_ratio: float = clampf(vel.length() / meteor_speed, 0.0, 1.0)
-	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
+	var moving_boost: bool = boost and (sd_state != 0 or surface_contacts.is_empty() or vel.length() > 2.0)
+	var levels: Array[float] = [-34.0 + speed_ratio * 12.0 if moving_boost else -60.0, -25.0 if laser else -60.0, -28.0 if lightning else -60.0]
 	for i in range(power_loops.size()):
 		var p: AudioStreamPlayer = power_loops[i]
 		var target: float = levels[i] if continuous_audio else -60.0
@@ -334,6 +337,7 @@ func dash_option_rect() -> Rect2:
 	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
+	surface_contacts.clear()
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
 	segment_wait = false
@@ -529,6 +533,7 @@ func _physics_process(delta: float) -> void:
 	sd_message_left = maxf(0.0, sd_message_left - real_dt)
 	sd_mix = move_toward(sd_mix, 1.0 if sd_state in [2, 3, 5] else 0.0, real_dt * 5.0)
 	if sd_state != 0:
+		surface_contacts.clear()
 		var world_dt: float = sd_world_dt(delta)
 		time += world_dt
 		sd_tick(real_dt)
@@ -586,36 +591,15 @@ func _physics_process(delta: float) -> void:
 	# Continuous sweep avoids skipping enemies or thin walls at high speed.
 	var travel: float = old.distance_to(new_pos)
 	var steps: int = maxi(1, ceili(travel / 9.0))
+	var step_motion: Vector2 = (new_pos - old) / float(steps)
+	var contacts: Dictionary = {}
+	var damaged_walls: Dictionary = {}
 	for step in range(steps):
-		var candidate: Vector2 = pos + (new_pos - old) / float(steps)
-		var bounded: Vector2 = candidate.clamp(Vector2(PLAYER_R, PLAYER_R), Vector2(world_size.x - PLAYER_R, world_floor - PLAYER_R))
-		if bounded != candidate:
-			if boost and vel.length() > 750:
-				impact(bounded, 0.7, RED, 2.0 / 60.0)
-			if bounded.x != candidate.x: vel.x = 0
-			if bounded.y != candidate.y: vel.y = 0
-			# Boundaries block physically; they never latch a new dash command.
-			pos = bounded
-			break
-		var blocked: bool = false
-		for w in walls:
-			if not w.alive or w.flying: continue
-			var rect: Rect2 = w.rect
-			if not rect.grow(PLAYER_R).has_point(candidate): continue
-			if boost and vel.length() > 550 and not w.fixed and not w.get("laser_only", false):
-				var kinetic: float = 80.0 + pow(vel.length() / meteor_speed, 2) * 400.0
-				w.hp -= kinetic
-				if w.hp <= 0:
-					break_wall(w, vel.normalized(), vel.length())
-					vel *= 0.87 if w.material == 2 else 0.96
-					continue
-			blocked = true
-			vel = Vector2.ZERO
-			break
-		if blocked:
-			break
 		var prior: Vector2 = pos
-		pos = candidate
+		step_motion = move_player_surface_step(step_motion, contacts, damaged_walls)
+		if pos.distance_squared_to(prior) <= 0.000001:
+			if step_motion.length_squared() <= 0.000001: break
+			continue
 		if boost and vel.length() > 450:
 			if segmented_dash:
 				var first = null
@@ -658,6 +642,7 @@ func _physics_process(delta: float) -> void:
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
 					vel *= 0.90 if e.kind == 2 else 0.98
 			if reflected: break
+	surface_contacts = contacts
 	dash_travel_protected = dash_motion and old.distance_to(pos) > 0.001
 	var now_fast: bool = boost and vel.length() >= meteor_speed * 0.8
 	if now_fast and not fast_flight:
@@ -695,6 +680,93 @@ func _physics_process(delta: float) -> void:
 		pose_target = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
 	visual_angle = lerp_angle(visual_angle, pose_target, 1.0 - exp(-delta * 18.0))
 	queue_redraw()
+
+# Swept face contact against an expanded rectangle. Exact tangent travel
+# along a face is allowed; only an inward crossing counts as a collision.
+func player_wall_hit(start: Vector2, motion: Vector2, bounds: Rect2) -> Vector3:
+	var best: float = 2.0
+	var normal: Vector2 = Vector2.ZERO
+	for axis in range(2):
+		var amount: float = motion[axis]
+		if absf(amount) < 0.000001: continue
+		var face: float = bounds.position[axis] if amount > 0.0 else bounds.end[axis]
+		var fraction: float = (face - start[axis]) / amount
+		if fraction < -0.0001 or fraction > 1.0: continue
+		var other: int = 1 - axis
+		var cross_at: float = start[other] + motion[other] * maxf(0.0, fraction)
+		if cross_at < bounds.position[other] - 0.0001 or cross_at > bounds.end[other] + 0.0001: continue
+		if cross_at <= bounds.position[other] + 0.0001 and motion[other] <= 0.0: continue
+		if cross_at >= bounds.end[other] - 0.0001 and motion[other] >= 0.0: continue
+		if fraction < best:
+			best = maxf(0.0, fraction)
+			normal = Vector2.ZERO
+			normal[axis] = -signf(amount)
+	# Recover from a pre-existing overlap (e.g. checkpoint or moved module)
+	# without trapping movement that reduces the overlap.
+	if best > 1.0 and start.x > bounds.position.x and start.x < bounds.end.x and start.y > bounds.position.y and start.y < bounds.end.y:
+		var distances: Array[float] = [start.x - bounds.position.x, bounds.end.x - start.x, start.y - bounds.position.y, bounds.end.y - start.y]
+		var nearest: int = distances.find(distances.min())
+		var escape: Vector2 = [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN][nearest]
+		if motion.dot(escape) < 0.0:
+			best = 0.0
+			normal = escape
+	return Vector3(best, normal.x, normal.y)
+
+func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damaged_walls: Dictionary) -> Vector2:
+	var remaining: Vector2 = step_motion
+	var next_motion: Vector2 = step_motion
+	# At most two independent blocking axes; each destroyed module is removed.
+	for iteration in range(walls.size() + 3):
+		if remaining.length_squared() <= 0.000001: break
+		var fraction: float = 2.0
+		var normal: Vector2 = Vector2.ZERO
+		var hit_wall: int = -1
+		var key: String = ""
+		var limits := Rect2(Vector2(PLAYER_R, PLAYER_R), Vector2(world_size.x - PLAYER_R * 2.0, world_floor - PLAYER_R * 2.0))
+		for axis in range(2):
+			var amount: float = remaining[axis]
+			if absf(amount) < 0.000001: continue
+			var face: float = limits.end[axis] if amount > 0.0 else limits.position[axis]
+			var at: float = (face - pos[axis]) / amount
+			if at < -0.0001 or at > 1.0 or at >= fraction: continue
+			fraction = maxf(0.0, at)
+			normal = Vector2.ZERO
+			normal[axis] = -signf(amount)
+			key = "edge:%d:%d" % [axis, int(normal[axis])]
+		for index in range(walls.size()):
+			var w: Dictionary = walls[index]
+			if not w.alive or w.flying: continue
+			var hit: Vector3 = player_wall_hit(pos, remaining, w.rect.grow(PLAYER_R))
+			if hit.x > 1.0 or hit.x >= fraction: continue
+			fraction = hit.x
+			normal = Vector2(hit.y, hit.z)
+			hit_wall = index
+			key = "wall:%d:%d:%d" % [index, int(normal.x), int(normal.y)]
+		if fraction > 1.0:
+			pos += remaining
+			break
+		if hit_wall >= 0:
+			var w: Dictionary = walls[hit_wall]
+			# Preserve authored breakable momentum/damage, once per tick.
+			if boost and vel.length() > 550.0 and not w.fixed and not w.get("laser_only", false) and not damaged_walls.has(hit_wall):
+				damaged_walls[hit_wall] = true
+				var kinetic: float = 80.0 + pow(vel.length() / meteor_speed, 2) * 400.0
+				w.hp -= kinetic
+				if w.hp <= 0.0:
+					break_wall(w, vel.normalized(), vel.length())
+					vel *= 0.87 if w.material == 2 else 0.96
+					continue
+		pos += remaining * fraction
+		var normal_speed: float = maxf(0.0, -vel.dot(normal))
+		if boost and normal_speed > 750.0 and not surface_contacts.has(key) and not contacts.has(key):
+			impact(pos, 0.7, RED, 2.0 / 60.0, null, -normal)
+		contacts[key] = true
+		# Cancel inward velocity, keep tangential momentum and the unused time.
+		if vel.dot(normal) < 0.0: vel = vel.slide(normal)
+		if next_motion.dot(normal) < 0.0: next_motion = next_motion.slide(normal)
+		remaining = remaining * (1.0 - fraction)
+		if remaining.dot(normal) < 0.0: remaining = remaining.slide(normal)
+	return next_motion
 
 func update_camera(dt: float) -> void:
 	var s: Vector2 = screen_size()
