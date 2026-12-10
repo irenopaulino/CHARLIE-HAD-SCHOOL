@@ -1826,7 +1826,9 @@ func sd_filter_drag(delta: Vector2) -> Vector2:
 	# Unmistakable deliberate turns stay immediate, with no target dependence.
 	if delta.length() >= SD_DRAG_FAST:
 		var direction: Vector2 = delta.normalized()
-		if sd_drag_axis == Vector2.ZERO or direction.dot(sd_drag_axis) < SD_DRAG_TURN_DOT:
+		# A large lateral displacement in a single event is an intentional
+		# sweep, not micro-jitter. Preserve that full sample immediately.
+		if sd_drag_axis == Vector2.ZERO or direction.dot(sd_drag_axis) < SD_DRAG_TURN_DOT or absf(delta.cross(sd_drag_axis)) >= SD_DRAG_CURVE_EVIDENCE:
 			sd_reset_drag_filter()
 			sd_drag_axis = direction
 			return delta

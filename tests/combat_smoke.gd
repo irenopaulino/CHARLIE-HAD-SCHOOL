@@ -308,6 +308,10 @@ func run() -> void:
 	check(game.sd_filter_drag(Vector2(0, 5)).is_equal_approx(Vector2(0, 5)), "deliberate right-angle turn is immediate")
 	check(game.sd_filter_drag(Vector2(0, -5)).is_equal_approx(Vector2(0, -5)), "large reversal is immediate")
 	game.sd_reset_drag_filter()
+	game.sd_filter_drag(Vector2.UP * 5.0)
+	var deliberate_diagonal: Vector2 = Vector2(13, -17)
+	check(game.sd_filter_drag(deliberate_diagonal).is_equal_approx(deliberate_diagonal), "large intentional diagonal sweep preserves full delta")
+	game.sd_reset_drag_filter()
 	var diagonal: Vector2 = Vector2(1, -1).normalized()
 	game.sd_filter_drag(diagonal * 5.0)
 	var diag_sum: Vector2 = Vector2.ZERO
