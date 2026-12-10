@@ -313,7 +313,7 @@ func run() -> void:
 	touch(game, 9, grab_at, true)
 	check(game.held == quick and game.sf.touch_id == 9, "one press captures immediately")
 	touch(game, 9, grab_at, false)
-	check(quick.throw_active and quick.vel.x > 1800.0 and not game.sf.holding() and game.sf.touch_id == -1, "one tap grabs and launches without a physics tick")
+	check(quick.throw_active and quick.vel.x >= 17000.0 and not game.sf.holding() and game.sf.touch_id == -1, "one tap launches at near-invisible ballistic speed")
 	game.enemies.clear()
 	var aimed = Alvo.new(Vector2(570, 400), 0)
 	game.enemies.append(aimed)
@@ -330,6 +330,18 @@ func run() -> void:
 	touch(game, 9, grab_at, false)
 	for i in range(15): game.sf.flights(DT)
 	check(not slammed.alive, "direct hard surface throw defeats light robot without secondary target")
+	check(game.sf.blast_left > 0.0 and not game.sf.blast_waves.is_empty() and not game.sf.streaks.is_empty(), "ballistic wall impact produces shockwave and swept streak")
+	game.sf.reset()
+	game.sf.blast(Vector2(600, 400), 18000.0, 0.7, 17.0, Vector2.RIGHT)
+	var small_amplitude: float = game.sf.blast_shake
+	var small_duration: float = game.sf.blast_duration
+	var small_radius: float = game.sf.blast_waves[-1].radius
+	game.sf.reset()
+	game.sf.blast(Vector2(600, 400), 18000.0, 4.5, 36.0, Vector2.RIGHT)
+	check(game.sf.blast_shake > small_amplitude and game.sf.blast_duration > small_duration and game.sf.blast_waves[-1].radius > small_radius, "large heavy payload scales shake duration and shockwave")
+	check(game.sf.camera_offset().length() > 14.0, "ballistic shake exceeds ordinary camera cap")
+	game.sf.tick_fx(1.0)
+	check(game.sf.camera_offset() == Vector2.ZERO and game.sf.blast_waves.is_empty(), "ballistic presentation decays without permanent camera offset")
 	game.reset()
 	# Superstrength: actual selection and swept impacts.
 	game.reset()

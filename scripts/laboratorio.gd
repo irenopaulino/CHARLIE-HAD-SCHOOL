@@ -530,6 +530,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 
 func _physics_process(delta: float) -> void:
 	var real_dt: float = delta
+	sf.tick_fx(real_dt)
 	sd_fx_clock += real_dt
 	sd_shake = move_toward(sd_shake, 0.0, real_dt * (42.0 if sd_state == 2 else 68.0))
 	sd_kick *= exp(-real_dt * 9.0)
@@ -1221,6 +1222,7 @@ func _draw() -> void:
 	sd_draw_energy()
 	draw_player()
 	if sd_state == 0: sf.draw_feedback()
+	sf.draw_ballistic_fx()
 	draw_set_transform(Vector2.ZERO)
 
 func draw_wreck(w: Dictionary) -> void:
@@ -1342,7 +1344,7 @@ func sd_draw_offset() -> Vector2:
 	if sd_state == 2: return -sd_origin * sd_zoom
 	var origin: Vector2 = cam.lerp(sd_origin, sd_mix)
 	var cinematic: Vector2 = Vector2(sin(sd_fx_clock * 93.0), cos(sd_fx_clock * 117.0)) * sd_shake + sd_kick
-	return -origin * sd_draw_scale() + shake_offset * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale
+	return -origin * sd_draw_scale() + shake_offset * (1.0 - sd_mix * (1.0 if sd_state == 2 else 0.45)) + cinematic * camera_fx_scale + sf.camera_offset()
 
 func sd_world_to_screen(p: Vector2) -> Vector2:
 	return p * sd_draw_scale() + sd_draw_offset()

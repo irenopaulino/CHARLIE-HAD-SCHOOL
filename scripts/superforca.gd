@@ -6,7 +6,15 @@ var message: String = ""
 var message_left: float = 0.0
 const REACH: float = 125.0
 const MIN_HIT: float = 420.0
-const MAX_SPEED: float = 2500.0
+const MAX_SPEED: float = 22000.0
+const BALLISTIC_SPEED: float = 18000.0
+const BLAST_MIN: float = 3500.0
+var blast_shake: float = 0.0
+var blast_left: float = 0.0
+var blast_duration: float = 0.0
+var blast_clock: float = 0.0
+var blast_waves: Array[Dictionary] = []
+var streaks: Array[Dictionary] = []
 const SWIPE_MIN: float = 14.0
 var touch_id: int = -1
 var touch_start: Vector2 = Vector2.ZERO
@@ -19,6 +27,12 @@ func reset() -> void:
 	held_wreck = {}
 	message = ""
 	message_left = 0.0
+	blast_shake = 0.0
+	blast_left = 0.0
+	blast_duration = 0.0
+	blast_clock = 0.0
+	blast_waves.clear()
+	streaks.clear()
 
 func holding() -> bool:
 	return (game.held != null and game.held.alive) or (game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive) or not held_wreck.is_empty()
@@ -135,9 +149,9 @@ func launch_velocity(mass: float, base: float) -> Vector2:
 
 func release_fx(at: Vector2, velocity: Vector2, mass: float) -> void:
 	var dir: Vector2 = velocity.normalized()
-	game.ring(at, 45.0 + minf(mass, 5.0) * 8.0, GOLD)
-	game.burst(at, -dir * 120.0, GOLD, 7)
-	game.sound(game.dash_sound, -9.0, clampf(1.20 - mass * 0.10, 0.65, 1.15))
+	game.ring(at, 85.0 + minf(mass, 5.0) * 18.0, GOLD)
+	game.burst(at, -dir * 420.0, GOLD, 12)
+	game.sound(game.dash_sound, -5.0, clampf(1.35 - mass * 0.10, 0.75, 1.3))
 	game.sound(game.impact_sound, -23.0, clampf(1.10 - mass * 0.06, 0.72, 1.1))
 	game.camera_kick = (game.camera_kick - dir * 3.0).limit_length(10.0)
 	game.haptic(0.55)
@@ -148,7 +162,7 @@ func toggle() -> void:
 		var actor = game.held
 		game.held = null
 		if not actor.alive: return
-		actor.vel = launch_velocity(actor.mass, 2000.0)
+		actor.vel = launch_velocity(actor.mass, BALLISTIC_SPEED)
 		actor.stun = maxf(actor.stun, 0.9)
 		actor.hit_pause = 0.0
 		actor.throw_active = true
@@ -161,7 +175,7 @@ func toggle() -> void:
 		if index >= game.walls.size() or not game.walls[index].alive: return
 		var w: Dictionary = game.walls[index]
 		var mass: float = mass_of(w)
-		w.vel = launch_velocity(mass, 1950.0)
+		w.vel = launch_velocity(mass, BALLISTIC_SPEED)
 		w.flying = true
 		w.throw_hits = {}
 		release_fx(w.rect.get_center(), w.vel, mass)
@@ -169,7 +183,7 @@ func toggle() -> void:
 	if not held_wreck.is_empty():
 		var w: Dictionary = held_wreck
 		held_wreck = {}
-		w.vel = launch_velocity(w.mass, 1950.0)
+		w.vel = launch_velocity(w.mass, BALLISTIC_SPEED)
 		w.throw_active = true
 		w.throw_hits = {}
 		w.life = game.WRECK_LIFETIME
@@ -295,6 +309,65 @@ func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: 
 func damage(speed: float, mass: float) -> float:
 	return clampf(45.0 + 200.0 * mass * pow(speed / 1550.0, 2.0), 45.0, 650.0)
 
+# Dedicated ballistic presentation. No changes to other powers, world time or controls.
+func tick_fx(dt: float) -> void:
+	blast_clock += dt
+	blast_left = maxf(0.0, blast_left - dt)
+	for i in range(blast_waves.size() - 1, -1, -1):
+		blast_waves[i].age += dt
+		if blast_waves[i].age >= blast_waves[i].duration: blast_waves.remove_at(i)
+	for i in range(streaks.size() - 1, -1, -1):
+		streaks[i].life -= dt
+		if streaks[i].life <= 0.0: streaks.remove_at(i)
+
+func camera_offset() -> Vector2:
+	if blast_left <= 0.0 or blast_duration <= 0.0: return Vector2.ZERO
+	var envelope: float = pow(blast_left / blast_duration, 1.7)
+	return Vector2(sin(blast_clock * 87.0) + cos(blast_clock * 43.0) * 0.3, cos(blast_clock * 103.0) + sin(blast_clock * 57.0) * 0.3) * blast_shake * envelope * game.camera_fx_scale
+
+func ballistic_streak(from: Vector2, to: Vector2, speed: float, mass: float) -> void:
+	if speed < BLAST_MIN or from.distance_squared_to(to) < 4.0: return
+	if streaks.size() >= 24: streaks.pop_front()
+	streaks.append({"from": from, "to": to, "life": 0.085, "width": clampf(sqrt(mass) * 5.0, 3.0, 13.0)})
+
+func blast(at: Vector2, speed: float, mass: float, extent: float, dir: Vector2, material: int = 2) -> void:
+	if speed < BLAST_MIN: return
+	# Mass and physical extent both drive the visual scale; monotonic and bounded.
+	var size: float = clampf(extent / 24.0, 0.65, 2.5)
+	var weight: float = clampf(sqrt(maxf(mass, 0.1)) * 0.75 + size * 0.25, 0.65, 2.6)
+	var energy: float = clampf(speed / BALLISTIC_SPEED, 0.35, 1.2)
+	var strength: float = weight * energy
+	var amplitude: float = clampf(18.0 + strength * 31.0, 22.0, 92.0)
+	var duration: float = clampf(0.24 + strength * 0.30, 0.30, 0.95)
+	if amplitude >= blast_shake * pow(blast_left / maxf(blast_duration, 0.001), 1.7):
+		blast_shake = amplitude
+		blast_duration = duration
+		blast_left = duration
+	if blast_waves.size() >= 8: blast_waves.pop_front()
+	blast_waves.append({"pos": at, "age": 0.0, "duration": duration, "radius": 180.0 + strength * 260.0, "power": strength})
+	game.burst(at, dir * 650.0, GOLD, clampi(int(14.0 + strength * 22.0), 20, 72))
+	game.burst(at, Vector2.ZERO, Color("fff0c2"), clampi(int(8.0 + strength * 12.0), 12, 40))
+	game.burst(at, -dir * 180.0, Color("82766b"), clampi(int(10.0 + strength * 16.0), 14, 48))
+	game.sound(game.impact_sound, -4.0, clampf(0.92 - strength * 0.19, 0.48, 0.85))
+	game.sound(game.impact_sound, -9.0, 1.18 + float(material) * 0.08)
+	game.haptic(1.0)
+
+func draw_ballistic_fx() -> void:
+	for streak in streaks:
+		var alpha: float = clampf(streak.life / 0.085, 0.0, 1.0)
+		game.draw_line(streak.from, streak.to, Color(1.0, 0.58, 0.25, alpha * 0.18), streak.width * 2.5, true)
+		game.draw_line(streak.from, streak.to, Color(1.0, 0.91, 0.73, alpha * 0.85), streak.width, true)
+	for wave in blast_waves:
+		var progress: float = clampf(wave.age / wave.duration, 0.0, 1.0)
+		var fade: float = 1.0 - progress
+		var radius: float = 12.0 + float(wave.radius) * (1.0 - pow(fade, 2.4))
+		game.draw_arc(wave.pos, radius, 0.0, TAU, 64, Color(1.0, 0.68, 0.32, fade * 0.72), 3.0 + float(wave.power) * 2.0 * fade, true)
+		game.draw_arc(wave.pos, radius * 0.72, 0.0, TAU, 48, Color(1.0, 0.92, 0.75, fade * 0.42), 2.0, true)
+		var core: float = maxf(0.0, 1.0 - progress * 5.0)
+		if core > 0.0:
+			game.draw_circle(wave.pos, (22.0 + float(wave.power) * 28.0) * (1.0 + progress * 3.0), Color(1.0, 0.65, 0.27, core * 0.48))
+			game.draw_circle(wave.pos, (10.0 + float(wave.power) * 12.0) * core, Color(1.0, 0.95, 0.81, core * 0.9))
+
 func contact(at: Vector2, speed: float, mass: float, dir: Vector2, target = null, material: int = 2) -> void:
 	var power: float = clampf(speed / 1800.0 * sqrt(mass), 0.25, 1.0)
 	var color: Color = [Color("ae916f"), Color("9aabb7"), GOLD][clampi(material, 0, 2)]
@@ -316,8 +389,10 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 		var travel: Vector2 = v * left
 		var hit: Dictionary = trace(at, travel, half, source, source_wall, hits)
 		if hit.fraction > 1.0:
+			ballistic_streak(at, at + travel, v.length(), mass)
 			at += travel
 			break
+		ballistic_streak(at, at + travel * float(hit.fraction), v.length(), mass)
 		at += travel * float(hit.fraction)
 		left *= 1.0 - float(hit.fraction)
 		var speed: float = v.length()
@@ -327,16 +402,18 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 			var e = hit.actor
 			if e.role == "magnetic":
 				contact(at, speed, mass, dir)
+				blast(at, speed, mass, maxf(half.x, half.y), dir)
 				v = v.bounce(normal) * 0.26 if v.dot(normal) < 0.0 else -v * 0.26
 				at += normal * 0.05
 				hard_stop = true
 				break
 			hits[e.get_instance_id()] = true
 			if speed < MIN_HIT: continue
-			var transferred: Vector2 = v * clampf(0.70 * mass / maxf(e.mass, 0.5), 0.22, 0.95)
+			var transferred: Vector2 = (v * clampf(0.70 * mass / maxf(e.mass, 0.5), 0.22, 0.95)).limit_length(2600.0)
 			e.impact_lock = 0.25
 			game.hurt(e, damage(speed, mass), transferred)
 			contact(at, speed, mass, dir, e)
+			blast(at, speed, mass, maxf(half.x, half.y), dir)
 			if e.alive and game.can_grab_target(e) and e.vel.length() > 600.0:
 				e.throw_active = true
 				e.throw_hits.clear()
@@ -353,12 +430,14 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 				w.hp -= damage(normal_speed, mass)
 				if w.hp <= 0.0:
 					game.break_wall(w, dir, speed)
+					blast(at, normal_speed, mass, maxf(half.x, half.y), dir, w.material)
 					v *= 0.76
 					self_damage += 12.0
 					continue
 		if normal_speed >= MIN_HIT:
 			var material: int = int(game.walls[hit.index].material) if hit.kind == "wall" else 2
 			contact(at, normal_speed, mass, dir, null, material)
+			blast(at, normal_speed, mass, maxf(half.x, half.y), dir, material)
 			self_damage += damage(normal_speed, mass) * 0.65
 			hard_stop = true
 		v = v.slide(normal) * 0.67 + normal * normal_speed * 0.24
@@ -438,11 +517,11 @@ func draw_feedback() -> void:
 		game.draw_polyline(PackedVector2Array([tip - aim * 7.0 + aim.orthogonal() * 5.0, tip, tip - aim * 7.0 - aim.orthogonal() * 5.0]), GOLD, 2.0, true)
 	for e in game.enemies:
 		if e.alive and e.throw_active and e.vel.length() > MIN_HIT:
-			game.draw_line(e.pos - e.vel.normalized() * e.radius, e.pos - e.vel * 0.042, Color(1.0, 0.75, 0.46, 0.32), 4.0, true)
+			game.draw_line(e.pos - e.vel.normalized() * e.radius, e.pos - e.vel.limit_length(2300.0) * 0.042, Color(1.0, 0.75, 0.46, 0.32), 4.0, true)
 	for i in range(game.walls.size()):
 		var w: Dictionary = game.walls[i]
 		if w.alive and w.flying and i != game.held_wall and w.vel.length() > MIN_HIT:
-			game.draw_line(w.rect.get_center(), w.rect.get_center() - w.vel * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
+			game.draw_line(w.rect.get_center(), w.rect.get_center() - w.vel.limit_length(2300.0) * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
 	for w in game.wrecks:
 		if w.get("throw_active", false):
-			game.draw_line(w.pos, w.pos - w.vel * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
+			game.draw_line(w.pos, w.pos - w.vel.limit_length(2300.0) * 0.045, Color(1.0, 0.75, 0.46, 0.28), 4.0, true)
