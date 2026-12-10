@@ -306,7 +306,7 @@ func save_checkpoint() -> void:
 	for e in enemies:
 		if not e.alive: continue
 		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
-	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors, "sd_charges": sd_charges}
+	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
 
 func restore_checkpoint() -> void:
 	sd_cancel()
@@ -316,7 +316,6 @@ func restore_checkpoint() -> void:
 	if checkpoint.is_empty():
 		reset()
 		return
-	sd_charges = int(checkpoint.get("sd_charges", 3))
 	stage = checkpoint.stage
 	wave = checkpoint.wave
 	encounter_wave = checkpoint.encounter_wave

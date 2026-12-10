@@ -285,7 +285,7 @@ func run() -> void:
 	check(game.sd_begin(), "super dash starts while levitating")
 	for i in range(20):
 		if game.sd_state == 1: game.sd_tick(DT)
-	check(game.sd_state == 2 and game.sd_charges == 2, "slam enters planning and spends exactly one charge")
+	check(game.sd_state == 2, "slam enters planning without charge limit")
 	game.sd_mix = 1.0
 	var screen_a: Vector2 = game.sd_world_to_screen(sd_a.pos)
 	var screen_b: Vector2 = game.sd_world_to_screen(sd_b.pos)
@@ -296,7 +296,26 @@ func run() -> void:
 	for i in range(30):
 		if game.sd_state == 3: game.sd_tick(DT)
 	check(not sd_a.alive and not sd_b.alive and game.sd_state == 0, "physical super dash hits both targets and exits")
-	check(game.sd_charges == 2 and game.sd_hits == 2, "execution neither repeats damage nor spends extra charges")
+	check(game.sd_hits == 2, "execution does not repeat damage")
+	# Repeat more than the previous three-charge limit without resetting the phase.
+	for attempt in range(5):
+		game.pos = Vector2(1500, 700)
+		game.enemies.clear()
+		var repeat_target = Alvo.new(Vector2(1550, 800), 1)
+		repeat_target.region = Rect2(1300, 65, 1800, 865)
+		repeat_target.encounter = 1
+		game.enemies.append(repeat_target)
+		check(game.sd_begin(), "unlimited special activation %d" % (attempt + 2))
+		for tick in range(20):
+			if game.sd_state == 1: game.sd_tick(DT)
+		check(game.sd_state == 2, "unlimited special planning %d" % (attempt + 2))
+		game.sd_mix = 1.0
+		var target_screen: Vector2 = game.sd_world_to_screen(repeat_target.pos)
+		game.sd_select_segment(target_screen, target_screen)
+		game.sd_execute()
+		for tick in range(30):
+			if game.sd_state == 3: game.sd_tick(DT)
+		check(not repeat_target.alive and game.sd_state == 0, "unlimited special execution %d" % (attempt + 2))
 	game.super_dash_enabled = false
 	game.reset()
 	magnet = null

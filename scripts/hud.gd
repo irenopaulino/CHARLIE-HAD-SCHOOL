@@ -118,9 +118,9 @@ func draw_super_dash() -> void:
 		if game.super_dash_enabled:
 			var p: Vector2 = game.sd_button()
 			draw_circle(p, 47.0, Color(0.12, 0.16, 0.21, 0.94))
-			draw_arc(p, 46.0, 0.0, TAU, 40, Color("ffc079") if game.sd_charges > 0 else Color("66717c"), 2.0, true)
+			draw_arc(p, 46.0, 0.0, TAU, 40, Color("ffc079"), 2.0, true)
 			center_label(p - Vector2(0, 8), "SUPER", 15, Color("ffc079"))
-			center_label(p + Vector2(0, 9), "DASH  %d" % game.sd_charges, 14)
+			center_label(p + Vector2(0, 9), "DASH  INF", 14)
 			center_label(p + Vector2(0, 57), "SWIPE PARA BAIXO / G", 12)
 		if game.sd_state == 3:
 			center_label(Vector2(s.x * 0.5, 110), "SUPER DASH  /  %d IMPACTOS" % game.sd_hits, 25, Color("ffc079"))

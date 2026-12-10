@@ -107,7 +107,6 @@ const SD_RANGE: float = 1150.0
 const SD_MAX: int = 10
 const SD_DURATION: float = 3.0
 var sd_state: int = 0 # idle, dive, plan, execute
-var sd_charges: int = 3
 var sd_armed: int = -1
 var sd_pointer: int = -1
 var sd_arm_origin: Vector2 = Vector2.ZERO
@@ -142,7 +141,6 @@ func _ready() -> void:
 
 func reset() -> void:
 	sd_cancel()
-	sd_charges = 3
 	sd_mix = 0.0
 	sd_flash = 0.0
 	sd_message_left = 0.0
@@ -1318,7 +1316,7 @@ func sd_ground() -> float:
 	return ground
 
 func sd_begin() -> bool:
-	if not super_dash_enabled or sd_state != 0 or sd_charges <= 0 or not sd_allowed(): return false
+	if not super_dash_enabled or sd_state != 0 or not sd_allowed(): return false
 	if held != null or held_wall >= 0:
 		sd_notice("SOLTE O OBJETO PRIMEIRO")
 		return false
@@ -1424,7 +1422,6 @@ func sd_input(event: InputEvent) -> bool:
 func sd_slam() -> void:
 	# Leave a tiny separation from the expanded floor before tracing upward.
 	pos.y = maxf(PLAYER_R, pos.y - 0.5)
-	sd_charges -= 1
 	vel = Vector2.ZERO
 	fast_flight = false
 	sd_flash = 0.85
