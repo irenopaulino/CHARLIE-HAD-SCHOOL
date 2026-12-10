@@ -22,6 +22,8 @@ var swipe_aim: Vector2 = Vector2.ZERO
 var key_grip: bool = false
 var command_gesture: bool = false
 var smash_contacts: Dictionary = {}
+var smash_wall_contacts: Dictionary = {}
+var grip_aim: Vector2 = Vector2.RIGHT
 const SMASH_MIN_SPEED: float = 600.0
 const GOLD = Color("ffc079")
 
@@ -37,6 +39,7 @@ func reset() -> void:
 	blast_waves.clear()
 	streaks.clear()
 	smash_contacts.clear()
+	smash_wall_contacts.clear()
 
 func holding() -> bool:
 	return (game.held != null and game.held.alive) or (game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive) or not held_wreck.is_empty()
@@ -53,6 +56,7 @@ func note(value: String) -> void:
 
 func direction(use_swipe: bool = true) -> Vector2:
 	if use_swipe and swipe_aim != Vector2.ZERO: return swipe_aim
+	if use_swipe and command_gesture: return grip_aim
 	var right: Vector2 = game.joy(game.right_id)
 	if right.length() > 0.12: return right.normalized()
 	var left: Vector2 = game.joy(game.left_id)
@@ -70,6 +74,7 @@ func clear_gesture() -> void:
 func begin_grip() -> void:
 	# Ownership of a gesture is fixed at its beginning. Acquisition release
 	# latches the payload; only a later gesture can drop or throw it.
+	grip_aim = direction(false)
 	command_gesture = holding()
 	if not command_gesture: toggle()
 
@@ -90,8 +95,9 @@ func press(id: int, point: Vector2) -> void:
 
 func drag(id: int, point: Vector2) -> void:
 	if touch_id != id or not command_gesture: return
-	var offset: Vector2 = point - touch_start
-	swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
+	var offset: Vector2 = (point - touch_start) / maxf(game.presentation_controls,0.01)
+	# Preserve the last intentional direction even if the finger returns to neutral.
+	if offset.length() >= SWIPE_MIN: swipe_aim = offset.normalized()
 
 func release(id: int, point: Vector2, canceled: bool = false) -> void:
 	if touch_id != id: return
@@ -106,13 +112,17 @@ func keyboard(pressed: bool) -> void:
 		swipe_aim = Vector2.ZERO
 		begin_grip()
 	elif not pressed and key_grip:
-		if command_gesture:
-			var offset: Vector2 = game.get_global_mouse_position() - touch_start
-			swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
+		keyboard_motion(game.get_global_mouse_position())
 		end_grip(false)
+
+func keyboard_motion(point: Vector2) -> void:
+	if not key_grip or not command_gesture: return
+	var offset: Vector2 = point-touch_start
+	if offset.length() >= SWIPE_MIN: swipe_aim = offset.normalized()
 
 func drop() -> void:
 	smash_contacts.clear()
+	smash_wall_contacts.clear()
 	if game.held != null:
 		game.held.stun = maxf(game.held.stun, 0.3)
 		game.held.vel = Vector2.ZERO
@@ -141,11 +151,13 @@ func visible(from: Vector2, to: Vector2, ignore: int = -1) -> bool:
 		if hit >= 0.0 and hit < length - 0.01: return false
 	return true
 
-func score(at: Vector2, aim: Vector2) -> float:
+func score(at: Vector2, aim: Vector2, radius: float = 0.0) -> float:
 	var offset: Vector2 = at - game.pos
 	var distance: float = offset.length()
+	# Keep original centre reach; rank the actual graspable surface and intention.
 	if distance > REACH: return INF
-	return distance + (1.0 - offset.normalized().dot(aim)) * 38.0
+	var alignment: float = offset.normalized().dot(aim) if distance > 0.001 else 1.0
+	return maxf(0.0,distance-minf(radius,35.0)*0.5)+(1.0-alignment)*55.0
 
 func candidate() -> Dictionary:
 	var aim: Vector2 = direction()
@@ -153,7 +165,7 @@ func candidate() -> Dictionary:
 	var cost: float = INF
 	for e in game.enemies:
 		if not e.alive or e.role == "magnetic" or not game.can_grab_target(e): continue
-		var value: float = score(e.pos, aim)
+		var value: float = score(e.pos, aim, e.radius)
 		if value < cost and visible(game.pos, e.pos):
 			cost = value
 			best = {"kind": "robot", "actor": e, "pos": e.pos, "radius": e.radius}
@@ -161,13 +173,13 @@ func candidate() -> Dictionary:
 		var w: Dictionary = game.walls[i]
 		if not w.alive or not w.movable or w.fixed or w.get("laser_only", false): continue
 		var at: Vector2 = w.rect.get_center()
-		var value: float = score(at, aim)
+		var value: float = score(at, aim, minf(w.rect.size.x,w.rect.size.y)*0.5)
 		if value < cost and visible(game.pos, at, i):
 			cost = value
 			best = {"kind": "object", "index": i, "pos": at, "radius": w.rect.size.length() * 0.5}
 	for w in game.wrecks:
 		if not w.get("grabbable", false): continue
-		var value: float = score(w.pos, aim)
+		var value: float = score(w.pos, aim, float(w.radius)*0.65)
 		if value < cost and visible(game.pos, w.pos):
 			cost = value
 			best = {"kind": "wreck", "wreck": w, "pos": w.pos, "radius": w.radius * 0.65}
@@ -175,7 +187,10 @@ func candidate() -> Dictionary:
 
 func launch_velocity(mass: float, base: float) -> Vector2:
 	var speed: float = base / pow(maxf(1.0, mass), 0.18)
-	return (direction() * speed + game.vel * 0.45).limit_length(MAX_SPEED)
+	var axis: Vector2 = direction()
+	# Inherit forward momentum only: a perpendicular dash never bends a deliberate throw.
+	var forward: float = maxf(0.0,game.vel.dot(axis))*0.45
+	return axis*minf(MAX_SPEED,speed+forward)
 
 func release_fx(at: Vector2, velocity: Vector2, mass: float) -> void:
 	var dir: Vector2 = velocity.normalized()
@@ -188,7 +203,9 @@ func release_fx(at: Vector2, velocity: Vector2, mass: float) -> void:
 	note("ARREMESSO")
 
 func toggle() -> void:
-	if holding(): smash_contacts.clear()
+	if holding():
+		smash_contacts.clear()
+		smash_wall_contacts.clear()
 	if game.held != null:
 		var actor = game.held
 		game.held = null
@@ -230,6 +247,7 @@ func toggle() -> void:
 # Shared acquisition preserves the approved tap/hold/release behavior.
 func acquire(picked: Dictionary) -> void:
 	smash_contacts.clear()
+	smash_wall_contacts.clear()
 	match picked.kind:
 		"robot":
 			game.held = picked.actor
@@ -419,6 +437,66 @@ func smash_step(before: Dictionary, player_motion: Vector2) -> void:
 			e.attack_windup = 0.0
 		note("SMASH")
 
+# Forward load is an actual ram. Sweep its projected translation before carry()
+# chooses a safe pose. Never grant damage to a cosmetic swing or beyond a solid face.
+func ram_walls(before: Dictionary, player_motion: Vector2, damaged_walls: Dictionary) -> void:
+	if before.is_empty() or not holding():
+		smash_wall_contacts.clear()
+		return
+	var half: Vector2 = before.half
+	var start: Vector2 = before.pos
+	for index in smash_wall_contacts.keys():
+		if index >= game.walls.size() or not game.walls[index].alive or not expanded(game.walls[index],half).grow(12.0).has_point(start):
+			smash_wall_contacts.erase(index)
+	if not game.boost or game.vel.length()<SMASH_MIN_SPEED or player_motion.length_squared()<0.000001: return
+	var axis: Vector2 = player_motion.normalized()
+	var forward: Vector2 = start-(game.pos-player_motion)
+	if forward.length_squared()<1.0 or forward.normalized().dot(axis)<0.75: return
+	var remaining: Vector2 = player_motion
+	for iteration in range(6):
+		if remaining.length_squared()<0.000001: break
+		var fraction: float = 2.0
+		var hit_index: int = -1
+		var normal: Vector2 = Vector2.ZERO
+		for k in range(2):
+			if absf(remaining[k])<0.000001: continue
+			var limit: float = (game.world_size.x if k==0 else game.world_floor)-half[k] if remaining[k]>0.0 else half[k]
+			var edge: float = (limit-start[k])/remaining[k]
+			if edge>=-0.0001 and edge<=1.0 and edge<fraction:
+				fraction=maxf(0.0,edge)
+				hit_index=-1
+		for index in range(game.walls.size()):
+			if index==int(before.wall): continue
+			var wall: Dictionary = game.walls[index]
+			if not wall.alive or wall.flying: continue
+			var hit: Vector3 = game.player_wall_hit(start,remaining,expanded(wall,half))
+			if hit.x<=1.0 and hit.x<fraction:
+				fraction=hit.x
+				hit_index=index
+				normal=Vector2(hit.y,hit.z)
+		if hit_index<0: break
+		var wall: Dictionary = game.walls[hit_index]
+		# Fixed or laser-only geometry always stops the ram; no damage behind it.
+		if wall.fixed or wall.get("laser_only",false): break
+		if damaged_walls.has(hit_index) or smash_wall_contacts.has(hit_index): break
+		var normal_speed: float = maxf(0.0,-game.vel.dot(normal))
+		if normal_speed<SMASH_MIN_SPEED: break
+		smash_wall_contacts[hit_index]=true
+		damaged_walls[hit_index]=true
+		var contact_at: Vector2 = start+remaining*fraction
+		var extent: float = maxf(half.x,half.y)
+		wall.hp -= smash_damage(normal_speed,float(before.mass),extent)
+		if wall.hp<=0.0:
+			game.break_wall(wall,axis,normal_speed)
+			blast(contact_at,BALLISTIC_SPEED*clampf(normal_speed/game.meteor_speed,0.25,1.0),before.mass,extent,axis,wall.material)
+			note("SMASH")
+			start=contact_at
+			remaining*=1.0-fraction
+		else:
+			contact(contact_at,normal_speed,before.mass,axis,null,wall.material)
+			note("SMASH")
+			break
+
 # Earliest swept contact. Solid geometry wins ties against robots.
 func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: int, hits: Dictionary) -> Dictionary:
 	var result: Dictionary = {"fraction": 2.0, "kind": "", "normal": Vector2.ZERO}
@@ -443,7 +521,13 @@ func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: 
 	for e in game.enemies:
 		if not e.alive or e == source or e == game.held or hits.has(e.get_instance_id()): continue
 		if e.role != "magnetic" and e.impact_lock > 0.0: continue
-		var hit: float = game.ray_circle(start, motion / length, e.pos, e.radius + maxf(half.x, half.y), length)
+		var hit: float
+		if source_wall >= 0:
+			# Rectangular modules use separate horizontal/vertical extents.
+			var bounds := Rect2(e.pos-half-Vector2.ONE*e.radius,(half+Vector2.ONE*e.radius)*2.0)
+			hit = game.ray_rect(start,motion/length,bounds,length)
+		else:
+			hit = game.ray_circle(start,motion/length,e.pos,e.radius+maxf(half.x,half.y),length)
 		if hit >= 0.0 and hit / length < result.fraction:
 			var normal: Vector2 = (start + motion * (hit / length) - e.pos).normalized()
 			if normal == Vector2.ZERO: normal = -motion.normalized()
@@ -590,7 +674,12 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 	return {"pos": at, "vel": v, "damage": self_damage, "hard_stop": hard_stop}
 
 func flights(dt: float) -> void:
+	# Snapshot at tick start: newly launched victims become projectiles next tick,
+	# regardless of their position in the enemies array.
+	var active_actors: Array = []
 	for e in game.enemies:
+		if e.alive and e != game.held and e.throw_active: active_actors.append(e)
+	for e in active_actors:
 		if not e.alive or e == game.held or not e.throw_active: continue
 		if e.hit_pause > 0.0001:
 			e.hit_pause = maxf(0.0, e.hit_pause - dt)
@@ -615,13 +704,15 @@ func flights(dt: float) -> void:
 		w.throw_hits = hits
 		w.rect = Rect2(result.pos - half, w.rect.size)
 		w.vel = result.vel
-		if result.hard_stop:
-			game.break_wall(w, v.normalized(), v.length())
+		# Collateral wear is gradual; hard impacts still shatter modules as before.
+		w.hp -= float(result.damage)*0.12
+		if result.hard_stop or w.hp<=0.0:
+			game.break_wall(w,v.normalized(),v.length())
 		elif w.vel.length() < 100.0 and w.rect.end.y >= game.world_floor - 1.0:
 			w.flying = false
 			w.vel = Vector2.ZERO
 	for w in game.wrecks.duplicate():
-		if not w.get("throw_active", false): continue
+		if not w.get("throw_active", false) or (not held_wreck.is_empty() and is_same(w,held_wreck)): continue
 		var v: Vector2 = (w.vel + Vector2(0.0, 720.0 * dt)) * exp(-dt * 0.45)
 		var hits: Dictionary = w.get("throw_hits", {})
 		var result: Dictionary = flight(w.pos, v, Vector2.ONE * float(w.radius) * 0.65, w.mass, dt, null, -1, hits)
@@ -629,7 +720,9 @@ func flights(dt: float) -> void:
 		w.vel = result.vel
 		w.throw_hits = hits
 		w.angle += w.spin * dt
-		if w.vel.length() < MIN_HIT: w.throw_active = false
+		if w.vel.length() < MIN_HIT:
+			w.throw_active = false
+			w.throw_hits = {}
 
 func draw_feedback() -> void:
 	var at: Vector2 = Vector2.ZERO

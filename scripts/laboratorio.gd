@@ -754,8 +754,9 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	# Record the mouse flick on motion, including gestures returning to the origin.
-	if event is InputEventMouseMotion and laser_mouse_gesture:
-		laser_mouse_sample(event.position)
+	if event is InputEventMouseMotion:
+		sf.keyboard_motion(event.position)
+		if laser_mouse_gesture: laser_mouse_sample(event.position)
 	# Finish a captured mouse gesture before any UI can steal its release.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and laser_mouse_gesture:
 		laser_mouse_sample(event.position)
@@ -1079,10 +1080,12 @@ func _physics_process(delta: float) -> void:
 		var payload_before: Dictionary = sf.payload()
 		step_motion = move_player_surface_step(step_motion, contacts, damaged_walls)
 		if sf.holding():
+			sf.ram_walls(payload_before,pos-prior,damaged_walls)
 			sf.carry()
 			sf.smash_step(payload_before, pos - prior)
 		else:
 			sf.smash_contacts.clear()
+			sf.smash_wall_contacts.clear()
 		if pos.distance_squared_to(prior) <= 0.000001:
 			if step_motion.length_squared() <= 0.000001: break
 			continue
@@ -2882,6 +2885,10 @@ func _notification(what: int) -> void:
 		presentation_pressed_choice = -1
 		clear_laser_gestures()
 		clear_electric_gestures()
+		if sf.touch_id >= 0:
+			touch_positions.erase(sf.touch_id)
+			touch_origins.erase(sf.touch_id)
+		sf.clear_gesture()
 		if laser_id >= 0:
 			touch_positions.erase(laser_id)
 			touch_origins.erase(laser_id)

@@ -956,6 +956,66 @@ func run() -> void:
 	game.reset()
 	game.enemies.clear()
 	game.walls.clear()
+	game.pos=Vector2(500,400)
+	game.aim=Vector2.RIGHT
+	var grip_robot=Alvo.new(Vector2(570,400),0)
+	grip_robot.hp=1000.0
+	game.enemies.append(grip_robot)
+	var grip_point: Vector2=game.button_center(2)
+	touch(game,9,grip_point,true)
+	touch(game,9,grip_point,false)
+	touch(game,9,grip_point,true)
+	drag(game,9,grip_point+Vector2(0,-25)*game.presentation_controls)
+	drag(game,9,grip_point)
+	game.vel=Vector2.RIGHT*4500.0
+	touch(game,9,grip_point,false)
+	check(grip_robot.throw_active and absf(grip_robot.vel.x)<0.001 and grip_robot.vel.y<-17000.0,"grab flick survives return and perpendicular dash cannot bend throw")
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos=Vector2(500,400)
+	game.aim=Vector2.RIGHT
+	var ram_robot=Alvo.new(Vector2(565,400),2)
+	ram_robot.hp=1000.0
+	game.enemies.append(ram_robot)
+	game.toggle_grab()
+	var ram_before: Dictionary=game.sf.payload()
+	var wall_x: float=Vector2(ram_before.pos).x+Vector2(ram_before.half).x+5.0
+	game.add_wall(Rect2(wall_x,320,15,160),2)
+	game.boost=true
+	game.vel=Vector2.RIGHT*4500.0
+	game.pos+=Vector2(9,0)
+	game.sf.ram_walls(ram_before,Vector2(9,0),{})
+	check(not game.walls[0].alive and game.held==ram_robot and ram_robot.hp==1000.0,"actual carried load breaks wall before Charlie without consuming payload")
+	game.walls.clear()
+	game.sf.smash_wall_contacts.clear()
+	game.structure(Rect2(wall_x,320,5,160))
+	game.add_wall(Rect2(wall_x+6,320,8,160),0)
+	game.sf.ram_walls(ram_before,Vector2(9,0),{})
+	check(game.walls[0].alive and game.walls[1].hp==game.walls[1].max,"ram stops at fixed wall and cannot damage behind")
+	game.walls.clear()
+	game.sf.smash_wall_contacts.clear()
+	game.add_wall(Rect2(wall_x,320,15,160),2)
+	game.walls[0].laser_only=true
+	game.sf.ram_walls(ram_before,Vector2(9,0),{})
+	check(game.walls[0].hp==game.walls[0].max,"carried ram cannot damage thermal barrier")
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos=Vector2(500,400)
+	var source_actor=Alvo.new(Vector2(600,400),2)
+	source_actor.hp=2000.0
+	source_actor.throw_active=true
+	source_actor.vel=Vector2.RIGHT*18000.0
+	var next_actor=Alvo.new(Vector2(730,400),2)
+	next_actor.hp=2000.0
+	game.enemies.assign([source_actor,next_actor])
+	var target_start: Vector2=next_actor.pos
+	game.sf.flights(DT)
+	check(next_actor.throw_active and next_actor.pos==target_start,"chain launch starts next tick regardless of array order")
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
 	game.bullets.clear()
 	game.pos=Vector2(600,400)
 	game.aim=Vector2.RIGHT
