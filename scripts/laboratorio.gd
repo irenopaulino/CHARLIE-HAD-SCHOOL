@@ -749,6 +749,15 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 			normal = Vector2(hit.y, hit.z)
 			hit_wall = index
 			key = "wall:%d:%d:%d" % [index, int(normal.x), int(normal.y)]
+		# Armed grip takes precedence over destroying a grabbable element.
+		if boost and sf.wants_dash_capture():
+			var grabbed: Dictionary = sf.dash_capture(pos, remaining, fraction, hit_wall)
+			if not grabbed.is_empty():
+				var capture_fraction: float = grabbed.fraction
+				pos += remaining * capture_fraction
+				remaining *= 1.0 - capture_fraction
+				sf.acquire(grabbed)
+				continue
 		if fraction > 1.0:
 			pos += remaining
 			break

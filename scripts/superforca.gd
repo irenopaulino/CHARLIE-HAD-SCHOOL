@@ -20,6 +20,8 @@ var touch_id: int = -1
 var touch_start: Vector2 = Vector2.ZERO
 var swipe_aim: Vector2 = Vector2.ZERO
 var key_grip: bool = false
+var capture_prepared: bool = false
+var cancel_gesture: bool = false
 const GOLD = Color("ffc079")
 
 func reset() -> void:
@@ -36,6 +38,12 @@ func reset() -> void:
 
 func holding() -> bool:
 	return (game.held != null and game.held.alive) or (game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive) or not held_wreck.is_empty()
+
+func armed() -> bool:
+	return not cancel_gesture and (capture_prepared or touch_id >= 0 or key_grip)
+
+func wants_dash_capture() -> bool:
+	return armed() and not holding()
 
 func note(value: String) -> void:
 	message = value
@@ -55,35 +63,55 @@ func clear_gesture() -> void:
 	touch_start = Vector2.ZERO
 	swipe_aim = Vector2.ZERO
 	key_grip = false
+	capture_prepared = false
+	cancel_gesture = false
+
+func begin_grip() -> void:
+	# A second tap with no load cancels the prepared mode, not a new grab.
+	if capture_prepared and not holding():
+		capture_prepared = false
+		cancel_gesture = true
+		note("CAPTURA CANCELADA")
+		return
+	if not holding(): toggle()
+
+func end_grip(canceled: bool) -> void:
+	# Empty tap prepares capture so the same thumb can return to the meteor stick.
+	# A normal hold/release with a load still launches on release.
+	var prepare: bool = not canceled and not cancel_gesture and not holding()
+	if holding():
+		if canceled: drop()
+		else: toggle()
+	clear_gesture()
+	capture_prepared = prepare
+	if prepare: note("CAPTURA PRONTA - USE DASH")
 
 func press(id: int, point: Vector2) -> void:
 	if touch_id >= 0 or key_grip: return
 	touch_id = id
 	touch_start = point
 	swipe_aim = Vector2.ZERO
-	if not holding(): toggle()
+	cancel_gesture = false
+	begin_grip()
 
 func drag(id: int, point: Vector2) -> void:
-	if touch_id != id: return
+	if touch_id != id or cancel_gesture: return
 	var offset: Vector2 = point - touch_start
 	swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
 
 func release(id: int, point: Vector2, canceled: bool = false) -> void:
 	if touch_id != id: return
 	drag(id, point)
-	if holding():
-		if canceled: drop()
-		else: toggle()
-	clear_gesture()
+	end_grip(canceled)
 
 func keyboard(pressed: bool) -> void:
 	if touch_id >= 0: return
 	if pressed and not key_grip:
 		key_grip = true
-		if not holding(): toggle()
+		cancel_gesture = false
+		begin_grip()
 	elif not pressed and key_grip:
-		if holding(): toggle()
-		key_grip = false
+		end_grip(false)
 
 func drop() -> void:
 	if game.held != null:
@@ -192,8 +220,12 @@ func toggle() -> void:
 		return
 	var picked: Dictionary = candidate()
 	if picked.is_empty():
-		note("SEM ALVO AO ALCANCE")
+		note("DASH PARA CAPTURAR" if armed() else "SEM ALVO AO ALCANCE")
 		return
+	acquire(picked)
+
+# Shared acquisition preserves the approved tap/hold/release behavior.
+func acquire(picked: Dictionary) -> void:
 	match picked.kind:
 		"robot":
 			game.held = picked.actor
@@ -217,6 +249,45 @@ func toggle() -> void:
 	game.haptic(0.48)
 	note("ROBO AGARRADO" if picked.kind == "robot" else ("CARCACA AGARRADA" if picked.kind == "wreck" else "OBJETO AGARRADO"))
 	carry()
+
+# Evaluate real swept contact before the ordinary dash applies damage.
+# No attraction, teleport of Charlie, or steering changes.
+func dash_capture(start: Vector2, motion: Vector2, surface_fraction: float, surface_wall: int) -> Dictionary:
+	if not wants_dash_capture() or motion.length_squared() <= 0.000001: return {}
+	var distance: float = motion.length()
+	var axis: Vector2 = motion / distance
+	var limit: float = minf(1.0, surface_fraction) * distance
+	var best: Dictionary = {}
+	var closest: float = limit + 0.0001
+	var blocker: float = INF
+	for e in game.enemies:
+		if not e.alive or e == game.held: continue
+		var at: float = game.ray_circle(start, axis, e.pos, e.radius + game.PLAYER_R, limit)
+		if at < 0.0: continue
+		if e.role == "magnetic" or not game.can_grab_target(e):
+			if e.role == "magnetic" or e.impact_lock <= 0.0:
+				blocker = minf(blocker, at)
+			continue
+		if at < closest and visible(start + axis * at, e.pos):
+			closest = at
+			best = {"kind": "robot", "actor": e, "pos": e.pos, "radius": e.radius}
+	if surface_wall >= 0 and surface_fraction <= 1.0:
+		var w: Dictionary = game.walls[surface_wall]
+		var at: float = surface_fraction * distance
+		if at <= closest and w.alive and w.movable and not w.fixed and not w.get("laser_only", false):
+			closest = at
+			best = {"kind": "object", "index": surface_wall, "pos": w.rect.get_center(), "radius": w.rect.size.length() * 0.5}
+	for w in game.wrecks:
+		if not w.get("grabbable", false): continue
+		var radius: float = float(w.radius) * 0.65
+		var at: float = game.ray_circle(start, axis, w.pos, radius + game.PLAYER_R, limit)
+		if at >= 0.0 and at < closest and visible(start + axis * at, w.pos):
+			closest = at
+			best = {"kind": "wreck", "wreck": w, "pos": w.pos, "radius": radius}
+	if best.is_empty() or blocker <= closest: return {}
+	if surface_fraction <= 1.0 and best.kind != "object" and closest >= limit - 0.0001: return {}
+	best.fraction = clampf(closest / distance, 0.0, 1.0)
+	return best
 
 func expanded(w: Dictionary, half: Vector2) -> Rect2:
 	return Rect2(w.rect.position - half, w.rect.size + half * 2.0)

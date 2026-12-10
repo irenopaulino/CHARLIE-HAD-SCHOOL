@@ -398,6 +398,86 @@ func run() -> void:
 	check(game.walls[plate].alive and game.walls[plate].hp == plate_hp, "throw preserves laser-only barrier")
 	game.reset()
 	check(not game.sf.holding() and game.wrecks.is_empty(), "reset clears superstrength payloads")
+	# Armed grab and meteor use independent input and actual swept contact.
+	for sequential in [false, true]:
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.segmented_dash = sequential
+		game.pos = Vector2(500, 400)
+		game.aim = Vector2.RIGHT
+		var dash_robot = Alvo.new(Vector2(710, 400), 0)
+		dash_robot.attack = 100.0
+		dash_robot.region = Rect2(50, 50, 2000, 800)
+		game.enemies.append(dash_robot)
+		touch(game, 9, grab_at, true)
+		check(game.sf.wants_dash_capture() and not game.sf.holding(), "empty grab press arms capture")
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(66, 0))
+		game.vel = Vector2.RIGHT * game.meteor_speed
+		for i in range(9): game._physics_process(DT)
+		check(game.held == dash_robot and dash_robot.alive and dash_robot.hp == dash_robot.max_hp, "armed dash captures robot before damage")
+		check(game.boost and game.vel.x > 1000.0 and not game.segment_wait and game.dash_travel_protected, "capture retains dash momentum and normal travel protection")
+		touch(game, 9, grab_at, false)
+		check(dash_robot.throw_active and dash_robot.vel.x >= 17000.0 and not game.sf.holding(), "release while dashing launches ballistic payload")
+		check(game.right_id == 2 and game.sf.touch_id == -1, "release leaves dash touch independent")
+		touch(game, 2, right, false)
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.segmented_dash = sequential
+		game.pos = Vector2(500, 400)
+		game.aim = Vector2.RIGHT
+		game.add_wall(Rect2(700, 380, 30, 40), 0, true)
+		touch(game, 9, grab_at, true)
+		touch(game, 9, grab_at, false)
+		check(game.sf.capture_prepared and game.sf.touch_id == -1, "empty tap prepares grab with free thumb")
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(66, 0))
+		game.vel = Vector2.RIGHT * game.meteor_speed
+		for i in range(8): game._physics_process(DT)
+		check(game.held_wall == 0 and game.walls[0].alive and game.walls[0].hp == game.walls[0].max, "prepared dash grabs movable module before destruction")
+		touch(game, 2, right, false)
+		touch(game, 9, grab_at, true)
+		touch(game, 9, grab_at, false)
+		check(game.walls[0].flying and game.walls[0].vel.x > 12000.0 and not game.sf.holding() and not game.sf.armed(), "next tap throws prepared payload without rearms")
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.segmented_dash = sequential
+		game.pos = Vector2(500, 400)
+		game.aim = Vector2.RIGHT
+		var behind_wall = Alvo.new(Vector2(730, 400), 0)
+		behind_wall.attack = 100.0
+		behind_wall.region = Rect2(50, 50, 2000, 800)
+		game.enemies.append(behind_wall)
+		game.structure(Rect2(650, 300, 20, 220))
+		touch(game, 9, grab_at, true)
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(66, 0))
+		game.vel = Vector2.RIGHT * game.meteor_speed
+		for i in range(10): game._physics_process(DT)
+		check(not game.sf.holding() and behind_wall.alive and game.walls[0].alive and game.pos.x <= 650.0 - game.PLAYER_R + 0.05, "armed dash cannot grab through fixed barrier")
+		touch(game, 9, grab_at, false)
+		touch(game, 2, right, false)
+		touch(game, 9, grab_at, true)
+		touch(game, 9, grab_at, false)
+		check(not game.sf.armed(), "second empty tap cancels prepared capture")
+		game.reset()
+		game.enemies.clear()
+		game.walls.clear()
+		game.segmented_dash = sequential
+		game.pos = Vector2(500, 400)
+		game.aim = Vector2.RIGHT
+		game.add_wall(Rect2(700, 380, 30, 40), 0, true)
+		touch(game, 2, right, true)
+		drag(game, 2, right + Vector2(66, 0))
+		game.vel = Vector2.RIGHT * game.meteor_speed
+		for i in range(8): game._physics_process(DT)
+		check(not game.walls[0].alive and not game.sf.holding(), "ordinary dash still destroys same module without grab")
+		touch(game, 2, right, false)
+	game.segmented_dash = false
+	game.reset()
 	# Experimental Super Dash: isolated state, selection, collision and damage.
 	game.reset()
 	game.enemies.clear()
