@@ -111,7 +111,9 @@ const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
 const SD_DRAG_GAIN: float = 6.0 # virtual mouse units per logical touch unit
 # Spatial anti-jitter in finger coordinates, never time smoothing.
-const SD_DRAG_JITTER: float = 3.2
+const SD_DRAG_CURVE_EVIDENCE: float = 5.5
+const SD_DRAG_AXIS_ADAPT: float = 0.55
+const SD_DRAG_REVERSE: float = 2.5
 const SD_DRAG_REST: float = 2.0
 const SD_DRAG_MICRO: float = 0.65
 const SD_DRAG_FAST: float = 4.0
@@ -126,6 +128,8 @@ var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
 var sd_drag_axis: Vector2 = Vector2.ZERO
 var sd_drag_residual: Vector2 = Vector2.ZERO
+var sd_drag_last_side: float = 0.0
+var sd_drag_turn_evidence: float = 0.0
 # Only the unconfirmed freehand stroke; confirmed route is sd_targets.
 var sd_stroke: PackedVector2Array = PackedVector2Array()
 var sd_ghost_frames: Array[Dictionary] = []
@@ -1814,20 +1818,20 @@ func sd_stroke_screen_points() -> PackedVector2Array:
 func sd_reset_drag_filter() -> void:
 	sd_drag_axis = Vector2.ZERO
 	sd_drag_residual = Vector2.ZERO
+	sd_drag_last_side = 0.0
+	sd_drag_turn_evidence = 0.0
 
 func sd_filter_drag(delta: Vector2) -> Vector2:
 	if delta.length_squared() <= 0.000001: return Vector2.ZERO
-	# Keep the stronger corridor active even in fast forward drags.
-	# Only unmistakable turns/reversals bypass it; no angular quantization.
+	# Unmistakable deliberate turns stay immediate, with no target dependence.
 	if delta.length() >= SD_DRAG_FAST:
 		var direction: Vector2 = delta.normalized()
 		if sd_drag_axis == Vector2.ZERO or direction.dot(sd_drag_axis) < SD_DRAG_TURN_DOT:
+			sd_reset_drag_filter()
 			sd_drag_axis = direction
-			sd_drag_residual = Vector2.ZERO
 			return delta
 	var pending: Vector2 = sd_drag_residual + delta
 	if sd_drag_axis == Vector2.ZERO:
-		# Suppress resting oscillations; slow purposeful input accumulates.
 		if pending.length() <= SD_DRAG_REST:
 			sd_drag_residual = pending
 			return Vector2.ZERO
@@ -1835,18 +1839,31 @@ func sd_filter_drag(delta: Vector2) -> Vector2:
 		sd_drag_residual = Vector2.ZERO
 		return pending
 	var along: float = pending.dot(sd_drag_axis)
-	var lateral: Vector2 = pending - sd_drag_axis * along
-	# Sustained lateral motion or a real reversal breaks the corridor at once.
-	# The residual is bounded spatially, so gentle curves never get locked out.
-	if lateral.length() > SD_DRAG_JITTER or along < -SD_DRAG_JITTER:
+	var normal: Vector2 = sd_drag_axis.orthogonal()
+	var side: float = delta.dot(normal)
+	if along < -SD_DRAG_REVERSE:
+		sd_reset_drag_filter()
 		sd_drag_axis = pending.normalized()
-		sd_drag_residual = Vector2.ZERO
 		return pending
-	if along <= SD_DRAG_MICRO:
-		sd_drag_residual = pending
-		return Vector2.ZERO
-	var accepted: Vector2 = sd_drag_axis * along
-	sd_drag_residual = lateral
+	# Alternating lateral deviations cancel, even outside V15's corridor.
+	# Consistent lateral intent gradually restores the actual turning angle.
+	# There is no accumulated sideways displacement to dump in a single jump.
+	if absf(side) <= 0.001:
+		sd_drag_last_side = 0.0
+		sd_drag_turn_evidence = 0.0
+	else:
+		if sd_drag_last_side * side > 0.0:
+			sd_drag_turn_evidence = minf(SD_DRAG_CURVE_EVIDENCE, sd_drag_turn_evidence + absf(side))
+		else:
+			sd_drag_turn_evidence = 0.0
+		sd_drag_last_side = side
+	var weight: float = smoothstep(0.0, SD_DRAG_CURVE_EVIDENCE, sd_drag_turn_evidence)
+	var forward: float = along if along > SD_DRAG_MICRO else 0.0
+	var accepted: Vector2 = sd_drag_axis * forward + normal * side * weight
+	# Keep only subthreshold longitudinal precision input, never lateral debt.
+	sd_drag_residual = sd_drag_axis * (along - forward)
+	if weight > 0.001 and accepted.length_squared() > 0.000001:
+		sd_drag_axis = sd_drag_axis.lerp(delta.normalized(), SD_DRAG_AXIS_ADAPT * weight).normalized()
 	return accepted
 
 func sd_move_tip(delta: Vector2) -> void:

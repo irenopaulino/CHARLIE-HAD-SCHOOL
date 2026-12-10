@@ -303,7 +303,7 @@ func run() -> void:
 	check(stable_sum.distance_to(Vector2(12, 0)) < 0.01, "strong lateral vibration suppressed without slowing forward motion")
 	var fast_sum: Vector2 = Vector2.ZERO
 	for i in range(8):
-		fast_sum += game.sd_filter_drag(Vector2(8.0, 2.8 if i % 2 == 0 else -2.8))
+		fast_sum += game.sd_filter_drag(Vector2(8.0, 4.5 if i % 2 == 0 else -4.5))
 	check(fast_sum.distance_to(Vector2(64, 0)) < 0.01, "strong stabilization remains active on fast sweeps")
 	check(game.sd_filter_drag(Vector2(0, 5)).is_equal_approx(Vector2(0, 5)), "deliberate right-angle turn is immediate")
 	check(game.sd_filter_drag(Vector2(0, -5)).is_equal_approx(Vector2(0, -5)), "large reversal is immediate")
@@ -317,9 +317,26 @@ func run() -> void:
 	game.sd_reset_drag_filter()
 	game.sd_filter_drag(Vector2(5, 0))
 	var curve_step: Vector2 = Vector2.ZERO
-	for i in range(10):
+	for i in range(20):
 		curve_step += game.sd_filter_drag(Vector2(1, 0.4))
-	check(curve_step.y > 3.2, "accumulated deliberate gentle curve leaves the stronger corridor")
+	check(curve_step.y > 3.2, "consistent gentle curve progressively restores lateral movement")
+	# A sampled circular arc must produce intermediate angles, not a staircase
+	# of straight runs followed by accumulated sideways jumps.
+	game.sd_reset_drag_filter()
+	game.sd_filter_drag(Vector2(5, 0))
+	var prior_curve_angle: float = 0.0
+	var max_curve_turn: float = 0.0
+	var curve_angles: Array[float] = []
+	for i in range(30):
+		var sample: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(float(i) * 5.0)) * 3.0
+		var filtered: Vector2 = game.sd_filter_drag(sample)
+		if filtered.length_squared() <= 0.000001: continue
+		var angle: float = filtered.angle()
+		max_curve_turn = maxf(max_curve_turn, absf(wrapf(angle - prior_curve_angle, -PI, PI)))
+		curve_angles.append(angle)
+		prior_curve_angle = angle
+	check(curve_angles.size() == 30 and max_curve_turn < deg_to_rad(15.0), "continuous curve has no abrupt square corners")
+	check(absf(prior_curve_angle - deg_to_rad(145.0)) < deg_to_rad(5.0), "adaptive axis follows sustained arbitrary curvature")
 	game.sd_reset_drag_filter()
 	var precision_sum: Vector2 = Vector2.ZERO
 	for i in range(4):
