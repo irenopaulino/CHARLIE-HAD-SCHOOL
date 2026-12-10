@@ -29,6 +29,9 @@ var role: String = ""
 # Persistent thermal latch for the authored two-power challenge.
 var seal_hp: float = 0.0
 var encounter: int = -1
+# Authored formation metadata; no references to other actors are retained.
+var squad_id: int = -1
+var squad_slot: int = -1
 var region: Rect2 = Rect2()
 
 func _init(p: Vector2, k: int) -> void:

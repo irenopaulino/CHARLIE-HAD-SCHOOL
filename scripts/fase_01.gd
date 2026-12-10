@@ -17,6 +17,20 @@ const BOSS_HP: float = 2350.0
 const STAGE_TITLES := ["AVANCE ATE A PRIMEIRA ARENA", "DESTRUA OS ROBOS DA ARENA", "DESCA PELO BUNKER", "ELIMINE A RESISTENCIA DO BUNKER", "DESTRUA OS DOIS RELES", "DERROTE O COLOSSO", "ALCANCE A SAIDA", "FASE CONCLUIDA"]
 const A_WAVES := [[0, 0, 1, 1, 3, 0, 1, 2], [3, 3, 0, 1, 2, 2, 0, 1, 3, 0], [2, 2, 3, 3, 1, 0, 0, 3, 1, 2, 1, 0]]
 const B_WAVES := [[1, 0, 1, 2, 0, 3, 3, 1, 0, 0, 3, 0, 3], [2, 0, 3, 1, 2, 3, 0, 1, 3, 0, 2], [0, 3, 2, 2, 1, 1, 3, 0, 3, 2, 1, 0, 3]]
+# Each array is one squad: first index is its anchor, remaining indices are escorts.
+# Indexes refer to the existing authored wave, not global enemy list indices.
+const A_SQUADS := [
+	[[0,1,4],[7,2,3,5,6]],
+	[[0,1,2,3],[4,5,6,7,8,9]],
+	[[0,2,4,5],[1,3,6,7],[9,8,10,11]]
+]
+const B_SQUADS := [
+	[[3,0,1,2,4],[7,5,6,8],[9,10,11,12]],
+	[[0,1,2,3],[4,5,6,7],[10,8,9]],
+	[[2,0,1,4],[3,5,6,7],[9,8,10,11,12]]
+]
+const SQUAD_LINK_RANGE: float = 520.0
+const SQUAD_ATTACK_BONUS: float = 0.18
 var stage: int = 0
 var encounter_wave: int = 0
 var next_group: float = -1.0
@@ -190,6 +204,7 @@ func spawn_position(region: Rect2, kind: int, radius: float, index: int) -> Vect
 	return fallback
 
 func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -1) -> void:
+	var roster: Array = []
 	for i in range(kinds.size()):
 		var kind: int = int(kinds[i])
 		var e = Alvo.new(Vector2.ZERO, kind)
@@ -215,6 +230,21 @@ func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -
 		e.pos = spawn_position(region, kind, e.radius, i + encounter_wave * 3)
 		e.attack = 0.65 + float(i % 7) * 0.14
 		enemies.append(e)
+		roster.append(e)
+	# Intro and boss keep their previous behavior. Only arena waves receive formations.
+	if group in [1,3]:
+		assign_squads(roster,group,encounter_wave)
+
+func assign_squads(roster: Array, group: int, wave_index: int) -> void:
+	var plans: Array = A_SQUADS[wave_index] if group==1 else B_SQUADS[wave_index]
+	for i in range(plans.size()):
+		var members: Array = plans[i]
+		for slot in range(members.size()):
+			var index: int = int(members[slot])
+			if index<0 or index>=roster.size(): continue
+			var e = roster[index]
+			e.squad_id = group*100+wave_index*10+i
+			e.squad_slot = slot
 
 func spawn_arena_group() -> void:
 	if stage == 1:
@@ -330,7 +360,7 @@ func save_checkpoint() -> void:
 	var actors: Array[Dictionary] = []
 	for e in enemies:
 		if not e.alive: continue
-		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "seal_hp": e.seal_hp, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
+		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "seal_hp": e.seal_hp, "squad_id": e.squad_id, "squad_slot": e.squad_slot, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
 	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
 
 func restore_checkpoint() -> void:
@@ -354,6 +384,8 @@ func restore_checkpoint() -> void:
 		var e = Alvo.new(a.pos, a.kind)
 		e.role = a.role
 		e.seal_hp = float(a.get("seal_hp",0.0))
+		e.squad_id = int(a.get("squad_id",-1))
+		e.squad_slot = int(a.get("squad_slot",-1))
 		e.encounter = a.encounter
 		e.region = a.region
 		e.radius = a.radius
@@ -552,6 +584,45 @@ func enemy_air_separation(e) -> Vector2:
 			push += offset/distance*(comfort-distance)*2.0
 	return push.limit_length(45.0)
 
+func squad_anchor(e):
+	if e.squad_id<0 or e.squad_slot<=0: return null
+	for other in enemies:
+		if other==e or other.squad_id!=e.squad_id or other.squad_slot!=0 or other.encounter!=e.encounter: continue
+		if not other.alive or other==held or other.throw_active or other.stun>0.0 or other.hit_pause>0.0001: return null
+		# Once the thermal seal opens, do not delay the mandatory grasp challenge.
+		if other.role=="ram_guard" and other.seal_hp<=0.0: return null
+		if e.pos.distance_to(other.pos)>SQUAD_LINK_RANGE or line_blocked(e.pos,other.pos): return null
+		return other
+	return null
+
+func squad_formation_point(e, anchor) -> Vector2:
+	var radial: Vector2 = (pos-anchor.pos).normalized()
+	if radial==Vector2.ZERO: radial=Vector2.RIGHT
+	var tangent: Vector2 = radial.orthogonal()
+	var rank: int = maxi(0,e.squad_slot-1)
+	var side: float = -1.0 if rank%2==0 else 1.0
+	var row: float = floorf(float(rank)/2.0)
+	# Magnetic anchor remains in front; escorts sit behind or flank its real shield.
+	# Other anchors collect escorts on the near side for electrical chain opportunities.
+	var forward: float = -75.0-row*45.0 if anchor.role=="magnetic" else 65.0+row*35.0
+	var side_distance: float = 95.0+row*40.0
+	var point: Vector2 = anchor.pos+radial*forward+tangent*side*side_distance
+	var radius_vector: Vector2 = Vector2.ONE*float(e.radius)
+	return point.clamp(e.region.position+radius_vector,e.region.end-radius_vector)
+
+func squad_motion(e, individual: Vector2, speed: float, flying: bool) -> Vector2:
+	# Specialists retain their own readable behavior. Only ordinary escorts coordinate.
+	if e.role!="" or e.attack_windup>0.0 or e.stun>0.0: return individual
+	var anchor = squad_anchor(e)
+	if anchor==null or pos.distance_to(anchor.pos)>850.0: return individual
+	var point: Vector2 = squad_formation_point(e,anchor)
+	if line_blocked(e.pos,point): return individual
+	var correction: Vector2 = (point-e.pos).limit_length(speed)
+	if flying:
+		return individual.lerp(correction,0.55).limit_length(speed)
+	# Ground support stays grounded; formation never adds lift.
+	return Vector2(lerpf(individual.x,correction.x,0.35),individual.y)
+
 func enemy_motion_goal(e) -> Vector2:
 	var id: String = enemy_profile_id(e)
 	var profile: Dictionary = AI_PROFILES[id]
@@ -579,7 +650,7 @@ func enemy_motion_goal(e) -> Vector2:
 				offset = -radial*35.0
 		var desired: Vector2 = ((pursuit+offset).clamp(low,high)-e.pos).limit_length(speed)
 		if id in ["drone","interceptor"]: desired = (desired+enemy_air_separation(e)).limit_length(speed)
-		return desired
+		return squad_motion(e,desired,speed,true)
 	var dx: float = pursuit.x-e.pos.x
 	var stand_off: float = 0.0
 	match id:
@@ -592,7 +663,7 @@ func enemy_motion_goal(e) -> Vector2:
 	var horizontal: float = clampf(destination_x-e.pos.x,-speed,speed)
 	# Heavy units brace during their telegraphed shot; an opened guard remains catchable.
 	if e.attack_windup>0.0 and id in ["heavy","armored","guard_closed","guard_open"]: horizontal *= 0.18
-	return Vector2(horizontal,e.vel.y)
+	return squad_motion(e,Vector2(horizontal,e.vel.y),speed,false)
 
 func enemy_attack_direction(e, profile: Dictionary) -> Vector2:
 	var offset: Vector2 = pos-e.pos
@@ -614,6 +685,17 @@ func enemy_fire_profile(e, profile: Dictionary) -> void:
 	e.attack = float(profile.recovery)
 	e.attack_wait = 0.0
 	e.attack_windup = 0.0
+
+func squad_attack_priority(e, active: Array) -> float:
+	# A bounded tie-break only. Waiting time remains the primary arbitration.
+	var priority: float = e.attack_wait
+	if e.squad_id<0 or active.is_empty(): return priority
+	var direction: Vector2 = (e.pos-pos).normalized()
+	for other in active:
+		if other.squad_id<0 or other.squad_id==e.squad_id: return priority
+		var other_direction: Vector2 = (other.pos-pos).normalized()
+		if direction.dot(other_direction)>0.65: return priority
+	return priority+SQUAD_ATTACK_BONUS
 
 func update_enemies(dt: float) -> void:
 	if stage in [2,4,6]:
@@ -677,14 +759,24 @@ func update_enemies(dt: float) -> void:
 			ready.append(e)
 		else:
 			e.attack_wait = 0.0
-	# Longest eligible wait goes first: array order no longer monopolizes slots.
-	ready.sort_custom(func(a,b): return a.attack_wait>b.attack_wait)
-	for e in ready:
-		if preparing>=MAX_WINDUPS: break
+	# Fair wait dominates; near ties prefer a different squad and attack angle.
+	var active: Array = []
+	for e in enemies:
+		if e.alive and e.attack_windup>0.0: active.append(e)
+	while preparing<MAX_WINDUPS and not ready.is_empty():
+		var best_index: int = 0
+		var best_score: float = -INF
+		for i in range(ready.size()):
+			var score: float = squad_attack_priority(ready[i],active)
+			if score>best_score:
+				best_score=score
+				best_index=i
+		var e = ready.pop_at(best_index)
 		var profile: Dictionary = enemy_profile(e)
 		e.attack_aim = enemy_attack_direction(e,profile)
 		e.attack_windup = float(profile.windup)
 		e.attack_wait = 0.0
+		active.append(e)
 		preparing += 1
 
 func move_actor(e, dt: float) -> void:

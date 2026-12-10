@@ -517,6 +517,70 @@ func run() -> void:
 	hidden.pos=Vector2(1300,400)
 	game.update_enemies(DT)
 	check(hidden.attack_windup==0.0 and game.bullets.is_empty(),"offscreen move cancels existing windup")
+	# Authored squad membership, physical positioning and break conditions.
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos=Vector2(500,400)
+	var leader=Alvo.new(Vector2(700,400),3)
+	leader.role="magnetic"
+	leader.region=Rect2(50,50,2000,800)
+	leader.encounter=1
+	leader.squad_id=100
+	leader.squad_slot=0
+	var escort=Alvo.new(Vector2(840,480),0)
+	escort.region=leader.region
+	escort.encounter=1
+	escort.squad_id=100
+	escort.squad_slot=1
+	game.enemies.assign([leader,escort])
+	check(game.squad_anchor(escort)==leader,"ordinary escort finds live same-squad anchor")
+	var formation: Vector2=game.squad_formation_point(escort,leader)
+	check(formation.x>leader.pos.x and absf(formation.y-leader.pos.y)>50.0,"magnetic anchor shields flanking rear escort by position")
+	var individual=Vector2(-170,0)
+	var coordinated: Vector2=game.squad_motion(escort,individual,170.0,true)
+	check(not coordinated.is_equal_approx(individual) and coordinated.length()<=170.01,"formation steers within existing speed")
+	leader.stun=0.5
+	check(game.squad_motion(escort,individual,170.0,true)==individual,"stunned anchor releases escort to individual AI")
+	leader.stun=0.0
+	leader.alive=false
+	check(game.squad_anchor(escort)==null,"dead anchor releases formation")
+	leader.alive=true
+	game.structure(Rect2(765,300,8,300))
+	check(game.squad_anchor(escort)==null,"walls break formation link")
+	game.walls.clear()
+	leader.role="ram_guard"
+	leader.seal_hp=0.0
+	check(game.squad_anchor(escort)==null,"opened guard releases escorts for capture")
+	leader.role="magnetic"
+	escort.attack_wait=1.0
+	var cross=Alvo.new(Vector2(300,400),0)
+	cross.squad_id=101
+	cross.attack_wait=0.95
+	check(game.squad_attack_priority(cross,[leader])>game.squad_attack_priority(escort,[leader]),"near tie favors different squad and attack angle")
+	escort.attack_wait=1.3
+	check(game.squad_attack_priority(escort,[leader])>game.squad_attack_priority(cross,[leader]),"crossfire bonus cannot override prolonged waiting")
+	# Check every authored wave has complete unique membership and restore exact roster.
+	for group in [1,3]:
+		for wave_index in range(3):
+			var roster: Array=[]
+			var kinds: Array=game.A_WAVES[wave_index] if group==1 else game.B_WAVES[wave_index]
+			for kind in kinds: roster.append(Alvo.new(Vector2.ZERO,kind))
+			game.assign_squads(roster,group,wave_index)
+			var assigned: bool=true
+			var slots: Dictionary={}
+			for unit in roster:
+				var key: String="%d:%d"%[unit.squad_id,unit.squad_slot]
+				assigned=assigned and unit.squad_id>=0 and unit.squad_slot>=0 and not slots.has(key)
+				slots[key]=true
+			check(assigned,"wave squad plan covers every authored slot %d/%d"%[group,wave_index])
+	game.reset()
+	game.pos=Vector2(1500,500)
+	game.advance_stage(DT)
+	var saved_squad: int=game.checkpoint.actors[-1].squad_id
+	var saved_slot: int=game.checkpoint.actors[-1].squad_slot
+	game.restore_checkpoint()
+	check(game.enemies[-1].squad_id==saved_squad and game.enemies[-1].squad_slot==saved_slot and saved_squad>=0,"checkpoint restores authored squad metadata")
 	game.reset()
 	game.pos = Vector2(1500, 500)
 	game.advance_stage(DT)
