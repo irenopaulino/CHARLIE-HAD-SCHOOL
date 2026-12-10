@@ -22,12 +22,12 @@ jobs:
         run: |
           set -o pipefail
           Godot_v4.5-stable_linux.x86_64 --headless --path . --editor --import 2>&1 | tee import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' import.log; then exit 1; fi
+          if grep -E 'ERROR:|Parse Error:' import.log; then exit 1; fi
       - name: Run approved lab regression and campaign smoke test
         shell: bash
         run: |
           set -o pipefail
           for test in smoke phase_smoke phase_integration display_smoke combat_smoke; do
             timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"
-            if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then exit 1; fi
+            if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then exit 1; fi
           done
