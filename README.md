@@ -1,3 +1,5 @@
+> **DIRETRIZ PRINCIPAL:** [docs/DIRETRIZ-MESTRE.md](docs/DIRETRIZ-MESTRE.md). Gênero: **beat 'em up side-scrolling** de combate aéreo e destruição física. Todos os agentes devem seguir [AGENTS.md](AGENTS.md). As seções de versões anteriores abaixo são registros históricos e podem conter parâmetros superados; a diretriz mestre e o código vigente prevalecem.
+
 # CHARLIE HAD SCHOOL — Fase 01 (V0.3)
 Projeto Godot 4.5 / GDScript / Compatibility. A cena inicial é a primeira fase greybox, com voo 360°, propulsão meteórica, laser, raio, superforça, vida, morte e checkpoints.
 
