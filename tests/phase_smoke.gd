@@ -13,7 +13,11 @@ func _initialize() -> void:
 
 func eliminate(game, group: int) -> void:
 	for e in game.enemies:
-		if e.alive and e.encounter == group: game.hurt(e, e.hp + 1.0, Vector2.ZERO, e.role == "magnetic")
+		if not e.alive or e.encounter != group: continue
+		# Stage-machine fixture uses the valid channel for each authored specialist.
+		if e.role == "ram_guard": game.hurt(e,e.seal_hp+1.0,Vector2.ZERO,true)
+		var source: String = {"armored":"electric","kinetic":"dash","ram_guard":"throw"}.get(e.role,"generic")
+		game.hurt(e,e.hp+1.0,Vector2.ZERO,e.role=="magnetic",source)
 
 func complete_arena(game, group: int) -> void:
 	for i in range(3):
@@ -61,7 +65,7 @@ func run() -> void:
 		game.hurt(armor, 405.0)
 		check(armor.alive, "first maximum impact survives")
 		check(game.electric_damage(armor, 3.0) >= armor.hp, "electric short is instant")
-		game.hurt(armor, game.electric_damage(armor, 3.0))
+		game.hurt(armor, game.electric_damage(armor, 3.0),Vector2.ZERO,false,"electric")
 		check(not armor.alive, "electric defeat")
 	eliminate(game, 3)
 	game.advance_stage(1.3)

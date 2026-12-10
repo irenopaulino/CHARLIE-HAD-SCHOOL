@@ -190,6 +190,12 @@ func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -
 			e.hp = 180.0
 			e.max_hp = e.hp
 			e.radius = 28.0
+		# Authored specialists replace existing slots; total enemy count is unchanged.
+		if group == 1 and encounter_wave == 0 and i == 0:
+			e.role = "kinetic"
+		if group == 3 and encounter_wave == 2 and i == 2:
+			e.role = "ram_guard"
+			e.seal_hp = 90.0
 		e.region = region
 		e.encounter = group
 		e.pos = spawn_position(region, kind, e.radius, i + encounter_wave * 3)
@@ -202,7 +208,12 @@ func spawn_arena_group() -> void:
 	elif stage == 3:
 		spawn_group(B_WAVES[encounter_wave], ARENA_B, 3, 0 if encounter_wave == 1 else -1)
 	wave = encounter_wave + 1
-	announce("ONDA %d / 3" % wave)
+	var hint: String = ""
+	if stage == 1 and encounter_wave == 0: hint = " - VERMELHO: DASH"
+	if stage == 1 and encounter_wave == 1: hint = " - CIANO: LASER"
+	if stage == 3 and encounter_wave == 1: hint = " - BLINDADO: RAIO"
+	if stage == 3 and encounter_wave == 2: hint = " - TRAVA: LASER + ARREMESSO"
+	announce("ONDA %d / 3%s" % [wave,hint])
 
 func enter_arena(which: int) -> void:
 	stage = which
@@ -305,7 +316,7 @@ func save_checkpoint() -> void:
 	var actors: Array[Dictionary] = []
 	for e in enemies:
 		if not e.alive: continue
-		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
+		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "seal_hp": e.seal_hp, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
 	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
 
 func restore_checkpoint() -> void:
@@ -328,6 +339,7 @@ func restore_checkpoint() -> void:
 	for a in checkpoint.actors:
 		var e = Alvo.new(a.pos, a.kind)
 		e.role = a.role
+		e.seal_hp = float(a.get("seal_hp",0.0))
 		e.encounter = a.encounter
 		e.region = a.region
 		e.radius = a.radius
@@ -381,7 +393,8 @@ func electric_damage(target, amount: float) -> float:
 	return amount
 
 func can_grab_target(target) -> bool:
-	return target.role not in ["colossus", "magnetic"]
+	if target.role == "ram_guard": return target.seal_hp <= 0.0
+	return target.role not in ["colossus","magnetic","kinetic","armored"]
 
 func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
 	return not line_blocked(origin, destination)
@@ -542,7 +555,11 @@ func update_enemies(dt: float) -> void:
 			var goal := Vector2.ZERO
 			if flying:
 				var orbit: Vector2 = Vector2.from_angle(time * (0.7 if e.kind == 0 else 1.4) + e.phase) * (150.0 if e.kind == 0 else 95.0)
-				goal = ((pursuit + orbit).clamp(region.position + radius_vector, region.end - radius_vector) - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
+				# Interceptors cut across the flight direction; drones retain their orbit.
+				var offset: Vector2 = orbit
+				if e.kind == 3 and e.role == "":
+					offset = vel.limit_length(450.0)*0.20 + to_player.normalized().orthogonal()*sin(e.phase+time*1.4)*85.0
+				goal = ((pursuit + offset).clamp(region.position + radius_vector, region.end - radius_vector) - e.pos).limit_length(170.0 if e.kind == 0 else 350.0)
 			else:
 				var move_speed: float = 72.0 if boss else (95.0 if e.kind == 2 else 155.0)
 				goal.x = clampf(pursuit.x - e.pos.x, -move_speed, move_speed)
@@ -729,7 +746,17 @@ func draw_enemy(e) -> void:
 	if e.role == "magnetic":
 		draw_arc(e.pos, e.radius + 7.0, 0.0, TAU, 40, Color("4ee4ed"), 4.0)
 		draw_arc(e.pos, e.radius + 13.0, time * 2.0, time * 2.0 + PI, 20, BLUE, 2.0)
+	if e.role == "kinetic":
+		draw_arc(e.pos,e.radius+7.0,0.0,TAU,28,Color("ff6655"),3.0)
+		draw_string(ThemeDB.fallback_font,e.pos+Vector2(-18,-e.radius-23),"DASH",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("ff8a70"))
+	if e.role == "ram_guard":
+		var seal_color: Color = Color("ff9d42") if e.seal_hp>0.0 else GOLD
+		draw_arc(e.pos,e.radius+8.0,0.0,TAU,32,seal_color,3.0)
+		draw_string(ThemeDB.fallback_font,e.pos+Vector2(-42,-e.radius-25),"LASER: TRAVA" if e.seal_hp>0.0 else "ARREMESSE",HORIZONTAL_ALIGNMENT_LEFT,-1,14,seal_color)
+	if e.role == "magnetic":
+		draw_string(ThemeDB.fallback_font,e.pos+Vector2(-20,-e.radius-24),"LASER",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("4ee4ed"))
 	if e.role == "armored":
+		draw_string(ThemeDB.fallback_font,e.pos+Vector2(-15,-e.radius-24),"RAIO",HORIZONTAL_ALIGNMENT_LEFT,-1,14,BLUE)
 		draw_arc(e.pos, e.radius + 5, PI * 0.07, PI * 0.93, 18, Color("b0b9c1"), 5)
 		draw_circle(e.pos + Vector2(0, -12), 5, BLUE)
 		if e.hp < e.max_hp * 0.66:

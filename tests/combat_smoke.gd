@@ -958,6 +958,41 @@ func run() -> void:
 	game.walls.clear()
 	game.pos=Vector2(500,400)
 	game.aim=Vector2.RIGHT
+	# Counterfactual checks: test every channel at excessive damage to disprove HP brute force.
+	var specialist = Alvo.new(Vector2(600,400),2)
+	specialist.hp=260.0
+	specialist.max_hp=260.0
+	for role in ["magnetic","armored","kinetic"]:
+		specialist.role=role
+		specialist.alive=true
+		specialist.hp=260.0
+		var accepted: String = {"magnetic":"laser","armored":"electric","kinetic":"dash"}[role]
+		for channel in ["dash","laser","electric","throw","smash","generic"]:
+			if channel==accepted: continue
+			game.hurt(specialist,99999.0,Vector2.ZERO,false,channel)
+		check(specialist.alive and specialist.hp==260.0 and not game.can_grab_target(specialist),"specialist rejects all wrong channels: "+role)
+		game.hurt(specialist,260.0,Vector2.ZERO,false,accepted)
+		check(not specialist.alive,"specialist accepts required channel: "+role)
+	specialist.role="ram_guard"
+	specialist.alive=true
+	specialist.hp=260.0
+	specialist.seal_hp=90.0
+	for channel in ["dash","electric","throw","smash","generic"]:
+		game.hurt(specialist,99999.0,Vector2.ZERO,false,channel)
+	check(specialist.hp==260.0 and specialist.seal_hp==90.0 and not game.can_grab_target(specialist),"sealed guard rejects all non-laser channels")
+	game.hurt(specialist,99999.0,Vector2.ZERO,true)
+	game.hurt(specialist,99999.0,Vector2.ZERO,true)
+	check(specialist.alive and specialist.hp==260.0 and specialist.seal_hp==0.0 and game.can_grab_target(specialist),"laser opens latch but never kills guard")
+	game.hurt(specialist,99999.0,Vector2.ZERO,false,"dash")
+	game.hurt(specialist,99999.0,Vector2.ZERO,false,"electric")
+	check(specialist.hp==260.0,"opened guard still rejects dash and electricity")
+	game.hurt(specialist,260.0,Vector2.ZERO,false,"throw")
+	check(not specialist.alive,"laser then superstrength required to defeat guard")
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos=Vector2(500,400)
+	game.aim=Vector2.RIGHT
 	var grip_robot=Alvo.new(Vector2(570,400),0)
 	grip_robot.hp=1000.0
 	game.enemies.append(grip_robot)

@@ -1107,7 +1107,7 @@ func _physics_process(delta: float) -> void:
 						break
 					var strength: float = dash_impact_strength()
 					first.impact_lock = 0.22
-					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
+					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass,false,"dash")
 					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
 					dash_emit(first.pos, direction, maxf(0.35, strength), 2)
 					trail.push_front(pos)
@@ -1128,7 +1128,7 @@ func _physics_process(delta: float) -> void:
 						break
 					var strength: float = dash_impact_strength()
 					e.impact_lock = 0.22
-					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass)
+					hurt(e, 65.0 + strength * 340.0, vel.normalized() * (420.0 + strength * 1300.0) / e.mass,false,"dash")
 					impact(e.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(e.kind, strength), e)
 					dash_emit(e.pos, vel.normalized(), maxf(0.35, strength), 2)
 					if not instant_active: vel *= 0.90 if e.kind == 2 else 0.98
@@ -1309,8 +1309,26 @@ func reflect_magnetic(e, direction: Vector2, safe_pos: Vector2) -> void:
 	impact(e.pos, 0.65, BLUE, 0.0, null, -direction)
 	dash_emit(e.pos, direction, 0.8, 3)
 
-func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = false) -> void:
-	if not e.alive or (e.role == "magnetic" and not from_laser): return
+func combat_accepts(e, source: String) -> bool:
+	match e.role:
+		"magnetic": return source == "laser"
+		"armored": return source == "electric"
+		"kinetic": return source == "dash"
+		"ram_guard": return e.seal_hp <= 0.0 and source in ["throw", "smash"]
+	return true
+
+func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = false, source: String = "generic") -> void:
+	if not e.alive or amount <= 0.0: return
+	if from_laser: source = "laser"
+	# Laser melts only the latch; no overflow to core HP. Open state survives the encounter.
+	if e.role == "ram_guard" and source == "laser" and e.seal_hp > 0.0:
+		e.seal_hp = maxf(0.0,e.seal_hp-amount)
+		e.flash = 0.12
+		if e.seal_hp <= 0.0:
+			ring(e.pos,e.radius+18.0,GOLD)
+			sound(impact_sound,-12.0,1.15)
+		return
+	if not combat_accepts(e,source): return
 	e.hp -= amount
 	e.vel += impulse
 	e.flash = 0.12
@@ -1769,6 +1787,8 @@ func electric_tick_recovery(e, dt: float) -> void:
 		e.electric_exposure = 0.0
 
 func electric_apply(e, amount: float, dt: float) -> void:
+	# Specialists with insulated circuits do not become indefinitely stun-locked.
+	if not combat_accepts(e,"electric"): return
 	# Preserve stronger physical stuns; electricity never overwrites them.
 	if e.role != "colossus":
 		e.stun = maxf(e.stun,ELECTRIC_STUN)
@@ -1778,7 +1798,7 @@ func electric_apply(e, amount: float, dt: float) -> void:
 		if e.electric_exposure >= ELECTRIC_BOSS_BUDGET:
 			e.electric_recovery = ELECTRIC_BOSS_RECOVERY
 	e.electric = 1.0
-	hurt(e,electric_damage(e,amount))
+	hurt(e,electric_damage(e,amount),Vector2.ZERO,false,"electric")
 
 func electric_empty_tip(origin: Vector2, direction: Vector2) -> Vector2:
 	var distance: float = 230.0
@@ -2717,7 +2737,7 @@ func sd_tick(dt: float) -> void:
 		sd_add_trail()
 		if pos.distance_to(e.pos) <= e.radius + PLAYER_R + 0.5:
 			e.impact_lock = 0.22
-			hurt(e, SD_DAMAGE, direction * 1720.0 / maxf(e.mass, 0.1))
+			hurt(e, SD_DAMAGE, direction * 1720.0 / maxf(e.mass, 0.1),false,"dash")
 			sd_hits += 1
 			sd_index += 1
 			sd_flash = 0.65

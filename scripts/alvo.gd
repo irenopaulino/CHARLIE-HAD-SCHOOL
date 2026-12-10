@@ -24,6 +24,8 @@ var throw_active: bool = false
 var throw_hits: Dictionary = {}
 # Campaign metadata; the lab keeps the default role and behavior.
 var role: String = ""
+# Persistent thermal latch for the authored two-power challenge.
+var seal_hp: float = 0.0
 var encounter: int = -1
 var region: Rect2 = Rect2()
 

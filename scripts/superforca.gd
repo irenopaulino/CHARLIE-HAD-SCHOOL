@@ -407,7 +407,7 @@ func smash_step(before: Dictionary, player_motion: Vector2) -> void:
 	var speed: float = game.vel.length()
 	var hits: Array[Dictionary] = []
 	for e in game.enemies:
-		if not e.alive or e == game.held or e.role == "magnetic" or e.impact_lock > 0.0 or smash_contacts.has(e.get_instance_id()): continue
+		if not e.alive or e == game.held or not game.combat_accepts(e,"smash") or e.impact_lock > 0.0 or smash_contacts.has(e.get_instance_id()): continue
 		var at: float
 		if after.wall >= 0:
 			var bounds := Rect2(e.pos - half - Vector2.ONE * e.radius, (half + Vector2.ONE * e.radius) * 2.0)
@@ -425,7 +425,7 @@ func smash_step(before: Dictionary, player_motion: Vector2) -> void:
 		smash_contacts[e.get_instance_id()] = e
 		e.impact_lock = 0.22
 		var impulse: Vector2 = travel_dir * minf(2600.0, speed * (0.65 + float(after.mass) * 0.28) / maxf(e.mass, 0.5))
-		game.hurt(e, smash_damage(speed, after.mass, extent), impulse)
+		game.hurt(e, smash_damage(speed, after.mass, extent), impulse,false,"smash")
 		contact(e.pos, speed, after.mass, travel_dir, e, after.material)
 		# Independent cinematic calibration for real meteor velocity.
 		blast(hit.contact, BALLISTIC_SPEED * clampf(speed / game.meteor_speed, 0.25, 1.0), after.mass, extent, travel_dir, after.material)
@@ -628,7 +628,7 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 		var normal: Vector2 = hit.normal
 		if hit.kind == "robot":
 			var e = hit.actor
-			if e.role == "magnetic":
+			if not game.combat_accepts(e,"throw"):
 				contact(at, speed, mass, dir)
 				blast(at, speed, mass, maxf(half.x, half.y), dir)
 				v = v.bounce(normal) * 0.26 if v.dot(normal) < 0.0 else -v * 0.26
@@ -639,7 +639,7 @@ func flight(start: Vector2, velocity: Vector2, half: Vector2, mass: float, dt: f
 			if speed < MIN_HIT: continue
 			var transferred: Vector2 = (v * clampf(0.70 * mass / maxf(e.mass, 0.5), 0.22, 0.95)).limit_length(2600.0)
 			e.impact_lock = 0.25
-			game.hurt(e, damage(speed, mass), transferred)
+			game.hurt(e, damage(speed, mass), transferred,false,"throw")
 			contact(at, speed, mass, dir, e)
 			blast(at, speed, mass, maxf(half.x, half.y), dir)
 			if e.alive and game.can_grab_target(e) and e.vel.length() > 600.0:
@@ -689,7 +689,7 @@ func flights(dt: float) -> void:
 		var result: Dictionary = flight(e.pos, e.vel, Vector2.ONE * e.radius, e.mass, dt, e, -1, e.throw_hits)
 		e.pos = result.pos
 		e.vel = result.vel
-		if result.damage > 0.0: game.hurt(e, result.damage)
+		if result.damage > 0.0: game.hurt(e, result.damage,Vector2.ZERO,false,"throw")
 		if e.vel.length() < MIN_HIT or not e.alive:
 			e.throw_active = false
 			e.throw_hits.clear()

@@ -73,6 +73,8 @@ func combat(game) -> void:
 		var distance: float = game.pos.distance_to(e.pos)
 		var blocked: bool = game.line_blocked(game.pos, e.pos)
 		var candidate: float = distance + (1500.0 if blocked else 0.0)
+		# Clear surrounding free targets before the deliberate two-power challenge.
+		if e.role == "ram_guard": candidate += 2500.0
 		if candidate < score:
 			score = candidate
 			target = e
@@ -82,6 +84,25 @@ func combat(game) -> void:
 	var to_target: Vector2 = target.pos - game.pos
 	var distance: float = to_target.length()
 	var aim: Vector2 = target.pos - (game.pos + Vector2(game.facing * 4.0, -9.0))
+	if target.role == "kinetic":
+		drive(game,to_target.normalized(),aim,true,false)
+		return
+	if target.role == "ram_guard" and target.seal_hp<=0.0:
+		var grip: Vector2 = game.button_center(2)
+		if game.held==target:
+			drive(game,Vector2.ZERO,aim,false,false)
+			press(game,9,grip)
+			drag(game,9,grip+Vector2(0,65))
+			release(game,9,grip+Vector2(0,65))
+		elif target.throw_active:
+			drive(game,Vector2.ZERO,aim,false,false)
+		elif distance<100.0 and not game.line_blocked(game.pos,target.pos):
+			drive(game,Vector2.ZERO,aim,false,false)
+			press(game,9,grip)
+			release(game,9,grip)
+		else:
+			drive(game,(to_target/80.0).limit_length(1.0),aim,false,false)
+		return
 	if game.line_blocked(game.pos, target.pos) or distance > 630.0:
 		drive(game, to_target.normalized(), aim, distance > 230.0, true)
 	else:
