@@ -28,6 +28,10 @@ func run() -> void:
 	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(area), "fullscreen button is on screen")
 	check(not area.intersects(Rect2(game.screen_size().x - 122, 12, 110, 44)), "fullscreen does not overlap restart")
 	check(not area.intersects(Rect2(game.screen_size().x - 232, 12, 100, 44)), "fullscreen does not overlap spawn button")
+	var special: Vector2 = game.sd_button()
+	check(special.x < game.screen_size().x * 0.25 and special.distance_to(game.left_center()) > 118.0, "super dash lives above left stick without hitbox overlap")
+	check(special.distance_to(game.right_center()) > 153.0, "super dash leaves right-stick route input clear")
+	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(Rect2(special - Vector2(48, 48), Vector2(96, 96))), "super dash button is on screen")
 	var start_pos: Vector2 = game.pos
 	var start_health: float = game.health
 	touch(game, 5, area.get_center(), true)

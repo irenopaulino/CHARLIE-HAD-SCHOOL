@@ -1241,7 +1241,7 @@ func sd_option_rect() -> Rect2:
 	return Rect2(12, 138, 205, 42)
 
 func sd_button() -> Vector2:
-	return Vector2(screen_size().x * 0.5, screen_size().y - 92.0)
+	return left_center() + Vector2(0.0, -168.0)
 
 func sd_draw_scale() -> float:
 	return lerpf(1.0, sd_zoom, sd_mix)
