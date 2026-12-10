@@ -443,7 +443,7 @@ func _physics_process(dt: float) -> void:
 	level_seconds += dt
 	player_before_tick = pos
 	super._physics_process(dt)
-	if death_timer < 0.0 and segment_pause_left <= 0.0001:
+	if death_timer < 0.0:
 		check_precision_hazards(player_before_tick, pos)
 		if death_timer < 0.0:
 			update_missile_corridor(dt)

@@ -17,7 +17,6 @@ const GOLD = Color("ffc079")
 @export var lightning_dps: float = 180.0
 @export var auto_waves: bool = true
 @export var segmented_dash: bool = false
-@export_range(0.0, 0.25, 0.005) var segment_hitstop: float = 0.15
 @export_range(1.0, 20.0) var laser_turn_rate: float = 8.0
 @export_range(0.1, 1.0) var laser_move_ratio: float = 0.75
 
@@ -76,7 +75,7 @@ var previous_boost: bool = false
 var segment_direction: Vector2 = Vector2.ZERO
 var segment_charge: float = 0.0
 var segment_wait: bool = false
-var segment_pause_left: float = 0.0
+var hover_input: Vector2 = Vector2.ZERO
 var dash_travel_protected: bool = false
 var dash_option_touches: Dictionary = {}
 var dash_option_mouse: bool = false
@@ -263,7 +262,6 @@ func dash_option_rect() -> Rect2:
 	return Rect2(screen_size().x - 252.0, 138.0, 240.0, 42.0)
 
 func reset_combat_transients() -> void:
-	segment_pause_left = 0.0
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
 	segment_wait = false
@@ -275,7 +273,6 @@ func reset_combat_transients() -> void:
 	dash_option_mouse = false
 
 func toggle_segmented_dash() -> void:
-	segment_pause_left = 0.0
 	segmented_dash = not segmented_dash
 	segment_direction = Vector2.ZERO
 	segment_charge = 0.0
@@ -409,6 +406,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	var right := joy(right_id)
 	if j.length() > 0.10:
 		move = j
+	hover_input = move
 	var mouse: Vector2 = get_global_mouse_position() + cam - shake_offset
 	var mouse_aim: Vector2 = (mouse - pos).normalized()
 	if not touch_mode or left_id < 0 and right_id < 0 and laser_id < 0 and lightning_id < 0:
@@ -449,13 +447,6 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 func _physics_process(delta: float) -> void:
 	var movement: Vector2 = read_controls(delta)
 	dash_travel_protected = false
-	# Freeze combat, not input. Latest deliberate direction is used after impact.
-	if segment_pause_left > 0.0001:
-		segment_pause_left = maxf(0.0, segment_pause_left - delta)
-		boost = false
-		vel = Vector2.ZERO
-		queue_redraw()
-		return
 	laser_block_time = maxf(0.0, laser_block_time - delta)
 	var new_segment: bool = false
 	if segmented_dash:
@@ -474,8 +465,8 @@ func _physics_process(delta: float) -> void:
 					new_segment = true
 				else:
 					boost = false
-					movement = Vector2.ZERO
-					vel = Vector2.ZERO
+					# The left stick remains independent while the right command is latched.
+					movement = hover_input
 			if not segment_wait:
 				new_segment = new_segment or not previous_boost or segment_direction == Vector2.ZERO
 				segment_direction = requested
@@ -493,7 +484,10 @@ func _physics_process(delta: float) -> void:
 	if movement.length() < 0.10: accel = braking
 	# Launch/relaunch immediately; subsequent frames retain normal analog steering.
 	# No forced flight direction, timed cooldown or automatic target selection.
-	if new_segment: vel = desired
+	if new_segment:
+		vel = desired
+		# Align the pose with the fresh trajectory, without changing free-flight steering.
+		if vel.length() > 12.0: visual_angle = wrapf(vel.angle() + PI / 2.0, -PI, PI) * clampf(vel.length() / 900.0, 0.0, 1.0)
 	else: vel = vel.move_toward(desired, accel * delta)
 	if laser and not boost: vel = vel.limit_length(hover_speed * laser_move_ratio)
 	if vel.length() < 2: vel = Vector2.ZERO
@@ -511,11 +505,8 @@ func _physics_process(delta: float) -> void:
 				impact(bounded, 0.7, RED, 2.0 / 60.0)
 			if bounded.x != candidate.x: vel.x = 0
 			if bounded.y != candidate.y: vel.y = 0
+			# Boundaries block physically; they never latch a new dash command.
 			pos = bounded
-			if segmented_dash and boost:
-				segment_wait = true
-				boost = false
-				vel = Vector2.ZERO
 			break
 		var blocked: bool = false
 		for w in walls:
@@ -533,9 +524,6 @@ func _physics_process(delta: float) -> void:
 			vel = Vector2.ZERO
 			break
 		if blocked:
-			if segmented_dash and boost:
-				segment_wait = true
-				boost = false
 			break
 		var prior: Vector2 = pos
 		pos = candidate
@@ -558,8 +546,7 @@ func _physics_process(delta: float) -> void:
 					var strength: float = pow(vel.length() / meteor_speed, 2)
 					first.impact_lock = 0.22
 					hurt(first, 65.0 + strength * 340.0, direction * (420.0 + strength * 1300.0) / first.mass)
-					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, maxf(enemy_impact_pause(first.kind, strength), segment_hitstop), first)
-					segment_pause_left = segment_hitstop
+					impact(first.pos, clampf(strength, 0.25, 1.0), GOLD, enemy_impact_pause(first.kind, strength), first)
 					trail.push_front(pos)
 					if trail.size() > 15: trail.pop_back()
 					vel = Vector2.ZERO
@@ -592,10 +579,6 @@ func _physics_process(delta: float) -> void:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
 	elif not trail.is_empty(): trail.pop_back()
-	if segment_pause_left > 0.0001:
-		fast_flight = false
-		queue_redraw()
-		return
 	update_enemies(delta)
 	update_weapons(delta)
 	update_held(delta)

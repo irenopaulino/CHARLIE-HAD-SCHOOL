@@ -86,8 +86,14 @@ func run() -> void:
 	game._physics_process(DT)
 	check(not first.alive and second.alive and game.vel == Vector2.ZERO and game.segment_wait, "impact dash stops at closest target regardless of array order")
 	var stop: Vector2 = game.pos
-	for i in range(12): game._physics_process(DT)
-	check(game.pos == stop and second.alive, "held direction does not restart dash after hitstop")
+	var previous_time: float = game.time
+	game.fire_energy(Vector2(1000, 200), Vector2.RIGHT, 100.0, 4.0)
+	var shot_start: Vector2 = game.bullets[-1].pos
+	game._physics_process(DT)
+	check(game.pos == stop and second.alive, "held direction does not restart dash")
+	check(game.time > previous_time and game.bullets[-1].pos.x > shot_start.x, "world and projectiles advance immediately after impact")
+	game.enemies.clear()
+	game.bullets.clear()
 	# A new target can be struck on the very next physics tick, no timer.
 	var third = Alvo.new(stop + Vector2(0, 48), 0)
 	third.region = first.region
@@ -96,7 +102,6 @@ func run() -> void:
 	drag(game, 2, right + Vector2(0, 66))
 	game._physics_process(DT)
 	check(game.pos.y > stop.y and not third.alive and game.segment_wait and game.vel == Vector2.ZERO, "new direction hits and stops at next robot")
-	check(game.segment_pause_left > 0.1, "impact beat exists even when robot is destroyed")
 	stop = game.pos
 	var fourth = Alvo.new(stop + Vector2(0, 48), 0)
 	fourth.region = first.region
@@ -105,15 +110,11 @@ func run() -> void:
 	# Neutral and re-engage between ticks: same direction is allowed.
 	drag(game, 2, right)
 	drag(game, 2, right + Vector2(0, 66))
-	while game.segment_pause_left > 0.0001:
-		game._physics_process(DT)
-		check(game.pos == stop and fourth.alive, "input buffered without movement during impact beat")
 	game._physics_process(DT)
 	check(game.pos.y > stop.y and not fourth.alive and game.segment_wait, "same direction relaunch on first free tick")
 	# Test physical release/repress, then steering mid-flight with no impact.
 	touch(game, 2, right, false)
 	game.enemies.clear()
-	while game.segment_pause_left > 0.0001: game._physics_process(DT)
 	touch(game, 2, right, true)
 	drag(game, 2, right + Vector2(66, 0))
 	game._physics_process(DT)
@@ -125,39 +126,53 @@ func run() -> void:
 	touch(game, 2, right, false)
 	third = null
 	fourth = null
-	# Controlled A/B/C comparison: deliver a fresh direction after eight ticks
-	# (133 ms). This is a scripted timing probe, not a human reaction benchmark.
-	for frames in [6, 9, 12]:
-		game.reset()
-		game.enemies.clear()
-		game.walls.clear()
-		game.pos = Vector2(500, 400)
-		game.segment_hitstop = float(frames) * DT
-		var a = Alvo.new(Vector2(548, 400), 0)
-		a.region = Rect2(50, 50, 2000, 800)
-		a.attack = 100.0
-		game.enemies.append(a)
-		touch(game, 2, right, true)
-		drag(game, 2, right + Vector2(66, 0))
+	# Ten consecutive deliberate direction changes: no neutral or timed pause.
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos = Vector2(500, 400)
+	var chain_start: float = game.time
+	var chain_kills: int = game.kills
+	var chain_ok: bool = true
+	touch(game, 2, right, true)
+	for i in range(10):
+		var dir: Vector2 = Vector2(1, 1 if i % 2 == 0 else -1).normalized()
+		var actor = Alvo.new(game.pos + dir * 48.0, 0)
+		actor.region = Rect2(50, 50, 2000, 800)
+		actor.attack = 100.0
+		game.enemies.append(actor)
+		drag(game, 2, right + dir * 66.0)
 		game._physics_process(DT)
-		var anchor: Vector2 = game.pos
-		var b = Alvo.new(anchor + Vector2(0, 48), 0)
-		b.region = a.region
-		b.attack = 100.0
-		game.enemies.append(b)
-		var launch_tick: int = -1
-		var pause_ticks: int = 0
-		for tick in range(1, 20):
-			if tick == 9: drag(game, 2, right + Vector2(0, 66))
-			if game.segment_pause_left > 0.0001: pause_ticks += 1
-			game._physics_process(DT)
-			if game.pos != anchor:
-				launch_tick = tick
-				break
-		check(not a.alive and not b.alive and pause_ticks == frames and launch_tick == maxi(9, frames + 1), "timing probe %d ms: pause=%d ticks, launch=%d" % [roundi(frames * DT * 1000.0), pause_ticks, launch_tick])
-		touch(game, 2, right, false)
-		game.enemies.clear()
-	game.segment_hitstop = 0.15
+		chain_ok = chain_ok and not actor.alive and game.vel == Vector2.ZERO and game.segment_wait
+	check(chain_ok and game.kills == chain_kills + 10 and is_equal_approx(game.time - chain_start, 10.0 * DT), "ten zigzag impacts in ten physics ticks without freezing world")
+	# Independent hover while the same right-stick direction is latched.
+	var hover_anchor: Vector2 = game.pos
+	var hover_center: Vector2 = game.left_center()
+	touch(game, 1, hover_center, true)
+	drag(game, 1, hover_center + Vector2(-66, 0))
+	game._physics_process(DT)
+	check(game.pos.x < hover_anchor.x and game.segment_wait and not game.boost, "left stick still moves while right stick waits for new direction")
+	touch(game, 1, hover_center, false)
+	touch(game, 2, right, false)
+	# Breakable modules keep momentum; fixed barriers stop motion but do not latch.
+	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.pos = Vector2(500, 400)
+	game.add_wall(Rect2(530, 370, 12, 60), 0)
+	touch(game, 2, right, true)
+	drag(game, 2, right + Vector2(66, 0))
+	game._physics_process(DT)
+	check(not game.walls[0].alive and game.vel.x > 1000.0 and not game.segment_wait, "breakable wall preserves dash momentum")
+	game.add_wall(Rect2(game.pos.x + 20, 370, 12, 60), 2)
+	game.walls[-1].fixed = true
+	game._physics_process(DT)
+	check(game.walls[-1].alive and game.vel == Vector2.ZERO and not game.segment_wait, "fixed wall stops movement without enemy latch")
+	drag(game, 2, right + Vector2(0, -66))
+	var wall_anchor: Vector2 = game.pos
+	game._physics_process(DT)
+	check(game.pos.y < wall_anchor.y and not game.segment_wait, "can steer away from fixed wall")
+	touch(game, 2, right, false)
 	touch(game, 8, option, true)
 	touch(game, 8, option, false)
 	check(not game.segmented_dash, "mode switches back to continuous dash")
@@ -251,6 +266,9 @@ func run() -> void:
 	first = null
 	second = null
 	offscreen = null
+	# Restore authored geometry before yielding to the renderer. Synthetic test walls
+	# deliberately invalidate campaign gate indices, unlike normal play.
+	game.reset()
 	game.queue_free()
 	await process_frame
 	scene = null
