@@ -20,8 +20,9 @@ var touch_id: int = -1
 var touch_start: Vector2 = Vector2.ZERO
 var swipe_aim: Vector2 = Vector2.ZERO
 var key_grip: bool = false
-var capture_prepared: bool = false
-var cancel_gesture: bool = false
+var command_gesture: bool = false
+var smash_contacts: Dictionary = {}
+const SMASH_MIN_SPEED: float = 600.0
 const GOLD = Color("ffc079")
 
 func reset() -> void:
@@ -35,12 +36,13 @@ func reset() -> void:
 	blast_clock = 0.0
 	blast_waves.clear()
 	streaks.clear()
+	smash_contacts.clear()
 
 func holding() -> bool:
 	return (game.held != null and game.held.alive) or (game.held_wall >= 0 and game.held_wall < game.walls.size() and game.walls[game.held_wall].alive) or not held_wreck.is_empty()
 
 func armed() -> bool:
-	return not cancel_gesture and (capture_prepared or touch_id >= 0 or key_grip)
+	return not command_gesture and (touch_id >= 0 or key_grip)
 
 func wants_dash_capture() -> bool:
 	return armed() and not holding()
@@ -49,8 +51,8 @@ func note(value: String) -> void:
 	message = value
 	message_left = 0.8
 
-func direction() -> Vector2:
-	if swipe_aim != Vector2.ZERO: return swipe_aim
+func direction(use_swipe: bool = true) -> Vector2:
+	if use_swipe and swipe_aim != Vector2.ZERO: return swipe_aim
 	var right: Vector2 = game.joy(game.right_id)
 	if right.length() > 0.12: return right.normalized()
 	var left: Vector2 = game.joy(game.left_id)
@@ -63,39 +65,31 @@ func clear_gesture() -> void:
 	touch_start = Vector2.ZERO
 	swipe_aim = Vector2.ZERO
 	key_grip = false
-	capture_prepared = false
-	cancel_gesture = false
+	command_gesture = false
 
 func begin_grip() -> void:
-	# A second tap with no load cancels the prepared mode, not a new grab.
-	if capture_prepared and not holding():
-		capture_prepared = false
-		cancel_gesture = true
-		note("CAPTURA CANCELADA")
-		return
-	if not holding(): toggle()
+	# Ownership of a gesture is fixed at its beginning. Acquisition release
+	# latches the payload; only a later gesture can drop or throw it.
+	command_gesture = holding()
+	if not command_gesture: toggle()
 
 func end_grip(canceled: bool) -> void:
-	# Empty tap prepares capture so the same thumb can return to the meteor stick.
-	# A normal hold/release with a load still launches on release.
-	var prepare: bool = not canceled and not cancel_gesture and not holding()
-	if holding():
-		if canceled: drop()
-		else: toggle()
+	if not canceled and holding():
+		if command_gesture:
+			if swipe_aim != Vector2.ZERO: toggle()
+			else: drop()
+		else: note("AGARRADO - CLIQUE OU SWIPE")
 	clear_gesture()
-	capture_prepared = prepare
-	if prepare: note("CAPTURA PRONTA - USE DASH")
 
 func press(id: int, point: Vector2) -> void:
 	if touch_id >= 0 or key_grip: return
 	touch_id = id
 	touch_start = point
 	swipe_aim = Vector2.ZERO
-	cancel_gesture = false
 	begin_grip()
 
 func drag(id: int, point: Vector2) -> void:
-	if touch_id != id or cancel_gesture: return
+	if touch_id != id or not command_gesture: return
 	var offset: Vector2 = point - touch_start
 	swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
 
@@ -108,14 +102,22 @@ func keyboard(pressed: bool) -> void:
 	if touch_id >= 0: return
 	if pressed and not key_grip:
 		key_grip = true
-		cancel_gesture = false
+		touch_start = game.get_global_mouse_position()
+		swipe_aim = Vector2.ZERO
 		begin_grip()
 	elif not pressed and key_grip:
+		if command_gesture:
+			var offset: Vector2 = game.get_global_mouse_position() - touch_start
+			swipe_aim = offset.normalized() if offset.length() >= SWIPE_MIN else Vector2.ZERO
 		end_grip(false)
 
 func drop() -> void:
+	smash_contacts.clear()
 	if game.held != null:
 		game.held.stun = maxf(game.held.stun, 0.3)
+		game.held.vel = Vector2.ZERO
+		game.held.throw_active = false
+		game.held.throw_hits.clear()
 		game.held = null
 	if game.held_wall >= 0:
 		var w: Dictionary = game.walls[game.held_wall]
@@ -186,6 +188,7 @@ func release_fx(at: Vector2, velocity: Vector2, mass: float) -> void:
 	note("ARREMESSO")
 
 func toggle() -> void:
+	if holding(): smash_contacts.clear()
 	if game.held != null:
 		var actor = game.held
 		game.held = null
@@ -226,6 +229,7 @@ func toggle() -> void:
 
 # Shared acquisition preserves the approved tap/hold/release behavior.
 func acquire(picked: Dictionary) -> void:
+	smash_contacts.clear()
 	match picked.kind:
 		"robot":
 			game.held = picked.actor
@@ -306,7 +310,8 @@ func carry_clear(from: Vector2, to: Vector2, half: Vector2, ignore: int) -> bool
 	return true
 
 func carry_position(from: Vector2, half: Vector2, ignore: int = -1) -> Vector2:
-	var aim: Vector2 = direction()
+	# Aim gestures never swing the load or steer the meteor.
+	var aim: Vector2 = game.vel.normalized() if game.boost and game.vel.length() > 450.0 else direction(false)
 	var distance: float = maxf(half.x, half.y) + game.PLAYER_R + 12.0
 	for angle in [0.0, -0.65, 0.65, -1.35, 1.35, PI]:
 		var to: Vector2 = game.pos + aim.rotated(angle) * distance
@@ -345,6 +350,74 @@ func carry() -> void:
 		if game.pos.distance_to(held_wreck.pos) > REACH + float(held_wreck.radius) or not visible(game.pos, held_wreck.pos):
 			held_wreck = {}
 			note("OBJETO SOLTO")
+
+# SMASH uses the actual carried shape and its swept path, not an aura.
+func payload() -> Dictionary:
+	if game.held != null and game.held.alive:
+		var e = game.held
+		return {"pos": e.pos, "half": Vector2.ONE * e.radius, "mass": e.mass, "wall": -1, "material": 2}
+	if game.held_wall >= 0 and game.held_wall < game.walls.size():
+		var w: Dictionary = game.walls[game.held_wall]
+		if w.alive: return {"pos": w.rect.get_center(), "half": w.rect.size * 0.5, "mass": mass_of(w), "wall": game.held_wall, "material": w.material}
+	if not held_wreck.is_empty():
+		return {"pos": held_wreck.pos, "half": Vector2.ONE * float(held_wreck.radius) * 0.65, "mass": held_wreck.mass, "wall": -1, "material": 2}
+	return {}
+
+func smash_damage(speed: float, mass: float, extent: float) -> float:
+	var ratio: float = clampf(speed / game.meteor_speed, 0.0, 1.0)
+	return minf(1100.0, 150.0 + (260.0 + 125.0 * mass + 3.0 * extent) * ratio * ratio)
+
+func smash_step(before: Dictionary, player_motion: Vector2) -> void:
+	var after: Dictionary = payload()
+	if after.is_empty():
+		smash_contacts.clear()
+		return
+	var half: Vector2 = after.half
+	var extent: float = maxf(half.x, half.y)
+	# A target stays latched only while the load or Charlie remains in contact.
+	for id in smash_contacts.keys():
+		var e = smash_contacts[id]
+		if not e.alive or (e.pos.distance_to(after.pos) > half.length() + e.radius + 8.0 and e.pos.distance_to(game.pos) > game.PLAYER_R + e.radius + 8.0):
+			smash_contacts.erase(id)
+	if before.is_empty() or not game.boost or game.vel.length() < SMASH_MIN_SPEED or player_motion.length_squared() <= 0.000001: return
+	var motion: Vector2 = after.pos - before.pos
+	var length: float = motion.length()
+	if length <= 0.001: return
+	var axis: Vector2 = motion / length
+	var travel_dir: Vector2 = player_motion.normalized()
+	if motion.dot(travel_dir) <= 0.0: return
+	var speed: float = game.vel.length()
+	var hits: Array[Dictionary] = []
+	for e in game.enemies:
+		if not e.alive or e == game.held or e.role == "magnetic" or e.impact_lock > 0.0 or smash_contacts.has(e.get_instance_id()): continue
+		var at: float
+		if after.wall >= 0:
+			var bounds := Rect2(e.pos - half - Vector2.ONE * e.radius, (half + Vector2.ONE * e.radius) * 2.0)
+			at = 0.0 if bounds.has_point(before.pos) else game.ray_rect(before.pos, axis, bounds, length)
+		else:
+			at = game.ray_circle(before.pos, axis, e.pos, extent + e.radius, length)
+		if at < 0.0: continue
+		var contact_pos: Vector2 = before.pos + axis * at
+		if not visible(contact_pos, e.pos, after.wall) or not visible(game.pos, e.pos, after.wall): continue
+		hits.append({"at": at, "actor": e, "contact": contact_pos})
+	hits.sort_custom(func(a, b): return a.at < b.at)
+	for hit in hits:
+		var e = hit.actor
+		if not e.alive: continue
+		smash_contacts[e.get_instance_id()] = e
+		e.impact_lock = 0.22
+		var impulse: Vector2 = travel_dir * minf(2600.0, speed * (0.65 + float(after.mass) * 0.28) / maxf(e.mass, 0.5))
+		game.hurt(e, smash_damage(speed, after.mass, extent), impulse)
+		contact(e.pos, speed, after.mass, travel_dir, e, after.material)
+		# Independent cinematic calibration for real meteor velocity.
+		blast(hit.contact, BALLISTIC_SPEED * clampf(speed / game.meteor_speed, 0.25, 1.0), after.mass, extent, travel_dir, after.material)
+		if e.alive and game.can_grab_target(e) and e.vel.length() > 600.0:
+			e.throw_active = true
+			e.throw_hits.clear()
+			if game.held != null: e.throw_hits[game.held.get_instance_id()] = true
+			e.stun = maxf(e.stun, 0.8)
+			e.attack_windup = 0.0
+		note("SMASH")
 
 # Earliest swept contact. Solid geometry wins ties against robots.
 func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: int, hits: Dictionary) -> Dictionary:

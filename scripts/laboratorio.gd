@@ -323,7 +323,7 @@ func button_center(k: int) -> Vector2:
 	match k:
 		0: return s - Vector2(245, 146)
 		1: return s - Vector2(177, 250)
-		_: return s - Vector2(75, 255)
+		_: return left_center() + Vector2(130.0, -145.0)
 
 func joy(id: int) -> Vector2:
 	if id < 0 or not touch_positions.has(id):
@@ -603,7 +603,13 @@ func _physics_process(delta: float) -> void:
 	var damaged_walls: Dictionary = {}
 	for step in range(steps):
 		var prior: Vector2 = pos
+		var payload_before: Dictionary = sf.payload()
 		step_motion = move_player_surface_step(step_motion, contacts, damaged_walls)
+		if sf.holding():
+			sf.carry()
+			sf.smash_step(payload_before, pos - prior)
+		else:
+			sf.smash_contacts.clear()
 		if pos.distance_squared_to(prior) <= 0.000001:
 			if step_motion.length_squared() <= 0.000001: break
 			continue
@@ -613,7 +619,7 @@ func _physics_process(delta: float) -> void:
 				var nearest: float = INF
 				var direction: Vector2 = (pos - prior).normalized()
 				for e in enemies:
-					if not e.alive or e == held or (e.impact_lock > 0 and e.role != "magnetic"): continue
+					if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and e.role != "magnetic"): continue
 					var hit: float = ray_circle(prior, direction, e.pos, e.radius + PLAYER_R, prior.distance_to(pos))
 					if hit >= 0.0 and hit < nearest:
 						nearest = hit
@@ -637,7 +643,7 @@ func _physics_process(delta: float) -> void:
 				continue
 			var reflected: bool = false
 			for e in enemies:
-				if not e.alive or e == held or (e.impact_lock > 0 and e.role != "magnetic"): continue
+				if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and e.role != "magnetic"): continue
 				if segment_distance(prior, pos, e.pos) <= e.radius + PLAYER_R:
 					if e.role == "magnetic":
 						reflect_magnetic(e, (pos - prior).normalized(), prior)

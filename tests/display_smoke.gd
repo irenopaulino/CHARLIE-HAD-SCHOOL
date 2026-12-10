@@ -32,6 +32,9 @@ func run() -> void:
 	check(special.x < game.screen_size().x * 0.25 and special.distance_to(game.left_center()) > 118.0, "super dash lives above left stick without hitbox overlap")
 	check(special.distance_to(game.right_center()) > 153.0, "super dash leaves right-stick route input clear")
 	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(Rect2(special - Vector2(48, 48), Vector2(96, 96))), "super dash button is on screen")
+	var grip: Vector2 = game.button_center(2)
+	check(grip.x < game.screen_size().x * 0.48 and grip.distance_to(special) > 93.0 and grip.distance_to(game.left_center()) > 115.0, "left grab button is separate from super dash and levitation")
+	check(Rect2(Vector2.ZERO, game.screen_size()).encloses(Rect2(grip - Vector2(45, 45), Vector2(90, 90))), "grab button is on screen")
 	var start_pos: Vector2 = game.pos
 	var start_health: float = game.health
 	touch(game, 5, area.get_center(), true)
