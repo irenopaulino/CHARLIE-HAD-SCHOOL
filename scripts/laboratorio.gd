@@ -109,12 +109,13 @@ const SD_DURATION: float = 3.0
 const SD_TIP_SPEED: float = 850.0 # logical screen units per real second
 const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
-const SD_REENGAGE_ANGLE: float = 12.0 # directional jitter tolerance, not a timed lock
+const SD_REENGAGE_DELTA: float = 0.08 # fresh stick displacement, independent of tether angle
 var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
-var sd_latch_dir: Vector2 = Vector2.ZERO
+var sd_tip_attached: bool = false
+var sd_capture_stick: Vector2 = Vector2.ZERO
 var sd_fx_clock: float = 0.0
 var sd_shake: float = 0.0
 var sd_kick: Vector2 = Vector2.ZERO
@@ -1320,7 +1321,8 @@ func sd_cancel() -> void:
 	sd_state = 0
 	sd_charge_time = 0.0
 	sd_swipe_ready = false
-	sd_latch_dir = Vector2.ZERO
+	sd_tip_attached = false
+	sd_capture_stick = Vector2.ZERO
 	sd_tip_world = pos
 	sd_armed = -1
 	sd_pointer = -1
@@ -1539,7 +1541,8 @@ func sd_start_plan() -> void:
 	sd_shake = 0.0
 	sd_kick = Vector2.ZERO
 	sd_tip_world = pos
-	sd_latch_dir = Vector2.ZERO
+	sd_tip_attached = false
+	sd_capture_stick = Vector2.ZERO
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1726,30 +1729,35 @@ func sd_aim_anchor() -> Vector2:
 	return pos
 
 func sd_aim_screen() -> Vector2:
-	if sd_latch_dir != Vector2.ZERO or sd_targets.size() >= SD_MAX:
+	# Drawing the tether never changes its outer endpoint.
+	if sd_tip_attached:
 		return sd_world_to_screen(sd_aim_anchor())
 	return sd_world_to_screen(sd_tip_world)
 
 func sd_steer(stick: Vector2, dt: float) -> void:
-	# Attach the tip to the latest robot until a deliberate new direction.
-	# Its position is carried by that robot only while attached.
-	if sd_latch_dir != Vector2.ZERO:
+	var command: Vector2 = stick.limit_length(1.0)
+	var magnitude: float = command.length()
+	if dt <= 0.0 or sd_targets.size() >= SD_MAX: return
+	if sd_tip_attached:
+		# A stopped stroke stays stopped with unchanged input. A fresh command
+		# releases it, without consulting the direction of the displayed tether.
+		if magnitude <= SD_STICK_DEADZONE:
+			sd_capture_stick = Vector2.ZERO
+			return
+		if command.distance_to(sd_capture_stick) < SD_REENGAGE_DELTA: return
+		# Rebase ONCE, at the moment of release, even if the robot has moved.
 		sd_tip_world = sd_aim_anchor()
-	var magnitude: float = minf(stick.length(), 1.0)
-	if magnitude <= SD_STICK_DEADZONE or dt <= 0.0 or sd_targets.size() >= SD_MAX: return
-	var direction: Vector2 = stick.normalized()
-	if sd_latch_dir != Vector2.ZERO:
-		if absf(sd_latch_dir.angle_to(direction)) < deg_to_rad(SD_REENGAGE_ANGLE): return
-		sd_latch_dir = Vector2.ZERO
-	# Cartesian movement of the tip, not polar rotation about the anchor.
-	# No velocity state: neutral stops instantly, opposite input reverses instantly.
+		sd_tip_attached = false
+	if magnitude <= SD_STICK_DEADZONE: return
+	# Exactly the same Cartesian translation before and after every capture.
 	var before: Vector2 = sd_world_to_screen(sd_tip_world)
-	var after: Vector2 = (before + direction * SD_TIP_SPEED * sd_stick_throttle(magnitude) * dt).clamp(Vector2.ZERO, screen_size())
+	var delta: Vector2 = command.normalized() * SD_TIP_SPEED * sd_stick_throttle(magnitude) * dt
+	var after: Vector2 = (before + delta).clamp(Vector2.ZERO, screen_size())
 	if before.distance_to(after) <= 0.001: return
 	if sd_select_segment(before, after):
-		# Discard unused displacement; one selection per movement, no pass-through.
 		sd_tip_world = sd_aim_anchor()
-		sd_latch_dir = direction
+		sd_tip_attached = true
+		sd_capture_stick = command
 	else:
 		sd_tip_world = sd_screen_to_world(after)
 
