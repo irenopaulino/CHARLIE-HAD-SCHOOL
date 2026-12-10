@@ -74,7 +74,7 @@ func combat(game) -> void:
 		var blocked: bool = game.line_blocked(game.pos, e.pos)
 		var candidate: float = distance + (1500.0 if blocked else 0.0)
 		# Clear surrounding free targets before the deliberate two-power challenge.
-		if e.role == "ram_guard": candidate += 2500.0
+		if e.role == "ram_guard" or e.role=="colossus": candidate += 2500.0
 		if candidate < score:
 			score = candidate
 			target = e
@@ -84,6 +84,9 @@ func combat(game) -> void:
 	var to_target: Vector2 = target.pos - game.pos
 	var distance: float = to_target.length()
 	var aim: Vector2 = target.pos - (game.pos + Vector2(game.facing * 4.0, -9.0))
+	if target.role=="colossus" and target.boss_layer>=0:
+		boss_combat(game,target)
+		return
 	if target.role == "kinetic":
 		drive(game,to_target.normalized(),aim,true,false)
 		return
@@ -112,6 +115,45 @@ func combat(game) -> void:
 		var region: Rect2 = target.region
 		var next: Vector2 = (game.pos + move * 100.0).clamp(region.position + Vector2(55, 55), region.end - Vector2(55, 55))
 		drive(game, ((next - game.pos) / 90.0).limit_length(1.0), aim, false, true)
+
+func boss_combat(game,boss) -> void:
+	var delta: Vector2 = boss.pos-game.pos
+	var aim: Vector2 = boss.pos-game.laser_eye()
+	# Explicitly dodge the locked lane. No health/position/HP writes.
+	if boss.boss_attack_mode=="lane" and boss.attack_windup>0.0 and absf(game.pos.y-boss.boss_lane_y)<95.0:
+		var direction: Vector2 = Vector2.UP if game.pos.y>1650.0 else Vector2.DOWN
+		drive(game,direction,aim,false,boss.boss_layer<2)
+		return
+	if boss.boss_layer==3:
+		drive(game,delta.normalized(),aim,true,false)
+		return
+	if boss.boss_layer==2:
+		var grip: Vector2=game.button_center(2)
+		if game.sf.holding():
+			drive(game,Vector2.ZERO,aim,false,false)
+			press(game,9,grip)
+			var throw_dir: Vector2 = (boss.pos-Vector2(game.sf.payload().pos)).normalized()
+			drag(game,9,grip+throw_dir*65.0)
+			release(game,9,grip+throw_dir*65.0)
+			return
+		var i: int=game.boss_supply_index()
+		if i>=0 and game.walls[i].alive and not game.walls[i].flying:
+			var point: Vector2=game.walls[i].rect.get_center()
+			var offset: Vector2=point-game.pos
+			if offset.length()<90.0 and not game.line_blocked(game.pos,point):
+				drive(game,offset.normalized()*0.15,offset,false,false)
+				press(game,9,grip)
+				release(game,9,grip)
+			else:
+				drive(game,(offset/70.0).limit_length(1.0),offset,false,false)
+		else:
+			var wait_at: Vector2=game.BOSS_SUPPLY_RECT.get_center()-Vector2(90,0)
+			drive(game,((wait_at-game.pos)/75.0).limit_length(1.0),aim,false,false)
+		return
+	var radial: Vector2=delta.normalized()
+	var move: Vector2=radial*clampf((delta.length()-370.0)/150.0,-0.7,0.9)+radial.orthogonal()*0.6
+	var next: Vector2=(game.pos+move*100.0).clamp(game.BOSS_ZONE.position+Vector2(55,55),game.BOSS_ZONE.end-Vector2(55,55))
+	drive(game,((next-game.pos)/90.0).limit_length(1.0),aim,false,true)
 
 func puzzle(game) -> void:
 	if game.gate_closed("puzzle"):

@@ -28,6 +28,12 @@ var throw_hits: Dictionary = {}
 var role: String = ""
 # Persistent thermal latch for the authored two-power challenge.
 var seal_hp: float = 0.0
+# Only the authored campaign Colossus opts into layered boss combat.
+var boss_layer: int = -1
+var boss_layer_hp: float = 0.0
+var boss_pattern: int = 0
+var boss_attack_mode: String = ""
+var boss_lane_y: float = 0.0
 var encounter: int = -1
 # Authored formation metadata; no references to other actors are retained.
 var squad_id: int = -1

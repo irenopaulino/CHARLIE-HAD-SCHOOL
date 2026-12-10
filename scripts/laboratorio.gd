@@ -1095,14 +1095,14 @@ func _physics_process(delta: float) -> void:
 				var nearest: float = INF
 				var direction: Vector2 = (pos - prior).normalized()
 				for e in enemies:
-					if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and e.role != "magnetic"): continue
+					if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and not dash_reflects(e)): continue
 					var hit: float = ray_circle(prior, direction, e.pos, e.radius + PLAYER_R, prior.distance_to(pos))
 					if hit >= 0.0 and hit < nearest:
 						nearest = hit
 						first = e
 				if first != null:
 					pos = prior + direction * nearest
-					if first.role == "magnetic":
+					if dash_reflects(first):
 						reflect_magnetic(first, direction, prior)
 						break
 					var strength: float = dash_impact_strength()
@@ -1120,9 +1120,9 @@ func _physics_process(delta: float) -> void:
 				continue
 			var reflected: bool = false
 			for e in enemies:
-				if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and e.role != "magnetic"): continue
+				if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and not dash_reflects(e)): continue
 				if segment_distance(prior, pos, e.pos) <= e.radius + PLAYER_R:
-					if e.role == "magnetic":
+					if dash_reflects(e):
 						reflect_magnetic(e, (pos - prior).normalized(), prior)
 						reflected = true
 						break
@@ -1297,6 +1297,9 @@ func segment_distance(a: Vector2, b: Vector2, p: Vector2) -> float:
 	var v: Vector2 = b - a
 	if v.length_squared() < 0.001: return a.distance_to(p)
 	return p.distance_to(a + v * clampf((p - a).dot(v) / v.length_squared(), 0, 1))
+
+func dash_reflects(e) -> bool:
+	return e.role=="magnetic"
 
 func reflect_magnetic(e, direction: Vector2, safe_pos: Vector2) -> void:
 	pos = safe_pos
@@ -2296,7 +2299,7 @@ func sd_allowed() -> bool:
 	return true
 
 func sd_candidate(e) -> bool:
-	return e.alive and e != held and e.role != "magnetic"
+	return e.alive and e != held and not dash_reflects(e)
 
 func sd_notice(value: String) -> void:
 	sd_message = value
@@ -2707,7 +2710,7 @@ func sd_tick(dt: float) -> void:
 					blocked = hit
 					wall_hit = w
 			for actor in enemies:
-				if not actor.alive or actor.role != "magnetic": continue
+				if not actor.alive or not dash_reflects(actor): continue
 				var hit: float = 0.0 if pos.distance_to(actor.pos) <= actor.radius + PLAYER_R else ray_circle(pos, direction, actor.pos, actor.radius + PLAYER_R, reach)
 				if hit >= 0.0 and hit < blocked:
 					blocked = hit

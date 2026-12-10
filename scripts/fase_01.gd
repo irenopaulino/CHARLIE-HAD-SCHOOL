@@ -14,6 +14,13 @@ const ENERGY := Color("b798ff")
 const HEALTH_MAX: float = 100.0
 const ARMOR_HP: float = 780.0
 const BOSS_HP: float = 2350.0
+const BOSS_LAYERS := [450.0,300.0,550.0,1050.0]
+const BOSS_HINTS := ["LASER - ESCUDO MAGNETICO","RAIO - CIRCUITO EXPOSTO","SUPERFORCA - ARREMESSE CARGAS","DASH - DESTRUA O NUCLEO"]
+const BOSS_SUPPLY_RECT := Rect2(8650,1850,54,48)
+const BOSS_LANE_HALF: float = 62.0
+var boss_supply_wait: float = 0.0
+var boss_lane_flash: float = 0.0
+var boss_lane_at: float = 0.0
 const STAGE_TITLES := ["AVANCE ATE A PRIMEIRA ARENA", "DESTRUA OS ROBOS DA ARENA", "DESCA PELO BUNKER", "ELIMINE A RESISTENCIA DO BUNKER", "DESTRUA OS DOIS RELES", "DERROTE O COLOSSO", "ALCANCE A SAIDA", "FASE CONCLUIDA"]
 const A_WAVES := [[0, 0, 1, 1, 3, 0, 1, 2], [3, 3, 0, 1, 2, 2, 0, 1, 3, 0], [2, 2, 3, 3, 1, 0, 0, 3, 1, 2, 1, 0]]
 const B_WAVES := [[1, 0, 1, 2, 0, 3, 3, 1, 0, 0, 3, 0, 3], [2, 0, 3, 1, 2, 3, 0, 1, 3, 0, 2], [0, 3, 2, 2, 1, 1, 3, 0, 3, 2, 1, 0, 3]]
@@ -85,6 +92,8 @@ func reset() -> void:
 	hit_grace = 0.0
 	shot_gap = 0.0
 	missile_clock = 1.0
+	boss_supply_wait = 0.0
+	boss_lane_flash = 0.0
 	damage_flash = 0.0
 	death_timer = -1.0
 	deaths = 0
@@ -283,11 +292,18 @@ func start_boss() -> void:
 	e.mass = 32.0
 	e.hp = BOSS_HP
 	e.max_hp = BOSS_HP
+	e.boss_layer = 0
+	e.boss_layer_hp = BOSS_LAYERS[0]
 	e.attack = 1.4
 	enemies.append(e)
 	spawn_group([0, 3, 0, 3], BOSS_ZONE, 5)
+	add_wall(BOSS_SUPPLY_RECT,2,true)
+	walls[-1].boss_supply = true
+	walls[-1].alive = false
+	boss_supply_wait = 0.0
+	boss_lane_flash = 0.0
 	save_checkpoint()
-	announce("COLOSSO - CONFRONTO FINAL")
+	announce("COLOSSO - "+BOSS_HINTS[0])
 
 func advance_stage(dt: float) -> void:
 	match stage:
@@ -360,7 +376,7 @@ func save_checkpoint() -> void:
 	var actors: Array[Dictionary] = []
 	for e in enemies:
 		if not e.alive: continue
-		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "seal_hp": e.seal_hp, "squad_id": e.squad_id, "squad_slot": e.squad_slot, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
+		actors.append({"pos": e.pos, "kind": e.kind, "role": e.role, "seal_hp": e.seal_hp, "boss_layer": e.boss_layer, "boss_layer_hp": e.boss_layer_hp, "squad_id": e.squad_id, "squad_slot": e.squad_slot, "encounter": e.encounter, "region": e.region, "radius": e.radius, "mass": e.mass, "hp": e.hp, "max_hp": e.max_hp, "attack": e.attack, "phase": e.phase})
 	checkpoint = {"stage": stage, "wave": wave, "encounter_wave": encounter_wave, "pos": pos, "kills": kills, "walls": walls.duplicate(true), "actors": actors}
 
 func restore_checkpoint() -> void:
@@ -384,6 +400,8 @@ func restore_checkpoint() -> void:
 		var e = Alvo.new(a.pos, a.kind)
 		e.role = a.role
 		e.seal_hp = float(a.get("seal_hp",0.0))
+		e.boss_layer = int(a.get("boss_layer",-1))
+		e.boss_layer_hp = float(a.get("boss_layer_hp",0.0))
 		e.squad_id = int(a.get("squad_id",-1))
 		e.squad_slot = int(a.get("squad_slot",-1))
 		e.encounter = a.encounter
@@ -408,6 +426,8 @@ func restore_checkpoint() -> void:
 	reset_combat_transients()
 	shot_gap = 0.0
 	missile_clock = 1.0
+	boss_supply_wait = 0.0
+	boss_lane_flash = 0.0
 	fast_flight = false
 	laser = false
 	lightning = false
@@ -433,6 +453,83 @@ func restore_checkpoint() -> void:
 	laser_id = -1
 	lightning_id = -1
 	announce("CHECKPOINT - TENTE NOVAMENTE")
+
+func boss_actor():
+	for e in enemies:
+		if e.alive and e.role=="colossus" and e.boss_layer>=0: return e
+	return null
+
+func dash_reflects(e) -> bool:
+	return super.dash_reflects(e) or (e.role=="colossus" and e.boss_layer>=0 and e.boss_layer<3)
+
+func combat_accepts(e, source: String) -> bool:
+	if e.role!="colossus" or e.boss_layer<0: return super.combat_accepts(e,source)
+	match e.boss_layer:
+		0: return source=="laser"
+		1: return source=="electric"
+		2: return source in ["throw","smash"]
+		3: return source=="dash"
+	return false
+
+func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = false, source: String = "generic") -> void:
+	if e.role!="colossus" or e.boss_layer<0:
+		super.hurt(e,amount,impulse,from_laser,source)
+		return
+	if from_laser: source="laser"
+	if not e.alive or amount<=0.0 or not combat_accepts(e,source): return
+	# Layer damage is capped: no huge impact or laser burst can skip a required power.
+	var damage: float = minf(amount,e.boss_layer_hp)
+	e.boss_layer_hp = maxf(0.0,e.boss_layer_hp-damage)
+	# Heavy chassis resists displacement and repeated physical stun; electrical budget remains inherited.
+	super.hurt(e,damage,impulse.limit_length(45.0),false,source)
+	if not e.alive: return
+	if e.boss_layer_hp<=0.001 and e.boss_layer<3:
+		e.boss_layer += 1
+		e.boss_layer_hp = BOSS_LAYERS[e.boss_layer]
+		e.stun = 0.0
+		e.hit_pause = 0.0
+		e.attack_windup = 0.0
+		e.boss_attack_mode = ""
+		e.attack = 0.65
+		e.impact_lock = 0.0
+		ring(e.pos,e.radius+65.0,GOLD)
+		burst(e.pos,Vector2.UP*240.0,GOLD,24)
+		sound(impact_sound,-5.0,0.58)
+		announce("COLOSSO - "+BOSS_HINTS[e.boss_layer])
+		if e.boss_layer==2: boss_supply_wait=0.0
+
+func boss_supply_index() -> int:
+	for i in range(walls.size()):
+		if walls[i].get("boss_supply",false): return i
+	return -1
+
+func update_boss_supply(dt: float) -> void:
+	boss_lane_flash = maxf(0.0,boss_lane_flash-dt)
+	var boss = boss_actor()
+	if stage!=5 or boss==null or boss.boss_layer!=2: return
+	var i: int = boss_supply_index()
+	if i<0: return
+	var w: Dictionary = walls[i]
+	if held_wall==i: 
+		boss_supply_wait=0.0
+		return
+	if w.alive and BOSS_ZONE.has_point(w.rect.get_center()) and not w.flying:
+		boss_supply_wait=0.0
+		return
+	boss_supply_wait += dt
+	if boss_supply_wait<1.5: return
+	# Fabricator is a visible fixed supply point. Avoid spawning inside the player.
+	if BOSS_SUPPLY_RECT.grow(PLAYER_R+8.0).has_point(pos): return
+	w.rect = BOSS_SUPPLY_RECT
+	w.alive = true
+	w.hp = w.max
+	w.flying = false
+	w.vel = Vector2.ZERO
+	w.throw_hits = {}
+	w.heat = 0.0
+	w.heat_pos = w.rect.get_center()
+	boss_supply_wait=0.0
+	ring(w.rect.get_center(),48.0,GOLD)
 
 func electric_damage(target, amount: float) -> float:
 	if target.role == "armored": return maxf(target.hp, amount)
@@ -515,6 +612,7 @@ func _physics_process(dt: float) -> void:
 		check_precision_hazards(player_before_tick, pos)
 		if death_timer < 0.0:
 			update_missile_corridor(dt)
+			update_boss_supply(dt)
 			if sd_state == 0: advance_stage(dt)
 	queue_redraw()
 
@@ -533,6 +631,17 @@ func precision_hazards() -> Array[Rect2]:
 
 func check_precision_hazards(from: Vector2, to: Vector2) -> void:
 	var travel: Vector2 = to - from
+	var boss = boss_actor()
+	if stage==5 and boss!=null:
+		if boss.attack_windup>0.0 and boss.boss_attack_mode=="lane":
+			var lane := Rect2(BOSS_ZONE.position.x,boss.boss_lane_y-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0)
+			draw_rect(lane,Color(0.85,0.25,0.18,0.16))
+			draw_rect(lane,Color(1.0,0.48,0.28,0.75),false,2.0)
+		if boss_lane_flash>0.0:
+			draw_rect(Rect2(BOSS_ZONE.position.x,boss_lane_at-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0),Color(1.0,0.57,0.28,boss_lane_flash*2.0))
+		if boss.boss_layer==2:
+			draw_rect(BOSS_SUPPLY_RECT.grow(8.0),GOLD,false,2.0)
+			draw_string(ThemeDB.fallback_font,BOSS_SUPPLY_RECT.position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	for hazard in precision_hazards():
 		var bounds: Rect2 = hazard.grow(PLAYER_R)
 		if bounds.has_point(from) or bounds.has_point(to) or (travel.length() > 0.001 and ray_rect(from, travel.normalized(), bounds, travel.length()) >= 0.0):
@@ -672,11 +781,47 @@ func enemy_attack_direction(e, profile: Dictionary) -> Vector2:
 	return offset.normalized() if offset.length_squared()>0.01 else Vector2.UP
 
 func enemy_cancel_attack(e) -> void:
+	e.boss_attack_mode = ""
 	e.attack_windup = 0.0
 	e.attack_wait = 0.0
 	e.attack = maxf(e.attack,0.25)
 
+func boss_choose_attack(e) -> void:
+	# Deterministic alternating threats; no reading buttons or reacting to future input.
+	var sequence: Array = ["missile","lane","spread","lane"]
+	e.boss_attack_mode = sequence[e.boss_pattern%sequence.size()]
+	e.boss_pattern += 1
+	e.boss_lane_y = clampf(pos.y,BOSS_ZONE.position.y+BOSS_LANE_HALF,BOSS_ZONE.end.y-BOSS_LANE_HALF)
+	e.attack_windup = 0.85 if e.boss_attack_mode=="lane" else (0.70 if e.boss_attack_mode=="missile" else 0.55)
+
+func boss_fire(e) -> void:
+	var locked: Vector2 = e.attack_aim
+	var muzzle: Vector2 = e.pos+locked*(e.radius+5.0)
+	match e.boss_attack_mode:
+		"missile":
+			var active: int = 0
+			for b in bullets:
+				if b.get("missile",false): active+=1
+			if active<MISSILE_LIMIT: fire_missile(muzzle,locked)
+		"lane":
+			boss_lane_at = e.boss_lane_y
+			boss_lane_flash = 0.22
+			if BOSS_ZONE.has_point(pos) and absf(pos.y-boss_lane_at)<=BOSS_LANE_HALF+PLAYER_R: damage_player(22.0)
+			ring(e.pos,240.0,ENERGY)
+			sound(impact_sound,-7.0,0.62)
+		_:
+			for spread in [-0.30,-0.15,0.0,0.15,0.30]:
+				fire_energy(muzzle,locked.rotated(spread),520.0,12.0)
+			ring(muzzle,80.0,ENERGY)
+	e.attack = 1.10 if e.boss_layer==3 else 1.40
+	e.attack_wait = 0.0
+	e.attack_windup = 0.0
+	e.boss_attack_mode = ""
+
 func enemy_fire_profile(e, profile: Dictionary) -> void:
+	if e.role=="colossus" and e.boss_layer>=0:
+		boss_fire(e)
+		return
 	var locked: Vector2 = e.attack_aim
 	var muzzle: Vector2 = e.pos+locked*(e.radius+5.0)
 	for spread in profile.spread:
@@ -775,6 +920,7 @@ func update_enemies(dt: float) -> void:
 		var profile: Dictionary = enemy_profile(e)
 		e.attack_aim = enemy_attack_direction(e,profile)
 		e.attack_windup = float(profile.windup)
+		if e.role=="colossus" and e.boss_layer>=0: boss_choose_attack(e)
 		e.attack_wait = 0.0
 		active.append(e)
 		preparing += 1
@@ -903,7 +1049,10 @@ func draw_enemy(e) -> void:
 		var muzzle: Vector2 = e.pos + e.attack_aim * (e.radius + 5.0)
 		var profile: Dictionary = enemy_profile(e)
 		# The displayed spread is the locked attack, not a prediction updated while firing.
-		for spread in profile.spread:
+		var spread_values: Array = profile.spread
+		if e.role=="colossus" and e.boss_layer>=0:
+			spread_values = [-0.30,-0.15,0.0,0.15,0.30] if e.boss_attack_mode=="spread" else [0.0]
+		for spread in spread_values:
 			draw_line(muzzle,muzzle+e.attack_aim.rotated(float(spread))*112.0,Color(0.77,0.60,1.0,0.75),2.0)
 		draw_circle(muzzle,6.0+3.0*sin(time*32.0),ENERGY)
 	if e.role == "colossus":
@@ -921,7 +1070,15 @@ func draw_enemy(e) -> void:
 		draw_rect(Rect2(p + Vector2(-130, -202), Vector2(260, 7)), Color("20242c"))
 		draw_rect(Rect2(p + Vector2(-130, -202), Vector2(260 * clampf(e.hp / e.max_hp, 0.0, 1.0), 7)), GOLD)
 		if e.electric > 0.01:
-			draw_arc(p, 135, time * 9.0, time * 9.0 + 2.4, 24, BLUE, 3)
+			draw_arc(p,135,time*9.0,time*9.0+2.4,24,BLUE,3)
+		if e.boss_layer>=0:
+			var color: Color = [Color("4ee4ed"),BLUE,GOLD,RED][e.boss_layer]
+			draw_arc(p,e.radius+9.0,0.0,TAU,64,color,4.0)
+			draw_rect(Rect2(p+Vector2(-100,-218),Vector2(200,6)),Color("20242c"))
+			draw_rect(Rect2(p+Vector2(-100,-218),Vector2(200*clampf(e.boss_layer_hp/float(BOSS_LAYERS[e.boss_layer]),0.0,1.0),6)),color)
+			draw_string(ThemeDB.fallback_font,p+Vector2(-140,-230),BOSS_HINTS[e.boss_layer],HORIZONTAL_ALIGNMENT_LEFT,-1,16,color)
+			if e.attack_windup>0.0:
+				draw_string(ThemeDB.fallback_font,p+Vector2(-85,-252),{"lane":"SAIA DA FAIXA","missile":"MISSIL","spread":"RAJADA"}.get(e.boss_attack_mode,""),HORIZONTAL_ALIGNMENT_LEFT,-1,17,GOLD)
 		return
 	super.draw_enemy(e)
 	if e.role == "magnetic":

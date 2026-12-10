@@ -15,6 +15,10 @@ func eliminate(game, group: int) -> void:
 	for e in game.enemies:
 		if not e.alive or e.encounter != group: continue
 		# Stage-machine fixture uses the valid channel for each authored specialist.
+		if e.role=="colossus" and e.boss_layer>=0:
+			for channel in ["laser","electric","throw","dash"]:
+				game.hurt(e,99999.0,Vector2.ZERO,false,channel)
+			continue
 		if e.role == "ram_guard": game.hurt(e,e.seal_hp+1.0,Vector2.ZERO,true)
 		var source: String = {"armored":"electric","kinetic":"dash","ram_guard":"throw"}.get(e.role,"generic")
 		game.hurt(e,e.hp+1.0,Vector2.ZERO,e.role=="magnetic",source)
@@ -111,6 +115,48 @@ func run() -> void:
 	check(boss != null, "colossus exists")
 	if boss != null:
 		check(not game.can_grab_target(boss) and boss.radius == 180.0, "colossus cannot be trivially grabbed")
+		check(boss.boss_layer==0 and boss.hp==2350.0 and game.dash_reflects(boss),"boss starts protected by magnetic layer")
+		for layer in range(4):
+			var channels: Array=["laser","electric","throw","dash"]
+			var required: String=channels[layer]
+			var before_hp: float=boss.hp
+			for wrong in ["laser","electric","throw","smash","dash","generic"]:
+				if wrong==required or (layer==2 and wrong=="smash"): continue
+				game.hurt(boss,99999.0,Vector2.ZERO,false,wrong)
+			check(boss.hp==before_hp and boss.boss_layer==layer,"boss wrong channels cannot skip layer %d"%layer)
+			game.hurt(boss,99999.0,Vector2.ZERO,false,required)
+			if layer<3: check(boss.alive and boss.boss_layer==layer+1 and boss.hp<before_hp,"boss correct channel advances one layer %d"%layer)
+		check(not boss.alive,"all four layers required for boss victory")
+		game.restore_checkpoint()
+		boss=game.boss_actor()
+		check(boss!=null and boss.boss_layer==0 and boss.hp==2350.0,"boss checkpoint restores defense and life")
+		game.hurt(boss,99999.0,Vector2.ZERO,true)
+		game.hurt(boss,99999.0,Vector2.ZERO,false,"electric")
+		game.update_boss_supply(2.0)
+		var supply: int=game.boss_supply_index()
+		check(supply>=0 and game.walls[supply].alive,"physical stage supplies throwable module")
+		game.walls[supply].alive=false
+		game.update_boss_supply(2.0)
+		check(game.walls[supply].alive,"destroyed payload replenishes without softlock")
+		game.bullets.clear()
+		game.pos=Vector2(8700,1650)
+		game.hit_grace=0.0
+		boss.boss_attack_mode="lane"
+		boss.boss_lane_y=game.pos.y
+		game.boost=true
+		game.boss_fire(boss)
+		check(game.health==78.0,"boss lane damages even while boosting")
+		game.hit_grace=0.0
+		boss.boss_attack_mode="lane"
+		boss.boss_lane_y=game.pos.y+170.0
+		game.boss_fire(boss)
+		check(game.health==78.0,"moving outside telegraph avoids boss lane")
+		boss.boss_attack_mode="missile"
+		boss.attack_aim=Vector2.LEFT
+		game.boss_fire(boss)
+		check(game.bullets.size()==1 and game.bullets[0].get("missile",false),"boss uses laser-interceptable missile")
+		game.restore_checkpoint()
+		boss=game.boss_actor()
 	eliminate(game, 5)
 	game.advance_stage(0.016)
 	check(game.stage == 6 and not game.gate_closed("boss_out"), "boss opens exit")
