@@ -178,12 +178,18 @@ func puzzle(game) -> void:
 		precision_route(game, [Vector2(7690, 1810), Vector2(7920, 1810), Vector2(8350, 1810)])
 
 func run() -> void:
+	await run_mode(false)
+	await run_mode(true)
+	call_deferred("finish")
+
+func run_mode(instant: bool) -> void:
 	seed(42)
+	route_step = 0
+	print("INTEGRATION mode=", "instant" if instant else "conventional")
 	var scene: PackedScene = load("res://scenes/fase_01.tscn")
 	var game = scene.instantiate()
-	# Existing scripted route was tuned for the conventional analog dash.
-	# Keep its regression independent of the newly enabled default.
-	game.instant_dash = false
+	# Exercise both the legacy regression and the approved instant-dash controls.
+	game.instant_dash = instant
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio = false
@@ -229,7 +235,6 @@ func run() -> void:
 	game.queue_free()
 	await process_frame
 	scene = null
-	call_deferred("finish")
 
 func finish() -> void:
 	quit(failures)
