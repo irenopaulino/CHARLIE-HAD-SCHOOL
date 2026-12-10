@@ -110,6 +110,10 @@ const SD_TIP_SPEED: float = 850.0 # logical screen units per real second
 const SD_STICK_DEADZONE: float = 0.12
 const SD_AIM_MIN_RADIUS: float = 32.0
 const SD_DRAG_GAIN: float = 6.0 # virtual mouse units per logical touch unit
+# Spatial anti-jitter in finger coordinates, never time smoothing.
+const SD_DRAG_JITTER: float = 1.1
+const SD_DRAG_MICRO: float = 0.45
+const SD_DRAG_FAST: float = 4.0
 # Purely cosmetic anticipation frames, in real seconds and logical screen units.
 const SD_GHOST_SPACING: float = 24.0
 const SD_GHOST_LIFE: float = 0.38
@@ -118,6 +122,8 @@ var sd_state: int = 0 # idle, dive, plan, execute, charge, launch beat
 var sd_charge_time: float = 0.0
 var sd_swipe_ready: bool = false
 var sd_tip_world: Vector2 = Vector2.ZERO
+var sd_drag_axis: Vector2 = Vector2.ZERO
+var sd_drag_residual: Vector2 = Vector2.ZERO
 # Only the unconfirmed freehand stroke; confirmed route is sd_targets.
 var sd_stroke: PackedVector2Array = PackedVector2Array()
 var sd_ghost_frames: Array[Dictionary] = []
@@ -1367,6 +1373,7 @@ func sd_cancel() -> void:
 	sd_tip_world = pos
 	sd_stroke.clear()
 	sd_clear_ghost()
+	sd_reset_drag_filter()
 	sd_armed = -1
 	sd_pointer = -1
 	sd_targets.clear()
@@ -1514,6 +1521,7 @@ func sd_input(event: InputEvent) -> bool:
 	# The right-hand meteor joystick is a relative virtual mouse during planning.
 	if pressed and sd_pointer == -1 and sd_armed == -1 and point.distance_to(right_center()) <= 105.0:
 		sd_pointer = id
+		sd_reset_drag_filter()
 		touch_origins[id] = point
 		touch_positions[id] = point
 	elif id == sd_pointer and sd_pointer != -1:
@@ -1521,11 +1529,12 @@ func sd_input(event: InputEvent) -> bool:
 			var previous: Vector2 = touch_positions[id]
 			touch_positions[id] = point
 			# Every drag sample is processed once, including fast turns between ticks.
-			sd_move_tip((point - previous) * SD_DRAG_GAIN)
+			sd_move_tip(sd_filter_drag(point - previous) * SD_DRAG_GAIN)
 		if released:
 			touch_origins.erase(id)
 			touch_positions.erase(id)
 			sd_pointer = -1
+			sd_reset_drag_filter()
 			if canceled: sd_cancel()
 			# Neutral/regrip pauses steering; the independent planning timer commits the route.
 	return true
@@ -1590,6 +1599,7 @@ func sd_start_plan() -> void:
 	sd_tip_world = pos
 	sd_stroke.clear()
 	sd_clear_ghost()
+	sd_reset_drag_filter()
 	sd_plan_left = SD_DURATION
 	sd_deadline = Time.get_ticks_msec() + int(SD_DURATION * 1000.0)
 	sd_targets.clear()
@@ -1641,6 +1651,7 @@ func sd_execute() -> void:
 	sd_state = 3
 	sd_stroke.clear()
 	sd_clear_ghost()
+	sd_reset_drag_filter()
 	sd_shake = maxf(sd_shake, 7.0)
 	sd_index = 0
 	sd_pointer = -1
@@ -1796,6 +1807,43 @@ func sd_stroke_screen_points() -> PackedVector2Array:
 
 # All input devices feed the same relative pointer motion. Capture commits
 # a connection; it never consumes the rest of the gesture or repositions the pen.
+# Small variations are absorbed in a spatial corridor around the current
+# direction. No time interpolation, queued motion or target-dependent state.
+func sd_reset_drag_filter() -> void:
+	sd_drag_axis = Vector2.ZERO
+	sd_drag_residual = Vector2.ZERO
+
+func sd_filter_drag(delta: Vector2) -> Vector2:
+	if delta.length_squared() <= 0.000001: return Vector2.ZERO
+	# A clear deliberate sweep/turn retains the approved raw mouse response.
+	if delta.length() >= SD_DRAG_FAST:
+		sd_drag_axis = delta.normalized()
+		sd_drag_residual = Vector2.ZERO
+		return delta
+	var pending: Vector2 = sd_drag_residual + delta
+	if sd_drag_axis == Vector2.ZERO:
+		# Suppress tiny oscillations at rest; slow purposeful input accumulates.
+		if pending.length() <= SD_DRAG_JITTER:
+			sd_drag_residual = pending
+			return Vector2.ZERO
+		sd_drag_axis = pending.normalized()
+		sd_drag_residual = Vector2.ZERO
+		return pending
+	var along: float = pending.dot(sd_drag_axis)
+	var lateral: Vector2 = pending - sd_drag_axis * along
+	# Sustained lateral motion or a real reversal breaks the corridor at once.
+	# The residual is bounded spatially, so gentle curves never get locked out.
+	if lateral.length() > SD_DRAG_JITTER or along < -SD_DRAG_JITTER:
+		sd_drag_axis = pending.normalized()
+		sd_drag_residual = Vector2.ZERO
+		return pending
+	if along <= SD_DRAG_MICRO:
+		sd_drag_residual = pending
+		return Vector2.ZERO
+	var accepted: Vector2 = sd_drag_axis * along
+	sd_drag_residual = lateral
+	return accepted
+
 func sd_move_tip(delta: Vector2) -> void:
 	var before: Vector2 = sd_aim_screen()
 	var after: Vector2 = (before + delta).clamp(Vector2.ZERO, screen_size())

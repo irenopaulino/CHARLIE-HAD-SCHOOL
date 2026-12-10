@@ -293,6 +293,32 @@ func run() -> void:
 	var screen_a: Vector2 = game.sd_world_to_screen(sd_a.pos)
 	var screen_b: Vector2 = game.sd_world_to_screen(sd_b.pos)
 	check(game.sd_screen_to_world(screen_a).distance_to(sd_a.pos) < 0.01, "zoom touch transform is invertible")
+	# Anti-jitter is spatial and independent from the cursor/target list.
+	game.sd_reset_drag_filter()
+	check(game.sd_filter_drag(Vector2(0.25, -0.3)) == Vector2.ZERO and game.sd_filter_drag(Vector2(-0.25, 0.3)) == Vector2.ZERO, "tiny resting oscillations do not move pointer")
+	check(game.sd_filter_drag(Vector2(5, 0)).is_equal_approx(Vector2(5, 0)), "large initial stroke has unmodified response")
+	var stable_sum: Vector2 = Vector2.ZERO
+	for i in range(8):
+		stable_sum += game.sd_filter_drag(Vector2(1.5, 0.6 if i % 2 == 0 else -0.6))
+	check(stable_sum.distance_to(Vector2(12, 0)) < 0.01, "lateral vibration suppressed without slowing forward motion")
+	check(game.sd_filter_drag(Vector2(0, 5)).is_equal_approx(Vector2(0, 5)), "deliberate right-angle turn is immediate")
+	check(game.sd_filter_drag(Vector2(0, -5)).is_equal_approx(Vector2(0, -5)), "large reversal is immediate")
+	game.sd_reset_drag_filter()
+	var diagonal: Vector2 = Vector2(1, -1).normalized()
+	game.sd_filter_drag(diagonal * 5.0)
+	var diag_sum: Vector2 = Vector2.ZERO
+	for i in range(8):
+		diag_sum += game.sd_filter_drag(diagonal * 1.5 + diagonal.orthogonal() * (0.5 if i % 2 == 0 else -0.5))
+	check(diag_sum.distance_to(diagonal * 12.0) < 0.01, "diagonal tremor filtered on the arbitrary movement axis")
+	game.sd_reset_drag_filter()
+	game.sd_filter_drag(Vector2(5, 0))
+	var curve_step: Vector2 = Vector2.ZERO
+	for i in range(4):
+		curve_step += game.sd_filter_drag(Vector2(1, 0.4))
+	check(curve_step.y > 1.1, "accumulated deliberate gentle curve leaves the corridor")
+	game.sd_reset_drag_filter()
+	check(game.sd_filter_drag(Vector2(0.4, 0)) == Vector2.ZERO and game.sd_filter_drag(Vector2(0.4, 0)) == Vector2.ZERO and game.sd_filter_drag(Vector2(0.4, 0)).distance_to(Vector2(1.2, 0)) < 0.01, "small intentional precision movement eventually passes")
+	game.sd_reset_drag_filter()
 	# Single continuous touch gesture, with relative mouse-style input.
 	var anchor: Vector2 = game.sd_world_to_screen(game.pos)
 	check(game.sd_aim_screen().is_equal_approx(anchor), "cursor starts at Charlie")
@@ -306,6 +332,10 @@ func run() -> void:
 	var stationary: Vector2 = game.sd_aim_screen()
 	check(not game.sd_ghost_frames.is_empty() and absf(game.sd_ghost_angle + PI / 2.0) < 0.01, "projection samples real movement and faces left")
 	check(stationary.distance_to(anchor + Vector2(-30, 0)) < 0.05 and game.sd_targets.is_empty(), "actual finger delta moves the cursor directly")
+	# Actual touch-event oscillation perpendicular to the accepted left stroke.
+	drag(game, 7, finger + Vector2(0, 0.6))
+	check(game.sd_aim_screen().distance_to(stationary) < 0.01, "tiny perpendicular drag does not displace the projection")
+	drag(game, 7, finger)
 	for tick in range(4): game.sd_tick(DT)
 	check(game.sd_aim_screen().distance_to(stationary) < 0.01, "stationary finger has zero autonomous movement")
 	# Turn without rotating around Charlie.
