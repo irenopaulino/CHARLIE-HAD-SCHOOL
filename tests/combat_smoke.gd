@@ -102,6 +102,18 @@ func run() -> void:
 	game._input(click)
 	check(game.laser_pending.size() == 3 and not game.laser_mouse_gesture, "desktop quick mouse sweep queues three shots")
 	game.clear_laser_gestures()
+	click.position = desktop_start
+	click.pressed = true
+	game._input(click)
+	var mouse_motion := InputEventMouseMotion.new()
+	mouse_motion.position = desktop_start + Vector2(60,0)
+	game._input(mouse_motion)
+	mouse_motion.position = desktop_start
+	game._input(mouse_motion)
+	click.pressed = false
+	game._input(click)
+	check(game.laser_pending.size()==3,"desktop flick survives return to origin")
+	game.clear_laser_gestures()
 	var stable_point := Vector2(600, 300)
 	var stable_aim: Vector2 = game.laser_aim_world(stable_point)
 	game.laser_fx_strength = 1.0
@@ -116,6 +128,13 @@ func run() -> void:
 	game.laser = true
 	game.update_weapons(DT)
 	check(game.laser_lock == lock_target and lock_target.hp < 500.0, "continuous laser locks to nearby visible aimed target")
+	game.laser_assist=false
+	check(game.locked_laser_direction(game.laser_eye(),Vector2.RIGHT)==Vector2.RIGHT and game.laser_lock==null,"assist off gives exact manual direction")
+	game.laser_assist=true
+	game.locked_laser_direction(game.laser_eye(),Vector2.RIGHT)
+	game.laser_root_sample(Vector2.RIGHT.rotated(deg_to_rad(2.0))*60)
+	game.laser_root_sample(Vector2.RIGHT.rotated(deg_to_rad(4.0))*60)
+	check(game.laser_lock==null and game.laser_manual_left>0.0,"small consecutive turns release lock cumulatively")
 	drag(game, 3, swipe_button + Vector2(0, -60))
 	check(game.laser_aim.is_equal_approx(Vector2.UP), "root rotates instantly without physics tick")
 	game.update_weapons(DT)
@@ -136,6 +155,17 @@ func run() -> void:
 	for i in range(20): game.update_weapons(DT)
 	check(game.laser_bolts.is_empty() and game.walls[0].alive, "fixed wall stops all laser bolts")
 	game.walls.clear()
+	game.clear_laser_gestures()
+	touch(game,3,swipe_button,true)
+	drag(game,3,swipe_button+Vector2(0,-16)*game.presentation_controls)
+	touch(game,3,swipe_button,false)
+	check(game.laser_pending.size()==3 and game.laser_pending[0].dir.is_equal_approx(Vector2.UP),"short calibrated flick releases three bolts")
+	game.clear_laser_gestures()
+	touch(game,3,swipe_button,true)
+	touch(game,4,swipe_button,true)
+	check(game.laser_id==3 and game.right_id==-1,"duplicate laser press cannot take dash")
+	touch(game,4,swipe_button,false)
+	touch(game,3,swipe_button,false)
 	game.clear_laser_gestures()
 	bolt_target = null
 	lock_target = null
@@ -413,10 +443,10 @@ func run() -> void:
 	drag(game, 3, laser + Vector2(58, 0))
 	game._physics_process(DT)
 	check(game.pos.y > 400.0 and game.vel.length() <= 337.51 and game.beam_end.x > game.pos.x + 100.0, "two thumbs move and aim laser independently")
-	var previous_aim: Vector2 = game.laser_aim
 	drag(game, 3, laser + Vector2(0, 60))
+	check(game.laser_aim.is_equal_approx(Vector2.DOWN), "laser root changes instantly on input")
 	game._physics_process(DT)
-	check(absf(previous_aim.angle_to(game.laser_aim)) <= game.laser_turn_rate * DT + 0.001, "laser aim angular speed bounded")
+	check(game.laser_aim.is_equal_approx(Vector2.DOWN) and (game.beam_end-game.laser_eye()).normalized().is_equal_approx(Vector2.DOWN), "laser direction remains instant during physics")
 	check(laser == game.screen_size() - Vector2(245, 146), "laser and grab locations swapped")
 	touch(game, 1, left, false)
 	touch(game, 3, laser, false)

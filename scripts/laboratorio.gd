@@ -98,6 +98,15 @@ const presentation_controls: float = 1.0
 const presentation_opacity: float = 1.0
 const presentation_shake: float = 1.0
 var presentation_open: bool = false
+var presentation_laser_tab: bool = false
+var presentation_saved_laser: Array = []
+var laser_deadzone: float = 6.0
+var laser_sweep_distance: float = 14.0
+var laser_sweep_ms: float = 350.0
+var laser_assist: bool = true
+var laser_acquire_deg: float = 16.0
+var laser_manual_anchor: Vector2 = Vector2.RIGHT
+var laser_mouse_flick: Vector2 = Vector2.ZERO
 var presentation_pointer: int = -1
 var presentation_mouse: bool = false
 var presentation_pressed_choice: int = -1
@@ -385,6 +394,11 @@ func presentation_load() -> void:
 		var upward: int = int(cfg.get_value("presets", "shift_%d" % (hand * 2 + 1), 0))
 		var migrated: int = 2 if upward > inward else (0 if inward > 0 else 1)
 		presentation_hands[hand] = clampi(int(cfg.get_value("presets", "hand_%d" % hand, migrated)), 0, 2)
+	laser_deadzone = clampf(float(cfg.get_value("laser", "deadzone", 6.0)), 2.0, 20.0)
+	laser_sweep_distance = clampf(float(cfg.get_value("laser", "distance", 14.0)), 8.0, 50.0)
+	laser_sweep_ms = clampf(float(cfg.get_value("laser", "duration_ms", 350.0)), 100.0, 600.0)
+	laser_acquire_deg = clampf(float(cfg.get_value("laser", "acquire_deg", 16.0)), 3.0, 35.0)
+	laser_assist = bool(cfg.get_value("laser", "assist", true))
 
 func presentation_save() -> void:
 	if DisplayServer.get_name() == "headless": return
@@ -392,6 +406,11 @@ func presentation_save() -> void:
 	cfg.set_value("presets", "camera", presentation_camera)
 	for hand in range(2):
 		cfg.set_value("presets", "hand_%d" % hand, presentation_hands[hand])
+	cfg.set_value("laser", "deadzone", laser_deadzone)
+	cfg.set_value("laser", "distance", laser_sweep_distance)
+	cfg.set_value("laser", "duration_ms", laser_sweep_ms)
+	cfg.set_value("laser", "acquire_deg", laser_acquire_deg)
+	cfg.set_value("laser", "assist", laser_assist)
 	cfg.save(PRESENTATION_PATH)
 
 func presentation_button() -> Rect2:
@@ -426,12 +445,53 @@ func presentation_adjusted_power(k: int, s: Vector2) -> Vector2:
 func presentation_debug_x() -> float:
 	return screen_size().x - 252.0
 
+func laser_cal_tab_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(526, 9), Vector2(170, 37))
+
+func laser_cal_slider(row: int) -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(330, 62 + row * 55), Vector2(350, 38))
+
+func laser_cal_assist_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(24, 290), Vector2(326, 48))
+
+func laser_cal_reset_rect() -> Rect2:
+	return Rect2(presentation_panel().position + Vector2(366, 290), Vector2(330, 48))
+
+func laser_cal_values() -> Array:
+	return [laser_deadzone, laser_sweep_distance, laser_sweep_ms, laser_acquire_deg, laser_assist]
+
+func laser_cal_restore(values: Array) -> void:
+	laser_deadzone = float(values[0])
+	laser_sweep_distance = float(values[1])
+	laser_sweep_ms = float(values[2])
+	laser_acquire_deg = float(values[3])
+	laser_assist = bool(values[4])
+	laser_lock = null
+
+func laser_cal_apply(row: int, point: Vector2) -> void:
+	var r: Rect2 = laser_cal_slider(row)
+	var t: float = clampf((point.x-r.position.x)/r.size.x,0.0,1.0)
+	match row:
+		0: laser_deadzone = roundf(lerpf(2.0,20.0,t))
+		1: laser_sweep_distance = roundf(lerpf(8.0,50.0,t))
+		2: laser_sweep_ms = roundf(lerpf(100.0,600.0,t)/10.0)*10.0
+		3: laser_acquire_deg = roundf(lerpf(3.0,35.0,t))
+	laser_lock = null
+	queue_redraw()
+
 func presentation_choice_at(point: Vector2) -> int:
 	if not presentation_open:
 		return 10 if presentation_button().has_point(point) else -1
-	for row in range(3):
-		for k in range(3):
-			if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
+	if laser_cal_tab_rect().has_point(point): return 12
+	if presentation_laser_tab:
+		for row in range(4):
+			if laser_cal_slider(row).has_point(point): return 20 + row
+		if laser_cal_assist_rect().has_point(point): return 24
+		if laser_cal_reset_rect().has_point(point): return 25
+	else:
+		for row in range(3):
+			for k in range(3):
+				if presentation_choice_rect(row, k).has_point(point): return row * 3 + k
 	if presentation_done_rect().has_point(point): return 9
 	if presentation_cancel_rect().has_point(point): return 11
 	return -1
@@ -444,6 +504,8 @@ func presentation_toggle() -> void:
 	presentation_saved_camera = presentation_camera
 	presentation_saved_camera_chosen = presentation_camera_chosen
 	presentation_saved_hands.assign(presentation_hands)
+	presentation_saved_laser = laser_cal_values()
+	presentation_laser_tab = false
 	presentation_open = true
 	sd_clear_controls()
 	dash_option_touches.clear()
@@ -456,12 +518,15 @@ func presentation_cancel() -> void:
 	presentation_camera = presentation_saved_camera
 	presentation_camera_chosen = presentation_saved_camera_chosen
 	presentation_hands.assign(presentation_saved_hands)
+	if not presentation_saved_laser.is_empty(): laser_cal_restore(presentation_saved_laser)
+	presentation_laser_tab = false
 	presentation_apply()
 	presentation_open = false
 	queue_redraw()
 
 func presentation_confirm() -> void:
 	presentation_save()
+	presentation_laser_tab = false
 	presentation_open = false
 	queue_redraw()
 
@@ -483,29 +548,36 @@ func presentation_input(event: InputEvent) -> bool:
 		canceled = event.canceled
 	elif event is InputEventScreenDrag:
 		id = event.index
+		point = event.position
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		id = -2
 		point = event.position
 		down = event.pressed
 		up = not down
 	elif event is InputEventMouseMotion and presentation_mouse:
-		return true
+		id = -2
+		point = event.position
 	else:
 		return presentation_open
 	if down and presentation_pointer == -1 and (presentation_open or presentation_button().has_point(point)):
 		presentation_pointer = id
 		presentation_mouse = id == -2
 		presentation_pressed_choice = presentation_choice_at(point)
+		if presentation_pressed_choice in [20,21,22,23]: laser_cal_apply(presentation_pressed_choice-20,point)
 		if id >= 0:
 			presentation_auto_touch = true
 			presentation_apply()
 		return true
 	if id == presentation_pointer and id != -1:
+		if not up and presentation_pressed_choice in [20,21,22,23]: laser_cal_apply(presentation_pressed_choice-20,point)
 		if up:
 			var choice: int = presentation_pressed_choice
 			presentation_pointer = -1
 			presentation_mouse = false
 			presentation_pressed_choice = -1
+			if choice in [20,21,22,23]:
+				if not canceled: laser_cal_apply(choice-20,point)
+				return true
 			if canceled or choice != presentation_choice_at(point): return true
 			if choice >= 0 and choice < 3:
 				presentation_camera = choice
@@ -517,6 +589,11 @@ func presentation_input(event: InputEvent) -> bool:
 			elif choice == 9: presentation_confirm()
 			elif choice == 10: presentation_toggle()
 			elif choice == 11: presentation_cancel()
+			elif choice == 12: presentation_laser_tab = not presentation_laser_tab
+			elif choice == 24:
+				laser_assist = not laser_assist
+				laser_lock = null
+			elif choice == 25: laser_cal_restore([6.0,14.0,350.0,16.0,true])
 			queue_redraw()
 		return true
 	return presentation_open
@@ -652,12 +729,15 @@ func display_hint() -> String:
 	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
 
 func _input(event: InputEvent) -> void:
+	# Record the mouse flick on motion, including gestures returning to the origin.
+	if event is InputEventMouseMotion and laser_mouse_gesture:
+		laser_mouse_sample(event.position)
 	# Finish a captured mouse gesture before any UI can steal its release.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and laser_mouse_gesture:
-		var swipe: Vector2 = event.position - laser_mouse_origin
-		if laser_sweep_valid(swipe):
-			var direction: Vector2 = (laser_aim_world(event.position) - laser_eye()).normalized()
-			queue_laser_burst(direction)
+		laser_mouse_sample(event.position)
+		if laser_gesture_seconds() <= laser_sweep_ms * 0.001 and laser_mouse_flick != Vector2.ZERO:
+			queue_laser_burst(laser_mouse_flick)
+		laser_mouse_flick = Vector2.ZERO
 		laser_mouse_gesture = false
 		laser_lock = null
 		laser = laser_id >= 0
@@ -757,9 +837,12 @@ func _input(event: InputEvent) -> void:
 				spawn_wave()
 			elif Rect2(screen_size() - Vector2(122, screen_size().y - 12), Vector2(110, 44)).has_point(point):
 				reset()
-			elif point.distance_to(button_center(0)) < 45.0 * presentation_controls and laser_id < 0:
+			elif point.distance_to(button_center(0)) < 45.0 * presentation_controls:
+				# A second finger on the laser cannot accidentally start a dash.
+				if laser_id >= 0: return
 				laser_id = id
 				laser_aim = aim.normalized() if aim.length_squared() > 0.001 else Vector2.RIGHT
+				laser_manual_anchor = laser_aim
 				laser_lock = null
 				laser_gesture_age = 0.0
 				laser_gesture_started = Time.get_ticks_msec()
@@ -786,7 +869,7 @@ func _input(event: InputEvent) -> void:
 			if laser_id == id:
 				if not event.canceled:
 					laser_root_sample(point - touch_origins.get(id, point))
-					if laser_gesture_seconds() <= LASER_SWEEP_TIME and laser_swipe_direction != Vector2.ZERO:
+					if laser_gesture_seconds() <= laser_sweep_ms * 0.001 and laser_swipe_direction != Vector2.ZERO:
 						queue_laser_burst(laser_swipe_direction)
 				laser_id = -1
 				laser_lock = null
@@ -814,6 +897,7 @@ func _input(event: InputEvent) -> void:
 			reset()
 		elif laser_id < 0 and not laser_mouse_ui(point):
 			laser_mouse_gesture = true
+			laser_mouse_flick = Vector2.ZERO
 			laser_mouse_origin = point
 			laser_gesture_age = 0.0
 			laser_gesture_started = Time.get_ticks_msec()
@@ -838,8 +922,7 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 				laser_root_sample(d)
 			elif d.length() > 18:
 				aim = d.normalized()
-	var mouse_on_ui: bool = laser_mouse_ui(get_global_mouse_position())
-	laser = laser_id >= 0 or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not mouse_on_ui)
+	laser = laser_id >= 0 or laser_mouse_gesture
 	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
 	charge = 0.0
@@ -1313,21 +1396,32 @@ func laser_gesture_seconds() -> float:
 	return maxf(laser_gesture_age, real_age)
 
 func laser_sweep_valid(swipe: Vector2) -> bool:
-	return laser_gesture_seconds() <= LASER_SWEEP_TIME and swipe.length() >= LASER_SWEEP_DISTANCE
+	return laser_gesture_seconds() <= laser_sweep_ms * 0.001 and swipe.length() >= laser_sweep_distance
+
+func laser_mouse_sample(point: Vector2) -> void:
+	if laser_sweep_valid(point-laser_mouse_origin):
+		var direction: Vector2 = (laser_aim_world(point)-laser_eye()).normalized()
+		if direction != Vector2.ZERO: laser_mouse_flick = direction
 
 func laser_root_sample(command: Vector2) -> void:
 	# The thumb commands the emission direction, not the beam endpoint.
-	if command.length_squared() < LASER_ROOT_DEADZONE * LASER_ROOT_DEADZONE: return
-	var direction: Vector2 = command.normalized()
-	if laser_aim.dot(direction) < cos(deg_to_rad(5.0)):
+	# Normalize by control scale so mobile presets keep identical thumb sensitivity.
+	var relative: Vector2 = command / maxf(presentation_controls,0.01)
+	if relative.length_squared() < laser_deadzone * laser_deadzone: return
+	var direction: Vector2 = relative.normalized()
+	# Accumulate small directional changes against the last manual anchor.
+	# A slow deliberate turn must break a lock just as a fast turn does.
+	if laser_manual_anchor.dot(direction) < cos(deg_to_rad(3.0)):
 		laser_lock = null
 		laser_manual_left = LASER_LOCK_SETTLE
+		laser_manual_anchor = direction
 	laser_aim = direction
-	if laser_sweep_valid(command):
+	if laser_sweep_valid(relative):
 		laser_swipe_direction = direction
 
 func clear_laser_gestures() -> void:
 	laser_mouse_gesture = false
+	laser_mouse_flick = Vector2.ZERO
 	laser_fx_strength = 0.0
 	laser_lock = null
 	laser_gesture_age = 0.0
@@ -1347,12 +1441,15 @@ func laser_visible(origin: Vector2, target: Vector2) -> bool:
 
 func locked_laser_direction(origin: Vector2, manual: Vector2) -> Vector2:
 	var requested: Vector2 = manual
+	if not laser_assist:
+		laser_lock = null
+		return requested
 	# Assistance never fights a fresh manual turn.
 	if laser_manual_left > 0.0:
 		laser_lock = null
 		return requested
 	if laser_lock != null:
-		if not laser_lock.alive or laser_lock == held or not laser_visible(origin, laser_lock.pos) or requested.dot((laser_lock.pos - origin).normalized()) < cos(deg_to_rad(LASER_LOCK_RELEASE)):
+		if not laser_lock.alive or laser_lock == held or not laser_visible(origin, laser_lock.pos) or requested.dot((laser_lock.pos - origin).normalized()) < cos(deg_to_rad(laser_acquire_deg + 4.0)):
 			laser_lock = null
 		else:
 			return (laser_lock.pos - origin).normalized()
@@ -1361,7 +1458,7 @@ func locked_laser_direction(origin: Vector2, manual: Vector2) -> Vector2:
 		if not e.alive or e == held: continue
 		var offset: Vector2 = e.pos - origin
 		var direction: Vector2 = offset.normalized()
-		if requested.dot(direction) < cos(deg_to_rad(LASER_LOCK_ACQUIRE)): continue
+		if requested.dot(direction) < cos(deg_to_rad(laser_acquire_deg)): continue
 		if not laser_visible(origin, e.pos): continue
 		var candidate: float = (1.0 - requested.dot(direction)) * 2200.0 + offset.length() * 0.12
 		if candidate < score:
@@ -1486,6 +1583,9 @@ func update_weapons(dt: float) -> void:
 	beam_end = origin + aim * 1100
 	if laser:
 		var beam_direction: Vector2 = laser_aim if laser_id >= 0 else aim
+		if laser_mouse_gesture and laser_id < 0:
+			var mouse_direction: Vector2 = (laser_aim_world(get_global_mouse_position())-origin).normalized()
+			if mouse_direction != Vector2.ZERO: beam_direction = mouse_direction
 		if laser_id >= 0: beam_direction = locked_laser_direction(origin, beam_direction)
 		laser_fx_direction = beam_direction
 		laser_fx_strength = maxf(laser_fx_strength, 0.30)

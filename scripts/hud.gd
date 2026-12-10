@@ -188,7 +188,14 @@ func draw_presentation() -> void:
 	var panel: Rect2 = game.presentation_panel()
 	draw_rect(panel, Color("17212b"))
 	draw_rect(panel, Color("9eabb9"), false, 2)
-	center_label(panel.position + Vector2(360, 24), "CONTROLES E CAMERA", 24)
+	center_label(panel.position + Vector2(290, 24), "LASER GAMEFEEL LAB" if game.presentation_laser_tab else "CONTROLES E CAMERA", 23)
+	var tab: Rect2 = game.laser_cal_tab_rect()
+	draw_rect(tab,Color("684435") if game.presentation_laser_tab else Color("35424e"))
+	draw_rect(tab,Color("9eabb9"),false,1)
+	center_label(tab.get_center(),"CONTROLES" if game.presentation_laser_tab else "AJUSTAR LASER",15)
+	if game.presentation_laser_tab:
+		draw_laser_calibration(panel)
+		return
 	var rows := ["CAMERA", "MAO ESQUERDA", "MAO DIREITA"]
 	var names := [["AMPLA", "DESKTOP", "MOBILE"], ["INTERNO", "EXTERNO", "ALTO"]]
 	for row in range(3):
@@ -206,3 +213,32 @@ func draw_presentation() -> void:
 	draw_rect(done, Color("375448"))
 	center_label(cancel.get_center(), "CANCELAR", 19)
 	center_label(done.get_center(), "SALVAR E VOLTAR", 19)
+
+func draw_laser_calibration(panel: Rect2) -> void:
+	var names: Array[String] = ["ZONA MORTA", "DISTANCIA DO SWEEP", "TEMPO DO SWEEP", "CONE DE TRAVA"]
+	var values: Array = game.laser_cal_values()
+	var lows: Array = [2.0,8.0,100.0,3.0]
+	var highs: Array = [20.0,50.0,600.0,35.0]
+	var suffix: Array[String] = [" u"," u"," ms"," graus"]
+	for row in range(4):
+		var r: Rect2 = game.laser_cal_slider(row)
+		var color: Color = Color("ffc079") if row != 3 or game.laser_assist else Color("77818c")
+		label(panel.position+Vector2(24,85+row*55),names[row],17,Color("c3d1dd"))
+		label(panel.position+Vector2(220,85+row*55),str(roundi(float(values[row])))+suffix[row],17,color)
+		draw_rect(r,Color("253340"))
+		var t: float = (float(values[row])-float(lows[row]))/(float(highs[row])-float(lows[row]))
+		draw_line(r.position+Vector2(0,r.size.y*0.5),Vector2(r.end.x,r.get_center().y),Color("596776"),3.0)
+		draw_line(Vector2(r.position.x,r.get_center().y),Vector2(r.position.x+r.size.x*t,r.get_center().y),color,4.0)
+		draw_circle(Vector2(r.position.x+r.size.x*t,r.get_center().y),12,color)
+	var assist: Rect2 = game.laser_cal_assist_rect()
+	var restore: Rect2 = game.laser_cal_reset_rect()
+	draw_rect(assist,Color("375448") if game.laser_assist else Color("35424e"))
+	draw_rect(restore,Color("35424e"))
+	center_label(assist.get_center(),"ASSISTENCIA: ON" if game.laser_assist else "ASSISTENCIA: OFF",18)
+	center_label(restore.get_center(),"RESTAURAR LASER",18)
+	var cancel: Rect2 = game.presentation_cancel_rect()
+	var done: Rect2 = game.presentation_done_rect()
+	draw_rect(cancel,Color("35424e"))
+	draw_rect(done,Color("375448"))
+	center_label(cancel.get_center(),"CANCELAR",19)
+	center_label(done.get_center(),"SALVAR E TESTAR",19)
