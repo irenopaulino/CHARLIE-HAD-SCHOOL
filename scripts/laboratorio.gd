@@ -81,6 +81,22 @@ var left_id: int = -1
 var right_id: int = -1
 var laser_id: int = -1
 var lightning_id: int = -1
+# Electric input owns its own root direction; never writes movement or laser aim.
+var electric_aim: Vector2 = Vector2.RIGHT
+var electric_manual: bool = false
+var electric_anchor: Vector2 = Vector2.RIGHT
+var electric_mouse: bool = false
+var electric_primary = null
+var electric_chain: Array = []
+var electric_was_active: bool = false
+const ELECTRIC_RANGE: float = 700.0
+const ELECTRIC_JUMP: float = 235.0
+const ELECTRIC_MAX_TARGETS: int = 4
+const ELECTRIC_FALLOFF: float = 0.72
+const ELECTRIC_CONE_DOT: float = 0.55
+const ELECTRIC_STUN: float = 0.12
+const ELECTRIC_BOSS_BUDGET: float = 0.35
+const ELECTRIC_BOSS_RECOVERY: float = 1.1
 var touch_mode: bool = false
 const PRESENTATION_REF := Vector2(1152, 648)
 const PRESENTATION_PATH := "user://presentation.cfg"
@@ -662,6 +678,7 @@ func reset_combat_transients() -> void:
 	laser_block_distance = 0.0
 	laser_aim = aim
 	clear_laser_gestures()
+	clear_electric_gestures()
 	dash_option_touches.clear()
 	dash_option_mouse = false
 	instant_option_mouse = false
@@ -729,6 +746,13 @@ func display_hint() -> String:
 	return fullscreen_hint if Time.get_ticks_msec() < fullscreen_hint_until else ""
 
 func _input(event: InputEvent) -> void:
+	# Finish captured electrical input before UI can consume release.
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed and electric_mouse:
+		electric_mouse = false
+		lightning = lightning_id >= 0
+		if not lightning: electric_clear_target()
+		get_viewport().set_input_as_handled()
+		return
 	# Record the mouse flick on motion, including gestures returning to the origin.
 	if event is InputEventMouseMotion and laser_mouse_gesture:
 		laser_mouse_sample(event.position)
@@ -848,8 +872,13 @@ func _input(event: InputEvent) -> void:
 				laser_gesture_started = Time.get_ticks_msec()
 				laser_swipe_direction = Vector2.ZERO
 				laser_manual_left = 0.0
-			elif point.distance_to(button_center(1)) < 45.0 * presentation_controls and lightning_id < 0:
+			elif point.distance_to(button_center(1)) < 45.0 * presentation_controls:
+				if lightning_id >= 0: return
 				lightning_id = id
+				electric_aim = aim
+				electric_anchor = aim
+				electric_manual = false
+				electric_clear_target()
 			elif point.distance_to(button_center(2)) < 45.0 * presentation_controls:
 				sf.press(id, point)
 			elif point.x < screen_size().x * 0.48 and left_id < 0:
@@ -876,7 +905,11 @@ func _input(event: InputEvent) -> void:
 				laser_swipe_direction = Vector2.ZERO
 				laser_manual_left = 0.0
 				laser = laser_mouse_gesture
-			if lightning_id == id: lightning_id = -1
+			if lightning_id == id:
+				lightning_id = -1
+				electric_manual = false
+				lightning = electric_mouse
+				if not lightning: electric_clear_target()
 			touch_positions.erase(id)
 			touch_origins.erase(id)
 	elif event is InputEventScreenDrag:
@@ -885,10 +918,16 @@ func _input(event: InputEvent) -> void:
 		touch_positions[event.index] = event.position
 		if event.index == laser_id:
 			laser_root_sample(event.position - touch_origins.get(event.index, event.position))
+		if event.index == lightning_id:
+			electric_root_sample(event.position - touch_origins.get(event.index, event.position))
 		if segmented_dash and event.index == right_id and joy(right_id).length() <= 0.12:
 			segment_wait = false
 			segment_direction = Vector2.ZERO
 			segment_charge = 0.0
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		if lightning_id < 0 and not laser_mouse_ui(event.position):
+			electric_mouse = true
+			electric_clear_target()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var point: Vector2 = event.position
 		if Rect2(Vector2(screen_size().x - 232, 12), Vector2(100, 44)).has_point(point):
@@ -920,10 +959,11 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 			var d: Vector2 = touch_positions[id] - touch_origins[id]
 			if id == laser_id:
 				laser_root_sample(d)
-			elif d.length() > 18:
-				aim = d.normalized()
+			else:
+				electric_root_sample(d)
+	if lightning_id >= 0 and not electric_manual: electric_set_direction(aim)
 	laser = laser_id >= 0 or laser_mouse_gesture
-	lightning = lightning_id >= 0 or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	lightning = lightning_id >= 0 or electric_mouse
 	boost = right.length() > 0.12 or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)
 	charge = 0.0
 	if boost:
@@ -1337,6 +1377,7 @@ func update_enemies(dt: float) -> void:
 		e.stun = maxf(0.0, e.stun - dt)
 		e.heat = maxf(0.0, e.heat - dt * 0.7)
 		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		electric_tick_recovery(e,dt)
 		if e == held:
 			e.hit_pause = 0.0
 			continue
@@ -1637,50 +1678,150 @@ func update_weapons(dt: float) -> void:
 			for i in range(mini(laser_contacts.size(), 4)):
 				burst(laser_contacts[i], -beam_direction * 150.0, GOLD, 4)
 			next_laser_fx = time + 0.055
-	if lightning:
-		arcs.append(origin)
-		var best = null
-		var best_score: float = INF
-		for e in enemies:
-			if not e.alive or e == held or e.role == "magnetic": continue
-			var to: Vector2 = e.pos - origin
-			var d: float = to.length()
-			if d > 700 or to.normalized().dot(aim) < 0.55 or not electric_reachable(origin, e.pos): continue
-			var score: float = d + (1.0 - to.normalized().dot(aim)) * 250.0
-			if score < best_score:
-				best = e
-				best_score = score
-		var visited: Array = []
-		var current = best
-		for i in range(4):
-			if current == null: break
-			arcs.append(current.pos)
-			visited.append(current)
-			current.stun = 0.12
-			current.electric = 1.0
-			hurt(current, electric_damage(current, lightning_dps * dt * pow(0.72, i)))
-			var nearest = null
-			var dist: float = 235.0
-			for e in enemies:
-				if not e.alive or e in visited or e == held or e.role == "magnetic": continue
-				var d: float = e.pos.distance_to(current.pos)
-				if d < dist and electric_reachable(current.pos, e.pos):
-					dist = d
-					nearest = e
-			current = nearest
-		if arcs.size() == 1: arcs.append(origin + aim * 230)
-		elif time >= next_electric_fx:
-			for i in range(1, arcs.size()):
-				burst(arcs[i], Vector2.ZERO, BLUE, 2)
-			next_electric_fx = time + 0.085
-		if time - last_zap > 0.14:
-			sound(zap_sound, -18, randf_range(0.85, 1.2))
-			last_zap = time
+	if lightning: update_electric(origin, dt)
+	else: electric_clear_target()
+
+func electric_set_direction(direction: Vector2) -> void:
+	if direction.length_squared() < 0.001: return
+	var requested: Vector2 = direction.normalized()
+	if electric_anchor.dot(requested) < cos(deg_to_rad(8.0)):
+		electric_primary = null
+		electric_anchor = requested
+	electric_aim = requested
+
+func electric_root_sample(command: Vector2) -> void:
+	var relative: Vector2 = command / maxf(presentation_controls,0.01)
+	if relative.length() < 8.0: return
+	electric_manual = true
+	electric_set_direction(relative)
+
+func electric_direction(origin: Vector2) -> Vector2:
+	if lightning_id >= 0: return electric_aim
+	if electric_mouse:
+		var mouse_dir: Vector2 = (laser_aim_world(get_global_mouse_position()) - origin).normalized()
+		if mouse_dir != Vector2.ZERO: return mouse_dir
+	return aim.normalized() if aim.length_squared() > 0.001 else Vector2.RIGHT
+
+func electric_clear_target() -> void:
+	electric_primary = null
+	electric_chain.clear()
+	arcs.clear()
+	electric_was_active = false
+
+func clear_electric_gestures() -> void:
+	electric_clear_target()
+	if lightning_id >= 0:
+		touch_positions.erase(lightning_id)
+		touch_origins.erase(lightning_id)
+	lightning_id = -1
+	electric_mouse = false
+	electric_manual = false
+	lightning = false
+	electric_aim = aim
+	electric_anchor = aim
+
+func electric_candidate(e) -> bool:
+	return e != null and e.alive and e != held and e.role != "magnetic"
+
+func electric_score(e, origin: Vector2, direction: Vector2) -> float:
+	if not electric_candidate(e): return INF
+	var offset: Vector2 = e.pos - origin
+	var distance: float = offset.length()
+	var alignment: float = offset.normalized().dot(direction) if distance > 0.001 else 1.0
+	if distance > ELECTRIC_RANGE or alignment < ELECTRIC_CONE_DOT or not electric_reachable(origin,e.pos): return INF
+	# Direction is the primary intention; distance resolves nearby alternatives.
+	return distance + (1.0-alignment)*450.0
+
+func electric_select(origin: Vector2, direction: Vector2):
+	var best = null
+	var score: float = INF
+	for e in enemies:
+		var candidate: float = electric_score(e,origin,direction)
+		if candidate < score:
+			best = e
+			score = candidate
+	# Small hysteresis prevents two almost equal robots trading the root each tick.
+	if electric_primary in enemies:
+		var previous_score: float = electric_score(electric_primary,origin,direction)
+		if previous_score < INF and previous_score <= score+55.0: return electric_primary
+	return best
+
+func electric_next(current, visited: Array):
+	var nearest = null
+	var distance: float = ELECTRIC_JUMP
+	for e in enemies:
+		if not electric_candidate(e) or e in visited: continue
+		var d: float = e.pos.distance_to(current.pos)
+		if d < distance and electric_reachable(current.pos,e.pos):
+			distance = d
+			nearest = e
+	return nearest
+
+func electric_tick_recovery(e, dt: float) -> void:
+	if e.role != "colossus": return
+	if e.electric_recovery > 0.0:
+		e.electric_recovery = maxf(0.0,e.electric_recovery-dt)
+		if e.electric_recovery <= 0.0: e.electric_exposure = 0.0
+	elif e.electric <= 0.001:
+		e.electric_exposure = 0.0
+
+func electric_apply(e, amount: float, dt: float) -> void:
+	# Preserve stronger physical stuns; electricity never overwrites them.
+	if e.role != "colossus":
+		e.stun = maxf(e.stun,ELECTRIC_STUN)
+	elif e.electric_recovery <= 0.0:
+		e.electric_exposure += dt
+		e.stun = maxf(e.stun,ELECTRIC_STUN)
+		if e.electric_exposure >= ELECTRIC_BOSS_BUDGET:
+			e.electric_recovery = ELECTRIC_BOSS_RECOVERY
+	e.electric = 1.0
+	hurt(e,electric_damage(e,amount))
+
+func electric_empty_tip(origin: Vector2, direction: Vector2) -> Vector2:
+	var distance: float = 230.0
+	for w in walls:
+		if not w.alive: continue
+		var hit: float = ray_rect(origin,direction,w.rect,distance)
+		if hit >= 0.0: distance = minf(distance,hit)
+	return origin+direction*distance
+
+func update_electric(origin: Vector2, dt: float) -> void:
+	var direction: Vector2 = electric_direction(origin)
+	if electric_mouse and lightning_id < 0: electric_set_direction(direction)
+	arcs.append(origin)
+	electric_chain.clear()
+	electric_primary = electric_select(origin,direction)
+	var current = electric_primary
+	# Snapshot an ordered route before damage so dying conductors can complete this tick.
+	for index in range(ELECTRIC_MAX_TARGETS):
+		if current == null: break
+		electric_chain.append(current)
+		arcs.append(current.pos)
+		current = electric_next(current,electric_chain)
+	for index in range(electric_chain.size()):
+		var e = electric_chain[index]
+		electric_apply(e,lightning_dps*dt*pow(ELECTRIC_FALLOFF,index),dt)
+	if electric_chain.is_empty():
+		arcs.append(electric_empty_tip(origin,direction))
+	elif time >= next_electric_fx:
+		for index in range(1,arcs.size()):
+			burst(arcs[index],Vector2.ZERO,BLUE,2)
+		next_electric_fx = time+0.085
+	if not electric_was_active or time-last_zap>0.14:
+		var pitch: float = randf_range(0.85,1.2)
+		sound(zap_sound,-18.0 if electric_chain.is_empty() else -15.0,pitch)
+		last_zap = time
+	electric_was_active = true
 
 func electric_damage(_target, amount: float) -> float:
 	return amount
 
-func electric_reachable(_origin: Vector2, _destination: Vector2) -> bool:
+func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
+	var offset: Vector2 = destination-origin
+	var distance: float = offset.length()
+	if distance < 0.001: return true
+	for w in walls:
+		if w.alive and ray_rect(origin,offset/distance,w.rect,distance)>=0.0: return false
 	return true
 
 func can_grab_target(_target) -> bool:
@@ -2022,16 +2163,28 @@ func draw_enemy(e) -> void:
 	draw_rect(Rect2(p - Vector2(r, r + 12), Vector2(r * 2 * clampf(e.hp / e.max_hp, 0, 1), 3)), GOLD)
 
 func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
-	var points := PackedVector2Array([a])
-	var direction: Vector2 = (b - a).normalized()
+	var length: float = a.distance_to(b)
+	if length < 0.001: return
+	var direction: Vector2 = (b-a)/length
 	var normal: Vector2 = direction.orthogonal()
-	for j in range(1, 10):
-		var t: float = j / 10.0
-		points.append(a.lerp(b, t) + normal * sin(time * 92 + j * 7 + index) * 13.0 * sin(t * PI))
+	var points := PackedVector2Array([a])
+	var count: int = clampi(ceili(length/36.0),4,12)
+	var amplitude: float = minf(13.0,length*0.12)
+	for j in range(1,count):
+		var t: float = float(j)/count
+		points.append(a.lerp(b,t)+normal*sin(time*92.0+j*7.0+index)*amplitude*sin(t*PI))
 	points.append(b)
-	draw_polyline(points, Color(0.2, 0.55, 1, 0.28), 13, true)
-	draw_polyline(points, BLUE, 4, true)
-	draw_polyline(points, Color.WHITE, 1.4, true)
+	var strength: float = pow(ELECTRIC_FALLOFF,index)
+	draw_polyline(points,Color(0.2,0.55,1.0,0.28),9.0+4.0*strength,true)
+	draw_polyline(points,BLUE,2.8+1.2*strength,true)
+	draw_polyline(points,Color.WHITE,1.4,true)
+	# Short sparks only on actual contacts; no decorative branches pretending to hit.
+	if not electric_chain.is_empty() and index < electric_chain.size():
+		var target = electric_chain[index]
+		var r: float = minf(target.radius,24.0)
+		for k in range(2):
+			var d: Vector2 = Vector2.from_angle(time*26.0+index*1.7+k*PI)
+			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
 
 func draw_player() -> void:
 	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
@@ -2144,6 +2297,7 @@ func sd_sound(stream: AudioStreamWAV, db: float, pitch: float) -> void:
 
 func sd_clear_controls() -> void:
 	clear_laser_gestures()
+	clear_electric_gestures()
 	sf.clear_gesture()
 	touch_positions.clear()
 	touch_origins.clear()
@@ -2727,6 +2881,10 @@ func _notification(what: int) -> void:
 		presentation_mouse = false
 		presentation_pressed_choice = -1
 		clear_laser_gestures()
+		clear_electric_gestures()
+		if laser_id >= 0:
+			touch_positions.erase(laser_id)
+			touch_origins.erase(laser_id)
 		laser_id = -1
 		laser = false
 		if sd_state != 0 or sd_armed != -1: sd_cancel()

@@ -954,6 +954,80 @@ func run() -> void:
 		check(not repeat_target.alive and game.sd_state == 0, "unlimited special execution %d" % (attempt + 2))
 	game.super_dash_enabled = false
 	game.reset()
+	game.enemies.clear()
+	game.walls.clear()
+	game.bullets.clear()
+	game.pos=Vector2(600,400)
+	game.aim=Vector2.RIGHT
+	var electric_origin: Vector2=game.laser_eye()
+	var chain_actors: Array=[]
+	for k in range(5):
+		var robot=Alvo.new(electric_origin+Vector2(150+170*k,0),0)
+		robot.hp=1000.0
+		robot.max_hp=1000.0
+		chain_actors.append(robot)
+		game.enemies.append(robot)
+	game.lightning=true
+	game.update_weapons(DT)
+	check(game.electric_chain.size()==4 and game.electric_chain[0]==chain_actors[0],"electric chain starts nearest aligned and caps four")
+	var exact_damage: bool=true
+	for k in range(4):
+		exact_damage=exact_damage and is_equal_approx(chain_actors[k].hp,1000.0-game.lightning_dps*DT*pow(0.72,k))
+	check(exact_damage and chain_actors[4].hp==1000.0,"electric damage falls off once per unique target")
+	chain_actors[0].stun=0.35
+	game.update_weapons(DT)
+	check(chain_actors[0].stun>=0.35,"electric does not shorten physical stun")
+	game.structure(Rect2(electric_origin+Vector2(220,-80),Vector2(12,160)))
+	game.update_weapons(DT)
+	check(game.electric_chain.size()==1,"electric chain cannot cross solid wall")
+	game.walls.clear()
+	chain_actors[0].role="magnetic"
+	game.held=chain_actors[1]
+	game.update_weapons(DT)
+	check(not chain_actors[0] in game.electric_chain and not chain_actors[1] in game.electric_chain,"magnetic and held robots excluded")
+	game.held=null
+	game.enemies.clear()
+	game.electric_clear_target()
+	var armored_e=Alvo.new(electric_origin+Vector2(120,0),2)
+	armored_e.role="armored"
+	armored_e.hp=780.0
+	game.enemies.append(armored_e)
+	game.update_weapons(DT)
+	check(not armored_e.alive,"armored short circuit preserved")
+	game.enemies.clear()
+	var boss_e=Alvo.new(electric_origin+Vector2(180,0),2)
+	boss_e.role="colossus"
+	boss_e.hp=2350.0
+	game.enemies.append(boss_e)
+	for k in range(30):
+		boss_e.stun=maxf(0.0,boss_e.stun-DT)
+		game.electric_tick_recovery(boss_e,DT)
+		game.update_weapons(DT)
+	check(boss_e.electric_recovery>0.0 and boss_e.stun<=0.001 and is_equal_approx(boss_e.hp,2350.0-30.0*game.lightning_dps*DT),"boss resumes action under continuous shock but receives full damage")
+	for k in range(70):
+		boss_e.stun=maxf(0.0,boss_e.stun-DT)
+		game.electric_tick_recovery(boss_e,DT)
+		game.update_weapons(DT)
+	check(boss_e.electric_recovery<=0.001 and boss_e.stun>0.0,"boss can be interrupted again after recovery")
+	game.enemies.clear()
+	game.clear_electric_gestures()
+	var dash_e_at: Vector2=game.right_center()
+	var laser_e_at: Vector2=game.button_center(0)
+	var shock_at: Vector2=game.button_center(1)
+	touch(game,2,dash_e_at,true)
+	drag(game,2,dash_e_at+Vector2(66,0))
+	touch(game,3,laser_e_at,true)
+	drag(game,3,laser_e_at+Vector2(0,-60))
+	touch(game,4,shock_at,true)
+	drag(game,4,shock_at+Vector2(-60,0))
+	var move_e: Vector2=game.read_controls(DT)
+	check(move_e.is_equal_approx(Vector2.RIGHT) and game.aim.is_equal_approx(Vector2.RIGHT) and game.laser_aim.is_equal_approx(Vector2.UP) and game.electric_aim.is_equal_approx(Vector2.LEFT),"dash laser and electric have independent directions")
+	check(game.boost and game.laser and game.lightning,"three power channels active together")
+	touch(game,4,shock_at,false)
+	check(game.right_id==2 and game.laser_id==3 and not game.lightning,"electric release leaves dash and laser active")
+	touch(game,2,dash_e_at,false)
+	touch(game,3,laser_e_at,false)
+	game.reset()
 	magnet = null
 	first = null
 	second = null

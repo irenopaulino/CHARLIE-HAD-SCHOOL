@@ -389,17 +389,18 @@ func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
 func update_weapons(dt: float) -> void:
 	super.update_weapons(dt)
 	# Campaign relay receptors accept direct lightning as well as impacts and laser.
-	if not lightning or stage != 4: return
+	if not lightning or stage != 4 or not electric_chain.is_empty(): return
 	var origin: Vector2 = pos + Vector2(facing * 4.0, -9.0)
 	var best: int = -1
-	var best_distance: float = 700.0
+	var best_distance: float = ELECTRIC_RANGE
+	var direction: Vector2 = electric_direction(origin)
 	for id in relays:
 		var w: Dictionary = walls[id]
 		if not w.alive: continue
 		var center: Vector2 = w.rect.get_center()
 		var offset: Vector2 = center - origin
 		var distance: float = offset.length()
-		if distance < 0.01 or distance >= best_distance or offset.normalized().dot(aim) < 0.55: continue
+		if distance < 0.01 or distance >= best_distance or offset.normalized().dot(direction) < ELECTRIC_CONE_DOT: continue
 		var blocked: bool = false
 		for other in walls:
 			if not other.alive or other == w: continue
@@ -412,11 +413,8 @@ func update_weapons(dt: float) -> void:
 	if best < 0: return
 	var relay: Dictionary = walls[best]
 	var contact: Vector2 = relay.rect.get_center()
-	# Keep the base chain when it hits robots; otherwise replace the empty arc.
-	if arcs.size() == 2 and arcs[1].is_equal_approx(origin + aim * 230.0):
-		arcs[1] = contact
-	elif arcs.size() < 2:
-		arcs.assign([origin, contact])
+	# Relay is a direct conductor, not an invisible extra target alongside the robot chain.
+	arcs.assign([origin,contact])
 	relay.hp -= lightning_dps * dt
 	relay.heat = minf(1.0, relay.heat + dt * 2.0)
 	relay.heat_pos = contact
@@ -424,7 +422,7 @@ func update_weapons(dt: float) -> void:
 		burst(contact, Vector2.ZERO, BLUE, 2)
 		next_electric_fx = time + 0.085
 	if relay.hp <= 0.0:
-		break_wall(relay, aim, 300.0, false)
+		break_wall(relay, direction, 300.0, false)
 
 func _physics_process(dt: float) -> void:
 	if presentation_open:
@@ -497,6 +495,7 @@ func damage_player(amount: float) -> void:
 		deaths += 1
 		death_timer = 1.1
 		clear_laser_gestures()
+		clear_electric_gestures()
 		boost = false
 		laser = false
 		lightning = false
@@ -521,6 +520,7 @@ func update_enemies(dt: float) -> void:
 		e.stun = maxf(0.0, e.stun - dt)
 		e.heat = maxf(0.0, e.heat - dt * 0.7)
 		e.electric = maxf(0.0, e.electric - dt * 3.0)
+		electric_tick_recovery(e,dt)
 		if e.attack_windup > 0.0 and (e == held or e.stun > 0.0 or e.hit_pause > 0.0001):
 			e.attack_windup = 0.0
 			e.attack = 0.25
