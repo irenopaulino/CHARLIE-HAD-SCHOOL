@@ -48,6 +48,8 @@ var hit_grace: float = 0.0
 var damage_flash: float = 0.0
 var damage_cue: Dictionary = {}
 var damage_cue_left: float = 0.0
+var damage_totals: Dictionary={}
+var damage_events: int=0
 var death_timer: float = -1.0
 var deaths: int = 0
 var level_seconds: float = 0.0
@@ -133,6 +135,8 @@ func reset() -> void:
 	damage_cue_left=0.0
 	death_timer = -1.0
 	deaths = 0
+	damage_totals.clear()
+	damage_events=0
 	level_seconds = 0.0
 	finished = false
 	pos = Vector2(250, 600)
@@ -675,6 +679,8 @@ func check_precision_hazards(from: Vector2, to: Vector2) -> void:
 		var distance: float=ray_rect(from,travel.normalized(),bounds,travel.length()) if travel.length()>0.001 else -1.0
 		if bounds.has_point(from) or bounds.has_point(to) or distance>=0.0:
 			var contact: Vector2=from if bounds.has_point(from) else (from+travel.normalized()*distance if distance>=0.0 else to)
+			# Keep defeat at the actual swept collision, not several meters past it.
+			pos=contact
 			hit_grace = 0.0
 			damage_player(HEALTH_MAX,"hazard",hazard.get_center(),contact)
 			return
@@ -684,7 +690,10 @@ func damage_player(amount: float, kind: String="unknown", source: Vector2=Vector
 	var at: Vector2=pos if contact==Vector2.INF else contact
 	var origin: Vector2=at if source==Vector2.INF else source
 	var direction: Vector2=(at-origin).normalized()
+	var lost: float=minf(health,amount)
 	health = maxf(0.0, health - amount)
+	damage_totals[kind]=float(damage_totals.get(kind,0.0))+lost
+	damage_events+=1
 	hit_grace = 0.10
 	damage_flash = 0.75
 	damage_cue={"kind":kind,"origin":origin,"contact":at,"direction":direction}
@@ -1197,6 +1206,19 @@ func _draw() -> void:
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
 
+	# Boost-readable projectile silhouettes: body length and a bright trailing
+	# wake stay distinct from ordinary harmless dash-deflected energy.
+	for shot in bullets:
+		var at: Vector2=shot.pos
+		var axis: Vector2=shot.vel.normalized()
+		if shot.get("missile",false):
+			var n: Vector2=axis.orthogonal()
+			draw_line(at-axis*12,at-axis*39,Color("ff7843"),6)
+			draw_colored_polygon(PackedVector2Array([at+axis*16,at-axis*9+n*8,at-axis*9-n*8]),Color("ffe6b0"))
+			draw_arc(at,12,0,TAU,18,Color(1,0.54,0.23,0.8),2)
+		else:
+			draw_line(at-axis*18,at+axis*4,Color("b798ff"),4)
+			draw_circle(at,5,Color("f1e4ff"))
 	draw_damage_cue()
 	draw_set_transform(Vector2.ZERO)
 

@@ -67,6 +67,7 @@ func run_expanded(instant: bool) -> void:
 			if e.alive: print("ALIVE role=",e.role," pos=",e.pos," hp=",e.hp," seal=",e.seal_hp)
 	else:
 		print("OK: all expanded rooms completed with input; instant=",instant," seconds=",game.level_seconds," kills=",game.kills," deaths=",game.deaths," room_times=",game.elapsed_rooms)
+		print("DAMAGE AUDIT instant=",instant," events=",game.damage_events," sources=",game.damage_totals)
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout
@@ -279,6 +280,16 @@ func verify_machine_rules() -> void:
 	machine_check(first.hp==hp and not m.nodes[0].done,"wrong-direction dash does not transmit torque")
 	game.hurt(first,9999,Vector2.RIGHT*500,true)
 	machine_check(first.hp==hp and not m.nodes[0].done,"laser cannot replace kinetic impact")
+	game.hurt(first,65.0,Vector2.RIGHT*500,false,"dash")
+	machine_check(first.alive and first.hp<hp,"partial valid impact damages axle without completing it")
+	first.impact_lock=0.22
+	first.hit_pause=0.05
+	game.update_enemies(0.23)
+	machine_check(first.impact_lock==0.0 and first.hit_pause==0.0,"static axle contact cooldown expires in environmental stage")
+	game.vel=Vector2.LEFT*4500.0
+	machine_check(game.dash_reflects(first),"wrong direction physically rejects dash")
+	game.vel=Vector2.RIGHT*4500.0
+	machine_check(not game.dash_reflects(first),"correct direction admits dash")
 	game.hurt(first,9999,Vector2.RIGHT*500,false,"dash")
 	m.tick(DT)
 	machine_check(m.nodes[0].done and m.actor(1)!=null and m.actor(2)!=null and m.actor(3)==null,"correct torque enables parallel branches, not their merge")
@@ -297,6 +308,14 @@ func verify_machine_rules() -> void:
 	m.resolve(m.nodes[2])
 	m.tick(DT)
 	machine_check(m.nodes[3].done,"simultaneous stored charge latches the merged circuit")
+	var stable: int=m.progress()
+	m.tick(11.0)
+	machine_check(m.progress()==stable and m.nodes[1].retired and m.nodes[2].retired,"consumed capacitor does not regress permanent progress")
+	game.enter_room(9)
+	m.resolve(m.nodes[0])
+	m.tick(DT)
+	var falling=m.actor(1)
+	machine_check(falling!=null and not game.combat_accepts(falling,"smash") and game.combat_accepts(falling,"throw"),"fall receiver rejects wrong damage channel before physical feedback")
 	game.enter_room(14)
 	var weight: Dictionary=m.nodes[0]
 	var w: Dictionary=game.walls[weight.load]

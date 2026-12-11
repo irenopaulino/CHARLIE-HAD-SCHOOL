@@ -278,6 +278,7 @@ func restore_checkpoint() -> void:
 	progress_key=""
 	super.restore_checkpoint()
 	if ROOMS[room].mode=="machine": machinery.restore(room,checkpoint.get("machine",[]))
+	if ROOMS[room].mode=="turbine": turbine_previous_gap=turbine_gap()
 
 func unlock_thermal() -> void:
 	var w: Dictionary=walls[gates[room_gate(room)]]
@@ -343,7 +344,7 @@ func objective_text() -> String:
 	if mode=="cargo": return "ENCAIXE A CELULA" if held_wall==cargo_cells.get(room,-2) else "AGARRE A CELULA DE ENERGIA"
 	if mode=="boss":
 		var boss=boss_actor()
-		if boss!=null: return BOSS_HINTS[boss.boss_layer]
+		if boss!=null: return ["COLOSSO / ESCUDO","COLOSSO / CIRCUITO","COLOSSO / BLINDAGEM","COLOSSO / NUCLEO"][clampi(boss.boss_layer,0,3)]
 		return "ELIMINE AS ESCOLTAS"
 	if mode=="puzzle" and relays_remaining()==0: return "LASER: DERRETA A PORTA"
 	if mode=="thermal" and remaining(stage)==0: return "LASER: DERRETA A PORTA"
@@ -376,7 +377,7 @@ func precision_gaps() -> Array[Vector2]:
 
 func precision_hazards() -> Array[Rect2]:
 	var result: Array[Rect2]=[]
-	if ROOMS[room].mode=="precision":
+	if ROOMS[room].mode=="precision" and not room_done:
 		var x: float=room_start(room)
 		for gap in precision_gaps():
 			var top: float=gap.y-85.0
@@ -435,7 +436,7 @@ func objective_hint() -> String:
 	if mode in ["machine","turbine"]: return ""
 	if mode=="scan": return "ACOMPANHE O ANEL COM O VOO LENTO"
 	if mode=="cargo": return "LEVE A CELULA PELO VAO ATE O REATOR"
-	if mode=="precision": return "SOLTE O DASH; AJUSTE O VOO"
+	if mode=="precision": return ""
 	if mode=="puzzle": return "SIGA O MARCADOR NO MAPA"
 	if mode=="thermal" and remaining(stage)==0: return "MANTENHA O LASER NA PORTA"
 	for e in enemies:
@@ -454,14 +455,18 @@ func _draw() -> void:
 	var x: float=room_end(room)-100.0
 	var marker: Vector2=Vector2(x,TRAVEL_Y)
 	var c: Color=Color("75d9a6") if room_done or ROOMS[room].mode=="exit" else Color("ffc079")
-	draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
-	draw_string(ThemeDB.fallback_font,marker+Vector2(-125,-55),"SAIDA" if room_done else str(ROOMS[room].name),HORIZONTAL_ALIGNMENT_LEFT,-1,17,c)
+	if room_done or ROOMS[room].mode=="exit":
+		draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
 	if ROOMS[room].mode=="machine": machinery.draw()
 	if ROOMS[room].mode=="turbine": draw_turbine()
 	if not room_done and ROOMS[room].mode=="scan": draw_scan()
 	if ROOMS[room].mode=="cargo": draw_cargo()
 	if ROOMS[room].mode=="precision" and not room_done:
-		for p in precision_waypoints(): draw_arc(p,23.0,0.0,TAU,24,Color("75d9a6"),2.0)
+		# Mark openings, not the entire solved route.
+		for gap in precision_gaps():
+			var center: Vector2=Vector2(room_start(room)+gap.x+24,gap.y)
+			for side in [-1,1]:
+				draw_line(center+Vector2(-24,side*85),center+Vector2(24,side*85),Color("a8e5b9"),5)
 	draw_set_transform(Vector2.ZERO)
 
 # Environmental puzzles: no button checks; the spatial state determines success.
@@ -560,7 +565,36 @@ func mark_rejection(e, source: String) -> void:
 	sound(impact_sound,-18.0,0.55)
 
 func dash_reflects(e) -> bool:
+	# Static directional axles must actually reject an invalid approach,
+	# not play a successful golden impact with zero damage.
+	if e.encounter>=1000 and ROOMS[room].mode=="machine":
+		return not machinery.accept_impact(e,"dash",vel)
 	return super.dash_reflects(e) or e.role in ["armored","ram_guard"]
+
+func combat_accepts(e,source: String) -> bool:
+	if e.encounter>=1000 and ROOMS[room].mode=="machine":
+		var i: int=e.encounter-1000
+		if i<0 or i>=machinery.nodes.size(): return false
+		var n: Dictionary=machinery.nodes[i]
+		if not machinery.ready(n): return false
+		match n.kind:
+			"dash": return source=="dash"
+			"fall": return source=="throw"
+			"throw": return source in ["throw","smash"]
+		return false
+	return super.combat_accepts(e,source)
+
+func update_enemies(dt: float) -> void:
+	super.update_enemies(dt)
+	# Stage 2 intentionally suppresses enemy AI. It must not freeze the
+	# local contact cooldown on static mechanisms after a partial hit.
+	if stage==2 and ROOMS[room].mode in ["machine","turbine"]:
+		for e in enemies:
+			if not e.alive: continue
+			e.impact_lock=maxf(0.0,e.impact_lock-dt)
+			e.hit_pause=maxf(0.0,e.hit_pause-dt)
+			e.flash=maxf(0.0,e.flash-dt)
+			e.heat=maxf(0.0,e.heat-dt*0.7)
 
 func reflect_magnetic(e,direction: Vector2,safe_pos: Vector2) -> void:
 	super.reflect_magnetic(e,direction,safe_pos)

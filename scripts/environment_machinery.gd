@@ -36,6 +36,7 @@ func build() -> void:
 			n.left=0.0
 			n.seated=false
 			n.retry=0.0
+			n.retired=false
 			if n.kind=="cut":
 				game.add_wall(Rect2(n.p-Vector2(28,35),Vector2(56,70)),2)
 				n.wall=game.walls.size()-1
@@ -95,14 +96,27 @@ func complete() -> bool:
 func progress() -> int:
 	var count: int=0
 	for n in nodes:
-		if live(n): count+=1
+		if n.done or n.get("retired",false): count+=1
 	return count
+
+func retire_consumed_pulses() -> void:
+	for i in range(nodes.size()):
+		var n: Dictionary=nodes[i]
+		if n.get("pulse",0.0)<=0.0 or n.get("retired",false): continue
+		var consumers: int=0
+		var complete_consumers: int=0
+		for other in nodes:
+			if i not in other.deps: continue
+			consumers+=1
+			if other.done: complete_consumers+=1
+		if consumers>0 and consumers==complete_consumers:
+			n.retired=true
 
 func next_index() -> int:
 	# Test/marker preference only; actual gameplay never auto-executes a node.
 	for i in range(nodes.size()):
 		var n: Dictionary=nodes[i]
-		if ready(n) and not live(n) and n.kind!="merge":
+		if ready(n) and not live(n) and not n.get("retired",false) and n.kind!="merge":
 			if n.get("pulse",0.0)>0.0:
 				var needed: bool=false
 				for other in nodes:
@@ -193,6 +207,7 @@ func tick(dt: float) -> void:
 			game.sound(game.impact_sound,-10.0,1.05)
 			if n.kind=="weight": resolve(n)
 	refresh()
+	retire_consumed_pulses()
 
 func electric_contact(origin: Vector2,direction: Vector2,point: Vector2) -> bool:
 	var delta: Vector2=point-origin
@@ -207,7 +222,7 @@ func energy(dt: float) -> void:
 	if game.lightning and game.electric_chain.is_empty():
 		for i in range(nodes.size()):
 			var n: Dictionary=nodes[i]
-			if live(n) or not ready(n) or n.kind not in ["charge","chain"]: continue
+			if live(n) or n.get("retired",false) or not ready(n) or n.kind not in ["charge","chain"]: continue
 			if n.kind=="chain" and not n.seated: continue
 			var point: Vector2=Vector2(n.p)-Vector2(420,0) if n.kind=="chain" else Vector2(n.p)
 			if electric_contact(origin,direction,point) and origin.distance_to(point)<distance:
@@ -215,7 +230,7 @@ func energy(dt: float) -> void:
 				distance=origin.distance_to(point)
 	for i in range(nodes.size()):
 		var n: Dictionary=nodes[i]
-		if live(n) or not ready(n): continue
+		if live(n) or n.get("retired",false) or not ready(n): continue
 		var contact: bool=false
 		if i==best:
 			if n.kind=="chain":
@@ -252,13 +267,37 @@ func draw() -> void:
 			var elbow: Vector2=Vector2(p.x,q.y)
 			var points: PackedVector2Array=PackedVector2Array([q,elbow,p])
 			game.draw_polyline(points,Color("26323c"),13)
-			game.draw_polyline(points,DONE_COLOR if live(previous) else LOCK_COLOR,4)
+			var connected: bool=live(previous) or n.done or previous.get("retired",false)
+			game.draw_polyline(points,DONE_COLOR if connected else LOCK_COLOR,4)
+			# Repeated directional chevrons communicate transmission, not input sequence.
+			var delta: Vector2=p-elbow
+			if delta.length()<30: delta=elbow-q
+			if delta.length()>30:
+				var v: Vector2=delta.normalized()
+				var tip: Vector2=p-v*65
+				var side: Vector2=v.orthogonal()
+				var color: Color=DONE_COLOR if connected else LOCK_COLOR
+				game.draw_polyline(PackedVector2Array([tip-v*13+side*8,tip,tip-v*13-side*8]),color,3)
 	for i in range(nodes.size()):
 		var n: Dictionary=nodes[i]
 		var p: Vector2=n.p
-		var c: Color=DONE_COLOR if live(n) else (READY_COLOR if ready(n) else LOCK_COLOR)
-		game.draw_circle(p,48,Color(0.08,0.12,0.16,0.85))
-		game.draw_arc(p,46,0,TAU,32,c,3)
+		var consumed: bool=n.get("retired",false)
+		var c: Color=DONE_COLOR if live(n) or consumed else (READY_COLOR if ready(n) else LOCK_COLOR)
+		# Different housings express the component type even without color.
+		if n.kind in ["dash","merge"]:
+			game.draw_circle(p,48,Color(0.08,0.12,0.16,0.85))
+			game.draw_arc(p,46,0,TAU,32,c,3)
+		elif n.kind in ["charge","chain"]:
+			game.draw_rect(Rect2(p-Vector2(37,44),Vector2(74,88)),Color("263b48"))
+			game.draw_rect(Rect2(p-Vector2(37,44),Vector2(74,88)),c,false,3)
+			for j in range(4): game.draw_line(p+Vector2(-33,-32+j*21),p+Vector2(-26,-32+j*21),c,3)
+		elif n.kind=="beam":
+			game.draw_colored_polygon(PackedVector2Array([p+Vector2(-42,-26),p+Vector2(0,-46),p+Vector2(42,-26),p+Vector2(42,26),p+Vector2(0,46),p+Vector2(-42,26)]),Color("493b36"))
+			game.draw_arc(p,42,-PI/2,PI/2,20,c,3)
+		else:
+			game.draw_rect(Rect2(p-Vector2(46,39),Vector2(92,78)),Color("39434a"))
+			game.draw_rect(Rect2(p-Vector2(46,39),Vector2(92,78)),c,false,3)
+		game.draw_circle(p+Vector2(34,-34),5,c)
 		match n.kind:
 			"cut":
 				game.draw_rect(Rect2(p-Vector2(23,30),Vector2(46,60)),c,false,4)
@@ -301,7 +340,7 @@ func draw() -> void:
 			var w: Dictionary=game.walls[n.load]
 			game.draw_rect(w.rect.grow(-4),c,false,4)
 			game.draw_line(w.rect.get_center()-Vector2(16,0),w.rect.get_center()+Vector2(16,0),c,5)
-		if n.get("pulse",0.0)>0.0 and n.left>0.0:
+		if n.get("pulse",0.0)>0.0 and n.left>0.0 and not consumed:
 			game.draw_arc(p,57,-PI/2,-PI/2+TAU*float(n.left)/float(n.pulse),40,DONE_COLOR,5)
 		elif n.charge>0.0 and not live(n):
 			game.draw_arc(p,57,-PI/2,-PI/2+TAU*float(n.charge),40,c,5)
