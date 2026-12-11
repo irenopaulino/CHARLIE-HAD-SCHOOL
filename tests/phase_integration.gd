@@ -147,12 +147,12 @@ func boss_combat(game,boss) -> void:
 			else:
 				drive(game,(offset/70.0).limit_length(1.0),offset,false,false)
 		else:
-			var wait_at: Vector2=game.BOSS_SUPPLY_RECT.get_center()-Vector2(90,0)
+			var wait_at: Vector2=game.boss_supply_rect().get_center()-Vector2(90,0)
 			drive(game,((wait_at-game.pos)/75.0).limit_length(1.0),aim,false,false)
 		return
 	var radial: Vector2=delta.normalized()
 	var move: Vector2=radial*clampf((delta.length()-370.0)/150.0,-0.7,0.9)+radial.orthogonal()*0.6
-	var next: Vector2=(game.pos+move*100.0).clamp(game.BOSS_ZONE.position+Vector2(55,55),game.BOSS_ZONE.end-Vector2(55,55))
+	var next: Vector2=(game.pos+move*100.0).clamp(game.boss_zone().position+Vector2(55,55),game.boss_zone().end-Vector2(55,55))
 	drive(game,((next-game.pos)/90.0).limit_length(1.0),aim,false,true)
 
 func puzzle(game) -> void:

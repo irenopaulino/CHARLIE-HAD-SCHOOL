@@ -49,3 +49,6 @@ Diretriz mestre, ECOLOGIA-COMBATE.md, DASH-SEQUENCIAL.md, LASER-LEVEL-DESIGN.md,
 Epic, Project Setup and Level Blockout: https://dev.epicgames.com/documentation/unreal-engine/designer-01-project-setup-and-level-blockout-in-unreal-engine
 Game Developer, What you should take out of Pre-Production: https://www.gamedeveloper.com/game-platforms/what-you-should-take-out-of-pre-production
 Unity, The placeholder asset problem: https://unity.com/blog/placeholder-asset-problem
+
+## Implementação greybox — primeira passagem
+A cena inicial passa a ser fase_01_expandida.tscn, com 17 salas nos 11 setores; fase_01.tscn permanece como cenário de regressão. Portões físicos, objetivos persistentes, geometria de voo e checkpoints por sala. Tempos alvo não são impostos. A duração e pressão do Colosso ainda precisam de playtest e expansão iterativa; não há arte final.

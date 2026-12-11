@@ -75,6 +75,32 @@ const AI_PROFILES := {
 	"colossus": {"speed":72.0,"range":1100.0,"windup":0.55,"recovery":1.35,"shot_speed":520.0,"damage":12.0,"spread":[-0.19,0.0,0.19],"lead":0.0}
 }
 
+# Spatial hooks: original regression coordinates remain the default.
+func boss_zone() -> Rect2:
+	return BOSS_ZONE
+
+func boss_supply_rect() -> Rect2:
+	return BOSS_SUPPLY_RECT
+
+func boss_spawn_position() -> Vector2:
+	return Vector2(9630, 1995)
+
+func missile_launcher() -> Vector2:
+	return MISSILE_LAUNCHER
+
+func missile_start_x() -> float:
+	return 6700.0
+
+func exit_marker() -> Vector2:
+	return Vector2(10680, 1790)
+
+func objective_detail() -> String:
+	var sub: String = "DERROTADOS %d    MORTES %d" % [kills, deaths]
+	if stage == 1 or stage == 3: sub = "ONDA %d/3   RESTAM %d" % [encounter_wave + 1, remaining(stage)]
+	elif stage == 4: sub = "RELES RESTANTES %d/2" % relays_remaining()
+	elif stage == 5: sub = "ALVOS RESTANTES %d" % remaining(5)
+	return sub
+
 func reset() -> void:
 	world_size = LEVEL_SIZE
 	world_floor = LEVEL_FLOOR
@@ -284,9 +310,9 @@ func start_boss() -> void:
 	wave = 1
 	set_gate("boss_in", true)
 	health = HEALTH_MAX
-	var e = Alvo.new(Vector2(9630, 1995), 2)
+	var e = Alvo.new(boss_spawn_position(), 2)
 	e.role = "colossus"
-	e.region = BOSS_ZONE
+	e.region = boss_zone()
 	e.encounter = 5
 	e.radius = 180.0
 	e.mass = 32.0
@@ -296,8 +322,8 @@ func start_boss() -> void:
 	e.boss_layer_hp = BOSS_LAYERS[0]
 	e.attack = 1.4
 	enemies.append(e)
-	spawn_group([0, 3, 0, 3], BOSS_ZONE, 5)
-	add_wall(BOSS_SUPPLY_RECT,2,true)
+	spawn_group([0, 3, 0, 3], boss_zone(), 5)
+	add_wall(boss_supply_rect(),2,true)
 	walls[-1].boss_supply = true
 	walls[-1].alive = false
 	boss_supply_wait = 0.0
@@ -513,14 +539,14 @@ func update_boss_supply(dt: float) -> void:
 	if held_wall==i: 
 		boss_supply_wait=0.0
 		return
-	if w.alive and BOSS_ZONE.has_point(w.rect.get_center()) and not w.flying:
+	if w.alive and boss_zone().has_point(w.rect.get_center()) and not w.flying:
 		boss_supply_wait=0.0
 		return
 	boss_supply_wait += dt
 	if boss_supply_wait<1.5: return
 	# Fabricator is a visible fixed supply point. Avoid spawning inside the player.
-	if BOSS_SUPPLY_RECT.grow(PLAYER_R+8.0).has_point(pos): return
-	w.rect = BOSS_SUPPLY_RECT
+	if boss_supply_rect().grow(PLAYER_R+8.0).has_point(pos): return
+	w.rect = boss_supply_rect()
 	w.alive = true
 	w.hp = w.max
 	w.flying = false
@@ -780,7 +806,7 @@ func boss_choose_attack(e) -> void:
 	var sequence: Array = ["missile","lane","spread","lane"]
 	e.boss_attack_mode = sequence[e.boss_pattern%sequence.size()]
 	e.boss_pattern += 1
-	e.boss_lane_y = clampf(pos.y,BOSS_ZONE.position.y+BOSS_LANE_HALF,BOSS_ZONE.end.y-BOSS_LANE_HALF)
+	e.boss_lane_y = clampf(pos.y,boss_zone().position.y+BOSS_LANE_HALF,boss_zone().end.y-BOSS_LANE_HALF)
 	e.attack_windup = 0.85 if e.boss_attack_mode=="lane" else (0.70 if e.boss_attack_mode=="missile" else 0.55)
 
 func boss_fire(e) -> void:
@@ -795,7 +821,7 @@ func boss_fire(e) -> void:
 		"lane":
 			boss_lane_at = e.boss_lane_y
 			boss_lane_flash = 0.22
-			if BOSS_ZONE.has_point(pos) and absf(pos.y-boss_lane_at)<=BOSS_LANE_HALF+PLAYER_R: damage_player(22.0)
+			if boss_zone().has_point(pos) and absf(pos.y-boss_lane_at)<=BOSS_LANE_HALF+PLAYER_R: damage_player(22.0)
 			ring(e.pos,240.0,ENERGY)
 			sound(impact_sound,-7.0,0.62)
 		_:
@@ -970,9 +996,9 @@ func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: floa
 
 func update_missile_corridor(dt: float) -> void:
 	if stage != 4 or not gate_closed("puzzle"): return
-	var visible: bool = presentation_attack_visible(MISSILE_LAUNCHER)
-	var offset: Vector2 = pos - MISSILE_LAUNCHER
-	if not visible or pos.x < 6700.0 or offset.length() < 140.0 or offset.length() > 850.0 or line_blocked(MISSILE_LAUNCHER, pos):
+	var visible: bool = presentation_attack_visible(missile_launcher())
+	var offset: Vector2 = pos - missile_launcher()
+	if not visible or pos.x < missile_start_x() or offset.length() < 140.0 or offset.length() > 850.0 or line_blocked(missile_launcher(), pos):
 		missile_clock = maxf(missile_clock, 0.65)
 		return
 	var active: int = 0
@@ -981,7 +1007,7 @@ func update_missile_corridor(dt: float) -> void:
 	if active >= MISSILE_LIMIT: return
 	missile_clock -= dt
 	if missile_clock <= 0.0:
-		fire_missile(MISSILE_LAUNCHER, offset.normalized())
+		fire_missile(missile_launcher(), offset.normalized())
 		missile_clock = 1.35
 
 func fire_missile(origin: Vector2, direction: Vector2) -> void:
@@ -1102,14 +1128,14 @@ func _draw() -> void:
 	var boss = boss_actor()
 	if stage==5 and boss!=null:
 		if boss.attack_windup>0.0 and boss.boss_attack_mode=="lane":
-			var lane := Rect2(BOSS_ZONE.position.x,boss.boss_lane_y-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0)
+			var lane := Rect2(boss_zone().position.x,boss.boss_lane_y-BOSS_LANE_HALF,boss_zone().size.x,BOSS_LANE_HALF*2.0)
 			draw_rect(lane,Color(0.85,0.25,0.18,0.16))
 			draw_rect(lane,Color(1.0,0.48,0.28,0.75),false,2.0)
 		if boss_lane_flash>0.0:
-			draw_rect(Rect2(BOSS_ZONE.position.x,boss_lane_at-BOSS_LANE_HALF,BOSS_ZONE.size.x,BOSS_LANE_HALF*2.0),Color(1.0,0.57,0.28,boss_lane_flash*2.0))
+			draw_rect(Rect2(boss_zone().position.x,boss_lane_at-BOSS_LANE_HALF,boss_zone().size.x,BOSS_LANE_HALF*2.0),Color(1.0,0.57,0.28,boss_lane_flash*2.0))
 		if boss.boss_layer==2:
-			draw_rect(BOSS_SUPPLY_RECT.grow(8.0),GOLD,false,2.0)
-			draw_string(ThemeDB.fallback_font,BOSS_SUPPLY_RECT.position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
+			draw_rect(boss_supply_rect().grow(8.0),GOLD,false,2.0)
+			draw_string(ThemeDB.fallback_font,boss_supply_rect().position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	for hazard in precision_hazards():
 		draw_rect(hazard, Color("557c36"))
 		draw_rect(hazard, Color("c6e66b"), false, 3.0)
@@ -1127,16 +1153,16 @@ func _draw() -> void:
 			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2(r.size.x - 8, 6)), RED)
 			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2((r.size.x - 8) * clampf(w.hp / w.max, 0.0, 1.0), 6)), GOLD)
 	if stage == 4 and gate_closed("puzzle"):
-		draw_rect(Rect2(MISSILE_LAUNCHER - Vector2(15, 20), Vector2(30, 40)), Color("596776"))
-		draw_circle(MISSILE_LAUNCHER, 9.0, RED if missile_clock <= 0.65 else GOLD)
-		if missile_clock <= 0.65: draw_arc(MISSILE_LAUNCHER, 30.0, 0.0, TAU, 30, RED, 2.0)
+		draw_rect(Rect2(missile_launcher() - Vector2(15, 20), Vector2(30, 40)), Color("596776"))
+		draw_circle(missile_launcher(), 9.0, RED if missile_clock <= 0.65 else GOLD)
+		if missile_clock <= 0.65: draw_arc(missile_launcher(), 30.0, 0.0, TAU, 30, RED, 2.0)
 	for id in relays:
 		var w: Dictionary = walls[id]
 		if w.alive:
 			var r: Rect2 = w.rect
 			draw_rect(r.grow(5), GOLD, false, 2)
 			draw_circle(r.get_center(), 14, ENERGY)
-	var marker: Vector2 = Vector2(10680, 1790)
+	var marker: Vector2 = exit_marker()
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
 	draw_set_transform(Vector2.ZERO)
