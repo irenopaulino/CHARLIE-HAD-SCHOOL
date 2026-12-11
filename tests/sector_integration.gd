@@ -247,6 +247,10 @@ func machine_route(game) -> void:
 
 func machine_fire(game,point: Vector2,laser_only: bool) -> void:
 	var spot: Vector2=point-Vector2(220,0)
+	if game.room==6:
+		var partition: float=game.room_start(6)+1900.0
+		if point.x>partition+54 and spot.x<partition+160:
+			spot=point+Vector2(200,0)
 	if game.pos.distance_to(spot)>75.0:
 		machine_move(game,spot)
 		return

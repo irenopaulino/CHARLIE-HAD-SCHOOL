@@ -468,7 +468,10 @@ func passage_route(target: Vector2) -> Vector2:
 	var wall_x: float=x+(2460.0 if current_room==3 else 1900.0)
 	if current_room not in [3,6]: return target
 	var gap_y: float=1250.0 if current_room==3 else 1450.0
-	if (game.pos.x<wall_x-20 and target.x>wall_x+54) or (game.pos.x>wall_x+74 and target.x<wall_x):
-		if absf(game.pos.y-gap_y)>70: return Vector2(game.pos.x,gap_y)
-		return Vector2(wall_x+(150.0 if target.x>wall_x else -130.0),gap_y)
+	var clearance: float=game.PLAYER_R+8.0
+	var crossing_right: bool=target.x>wall_x+54+clearance and game.pos.x<=wall_x+54+clearance
+	var crossing_left: bool=target.x<wall_x-clearance and game.pos.x>=wall_x-clearance
+	if crossing_right or crossing_left:
+		if absf(game.pos.y-gap_y)>55: return Vector2(game.pos.x,gap_y)
+		return Vector2(wall_x+(175.0 if crossing_right else -150.0),gap_y)
 	return target
