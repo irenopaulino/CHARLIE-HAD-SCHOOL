@@ -64,7 +64,9 @@ func run_expanded(instant: bool) -> void:
 		failures+=1
 		printerr("FAIL: expanded integration room=",game.room," pos=",game.pos," remaining=",game.remaining(game.stage)," deaths=",game.deaths," objective=",game.objective_text())
 		if game.ROOMS[game.room].mode=="machine":
-			print("MACHINE next=",game.machinery.next_index()," nodes=",game.machinery.nodes," held=",game.held_wall)
+			print("MACHINE next=",game.machinery.next_index()," nodes=",game.machinery.nodes," held=",game.held_wall," laser=",game.laser," lightning=",game.lightning," electric_aim=",game.electric_aim," arcs=",game.arcs)
+			for n in game.machinery.nodes:
+				if n.load>=0: print("LOAD ",n.load," ",game.walls[n.load])
 		for e in game.enemies:
 			if e.alive: print("ALIVE role=",e.role," pos=",e.pos," hp=",e.hp," seal=",e.seal_hp)
 	else:
@@ -248,11 +250,21 @@ func machine_fire(game,point: Vector2,laser_only: bool) -> void:
 	if game.pos.distance_to(spot)>75.0:
 		machine_move(game,spot)
 		return
-	drive(game,Vector2.ZERO,point-game.laser_eye(),false,true)
+	# Use the requested input independently. Repeatedly pressing and
+	# releasing laser while charging a circuit creates unintended laser bolts.
+	var left: Vector2=game.left_center()
+	if game.left_id<0: press(game,1,left)
+	drag(game,1,left)
+	if game.right_id>=0: release(game,2,game.right_center())
+	var direction: Vector2=(point-game.laser_eye()).normalized()
 	if laser_only:
 		if game.lightning_id>=0: release(game,4,game.button_center(1))
+		if game.laser_id<0: press(game,3,game.button_center(0))
+		drag(game,3,game.button_center(0)+direction*58.0)
 	else:
 		if game.laser_id>=0: release(game,3,game.button_center(0))
+		if game.lightning_id<0: press(game,4,game.button_center(1))
+		drag(game,4,game.button_center(1)+direction*58.0)
 
 # Targeted state-machine fixtures complement, not replace, real-input traversal.
 func machine_check(ok: bool,description: String) -> void:
