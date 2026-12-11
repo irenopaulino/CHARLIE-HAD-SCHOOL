@@ -850,7 +850,9 @@ func update_enemies(dt: float) -> void:
 		e.heat = maxf(0.0,e.heat-dt*0.7)
 		e.electric = maxf(0.0,e.electric-dt*3.0)
 		electric_tick_recovery(e,dt)
-		var incapacitated: bool = e==held or e.throw_active or e.stun>0.0 or e.hit_pause>0.0001
+		var active_boss: bool = e.role=="colossus" and e.boss_layer>=0
+		# Brief physical impact pauses freeze the boss telegraph, not erase it.
+		var incapacitated: bool = e==held or e.throw_active or e.stun>0.0 or (e.hit_pause>0.0001 and not active_boss)
 		if incapacitated:
 			e.attack_wait = 0.0
 			if e.attack_windup>0.0:
@@ -877,9 +879,14 @@ func update_enemies(dt: float) -> void:
 		var direction: Vector2 = (pos-e.pos).normalized()
 		if direction==Vector2.ZERO: direction=Vector2.UP
 		var muzzle: Vector2 = e.pos+direction*(e.radius+5.0)
-		var eligible: bool = presentation_attack_visible(e.pos) and e.stun<=0.0 and e.pos.distance_to(pos)<float(profile.range) and not line_blocked(muzzle,pos)
+		var visible: bool = presentation_attack_visible(e.pos)
+		var eligible: bool = visible and e.stun<=0.0 and e.pos.distance_to(pos)<float(profile.range) and not line_blocked(muzzle,pos)
 		if e.attack_windup>0.0:
-			if not eligible:
+			# The boss already committed to a visible, locked attack. Dodging the aim
+			# or crossing its acquisition range does not cancel the warned attack.
+			# Stun and leaving the camera still interrupt it.
+			var can_finish: bool = (visible and e.stun<=0.0) if active_boss else eligible
+			if not can_finish:
 				enemy_cancel_attack(e)
 				preparing = maxi(0,preparing-1)
 			else:

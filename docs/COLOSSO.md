@@ -11,3 +11,6 @@ Testes contrafactuais de dano excessivo incorreto, progressão de camada, fornec
 
 ## Revisão de auditoria
 Quebrar uma camada não cancela automaticamente a preparação de ataque nem reinicia o tempo de recuperação. A interrupção continua sujeita às regras existentes de stun, alcance e visibilidade; preservam-se o aviso e a direção travada. Não altera HP, dano ou poder de Charlie.
+
+## Auditoria de pressão ofensiva
+Execução 83: 8 preparações, 1 disparo e 7 cancelamentos no dash convencional; 4 preparações, 1 disparo e 3 cancelamentos no instantâneo; zero dano recebido em ambas as rotas sintéticas. A revisão separa hit-pause local de stun real: a pausa congela a preparação do Colosso, sem cancelá-la. Após iniciar ataque visível e travado, a mudança de alcance/linha de visão do alvo não apaga a preparação; stun real e saída da câmera continuam interrompendo. Projéteis continuam sujeitos à geometria. Sem mudanças de HP, dano ou poderes. Métricas de disparo inferidas pela transição do estado de ataque/recuperação; dano recebido inclui escoltas.

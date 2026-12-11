@@ -135,6 +135,16 @@ func run() -> void:
 		game.restore_checkpoint()
 		boss=game.boss_actor()
 		check(boss!=null and boss.boss_layer==0 and boss.hp==2350.0,"boss checkpoint restores defense and life")
+		boss.boss_attack_mode="lane"
+		boss.attack_windup=0.4
+		boss.hit_pause=0.05
+		game.update_enemies(1.0/60.0)
+		check(boss.boss_attack_mode=="lane" and is_equal_approx(boss.attack_windup,0.4),"boss impact pause preserves locked telegraph")
+		boss.stun=0.2
+		game.update_enemies(1.0/60.0)
+		check(boss.boss_attack_mode=="" and boss.attack_windup==0.0,"boss genuine stun still interrupts attack")
+		game.restore_checkpoint()
+		boss=game.boss_actor()
 		game.hurt(boss,99999.0,Vector2.ZERO,true)
 		game.hurt(boss,99999.0,Vector2.ZERO,false,"electric")
 		game.update_boss_supply(2.0)
