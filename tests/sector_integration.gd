@@ -29,9 +29,12 @@ func run_expanded(instant: bool) -> void:
 		if game.death_timer<0.0:
 			var mode: String=game.ROOMS[game.room].mode
 			if game.room_done:
-				fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
+				if mode=="machine" and game.pos.y<game.HALL_TOP+100:
+					machine_move(game,Vector2(game.pos.x,game.TRAVEL_Y))
+				else: fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
 			elif mode=="precision":
 				precision_route(game,game.precision_waypoints())
+			elif mode=="machine": machine_route(game)
 			elif mode=="turbine": turbine_route(game)
 			elif mode=="scan":
 				var delta: Vector2=game.scan_center()-game.pos
@@ -159,3 +162,81 @@ func turbine_route(game) -> void:
 	else:
 		var delta: Vector2=game.turbine_axis()-game.pos
 		drive(game,delta.normalized(),delta,true,false)
+
+func machine_move(game,target: Vector2,allow_dash: bool=true) -> void:
+	var delta: Vector2=target-game.pos
+	drive(game,(delta/100.0).limit_length(1.0),delta,allow_dash and delta.length()>420.0,false)
+
+func machine_grip(game,n: Dictionary) -> bool:
+	var w: Dictionary=game.walls[n.load]
+	if not w.alive: return false
+	var grip: Vector2=game.button_center(2)
+	if game.held_wall==n.load: return true
+	if game.sf.holding():
+		press(game,9,grip)
+		release(game,9,grip)
+		return false
+	var delta: Vector2=w.rect.get_center()-game.pos
+	drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
+	if delta.length()<95.0 and game.sf.visible(game.pos,w.rect.get_center(),n.load):
+		press(game,9,grip)
+		release(game,9,grip)
+	return false
+
+func machine_route(game) -> void:
+	var i: int=game.machinery.next_index()
+	if i<0:
+		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		return
+	var n: Dictionary=game.machinery.nodes[i]
+	var p: Vector2=n.p
+	match n.kind:
+		"fall":
+			drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		"dash":
+			var axis: Vector2=Vector2(float(n.axis[0]),float(n.axis[1]))
+			var offset: Vector2=p-game.pos
+			var spot: Vector2=p-axis*260.0
+			if offset.dot(axis)>0 and absf(offset.cross(axis))<24.0 and offset.length()<320.0:
+				drive(game,axis,axis,true,false)
+			else: machine_move(game,spot)
+		"throw":
+			if not machine_grip(game,n): return
+			var w: Dictionary=game.walls[n.load]
+			var delta: Vector2=p-w.rect.get_center()
+			if delta.length()>650.0:
+				machine_move(game,p-Vector2(360,0),false)
+				return
+			var grip: Vector2=game.button_center(2)
+			drive(game,Vector2.ZERO,delta,false,false)
+			press(game,9,grip)
+			drag(game,9,grip+delta.normalized()*65.0)
+			release(game,9,grip+delta.normalized()*65.0)
+		"weight","chain":
+			if not n.seated:
+				if not machine_grip(game,n): return
+				var target: Vector2=game.machinery.socket(n)
+				var payload: Vector2=game.walls[n.load].rect.get_center()
+				if payload.distance_to(target)<28.0:
+					var grip: Vector2=game.button_center(2)
+					drive(game,Vector2.ZERO,target-game.pos,false,false)
+					press(game,9,grip)
+					release(game,9,grip)
+				else:
+					var delta: Vector2=target-payload
+					drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
+				return
+			if n.kind=="chain": machine_fire(game,p-Vector2(420,0),false)
+		"cut","beam": machine_fire(game,p,true)
+		"charge": machine_fire(game,p,false)
+
+func machine_fire(game,point: Vector2,laser_only: bool) -> void:
+	var spot: Vector2=point-Vector2(220,0)
+	if game.pos.distance_to(spot)>75.0:
+		machine_move(game,spot)
+		return
+	drive(game,Vector2.ZERO,point-game.laser_eye(),false,true)
+	if laser_only:
+		if game.lightning_id>=0: release(game,4,game.button_center(1))
+	else:
+		if game.laser_id>=0: release(game,3,game.button_center(0))

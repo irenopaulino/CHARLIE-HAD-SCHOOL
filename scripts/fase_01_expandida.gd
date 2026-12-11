@@ -6,24 +6,24 @@ const ROOMS := [
 	{"sector":0,"width":1150,"mode":"fight","name":"ENTRADA","hint":"EXPERIMENTE VOAR E ATACAR","roles":["drone","ground","drone"],"layout":"","variant":0},
 	{"sector":0,"width":1250,"mode":"scan","name":"LEITOR DE SEGURANCA","hint":"ACOMPANHE O LEITOR EM VOO","roles":[],"layout":"cargo","variant":0},
 	{"sector":1,"width":1250,"mode":"fight","name":"GALERIA CINETICA","hint":"DASH: DESTRUA O CINETICO","roles":["kinetic"],"layout":"","variant":0},
-	{"sector":1,"width":1550,"mode":"fight","name":"TRAJETORIAS","hint":"DASH: ALTERNE ALTURA E DIRECAO","roles":["kinetic","drone","kinetic","interceptor","drone","ground"],"layout":"stagger","variant":0},
+	{"sector":1,"width":3350,"mode":"machine","name":"TRANSMISSAO DE TORQUE","hint":"TRANSMISSAO DE TORQUE","roles":[],"layout":"","variant":0},
 	{"sector":1,"width":1950,"mode":"turbine","name":"CAMARA DA TURBINA","hint":"CAMARA DA TURBINA","roles":[],"layout":"","variant":0},
 	{"sector":2,"width":1650,"mode":"precision","name":"CORROSAO","hint":"VOE PELOS VAOS VERDES","roles":[],"layout":"","variant":0},
-	{"sector":2,"width":2250,"mode":"precision","name":"ZIGUE-ZAGUE","hint":"FREIE E MUDE DE ALTURA","roles":[],"layout":"","variant":1},
+	{"sector":2,"width":3350,"mode":"machine","name":"POCO DE INDUCAO","hint":"POCO DE INDUCAO","roles":[],"layout":"","variant":1},
 	{"sector":3,"width":1250,"mode":"fight","name":"ESCUDO MAGNETICO","hint":"LASER: DESTRUA O ESCUDO","roles":["magnetic"],"layout":"","variant":0},
-	{"sector":3,"width":1600,"mode":"thermal","name":"SEGURANCA TERMICA","hint":"LASER: ELIMINE OS MAGNETICOS","roles":["magnetic","drone","magnetic","interceptor","ground"],"layout":"low","variant":0},
-	{"sector":3,"width":1900,"mode":"thermal","name":"FORNALHA","hint":"LASER: ABRA CAMINHO","roles":["magnetic","ground","magnetic","interceptor","magnetic","drone"],"layout":"stagger","variant":0},
+	{"sector":3,"width":3350,"mode":"machine","name":"DISTRIBUIDOR OPTICO","hint":"DISTRIBUIDOR OPTICO","roles":[],"layout":"","variant":0},
+	{"sector":3,"width":3350,"mode":"machine","name":"COLAPSO EM CASCATA","hint":"COLAPSO EM CASCATA","roles":[],"layout":"","variant":0},
 	{"sector":4,"width":1250,"mode":"fight","name":"CURTO CIRCUITO","hint":"RAIO: DESTRUA O BLINDADO","roles":["armored"],"layout":"","variant":0},
-	{"sector":4,"width":1500,"mode":"fight","name":"REDE ELETRICA","hint":"RAIO: ACERTE OS GRUPOS","roles":["armored","ground","drone","armored","drone","interceptor"],"layout":"cargo","variant":0},
-	{"sector":4,"width":1900,"mode":"fight","name":"CONDUTORES","hint":"RAIO: CONTROLE OS GRUPOS","roles":["armored","ground","drone","ground","armored","interceptor","drone","ground"],"layout":"low","variant":0},
+	{"sector":4,"width":3350,"mode":"machine","name":"REDE DE CAPACITORES","hint":"REDE DE CAPACITORES","roles":[],"layout":"","variant":0},
+	{"sector":4,"width":3350,"mode":"machine","name":"SUBESTACAO EM CURTO","hint":"SUBESTACAO EM CURTO","roles":[],"layout":"","variant":0},
 	{"sector":5,"width":1300,"mode":"fight","name":"PATIO FISICO","hint":"AGARRE E ARREMESSE O GUARDA","roles":["physical"],"layout":"cargo","variant":0},
-	{"sector":5,"width":1550,"mode":"fight","name":"ARIETE","hint":"USE CARGAS E ARREMESSOS","roles":["physical","ground","drone","physical","ground","interceptor"],"layout":"cargo","variant":0},
+	{"sector":5,"width":3350,"mode":"machine","name":"PRENSA DE FORJA","hint":"PRENSA DE FORJA","roles":[],"layout":"","variant":0},
 	{"sector":5,"width":1950,"mode":"cargo","name":"REATOR SEM ENERGIA","hint":"LEVE A CELULA AO ENCAIXE","roles":[],"layout":"","variant":0},
 	{"sector":6,"width":1450,"mode":"fight","name":"TRAVA TERMICA","hint":"LASER NA TRAVA, DEPOIS ARREMESSE","roles":["ram_guard"],"layout":"cargo","variant":0},
-	{"sector":6,"width":1500,"mode":"fight","name":"GUARDAS E ESCOLTAS","hint":"LASER + SUPERFORCA","roles":["ram_guard","drone","ground","ram_guard","interceptor"],"layout":"low","variant":0},
-	{"sector":6,"width":2000,"mode":"fight","name":"DUPLA TRAVA","hint":"LASER + SUPERFORCA SOB PRESSAO","roles":["ram_guard","interceptor","ground","ram_guard","drone","ground","ram_guard"],"layout":"cargo","variant":0},
+	{"sector":6,"width":3350,"mode":"machine","name":"ELEVADOR DE CONTRAPESOS","hint":"ELEVADOR DE CONTRAPESOS","roles":[],"layout":"","variant":0},
+	{"sector":6,"width":3350,"mode":"machine","name":"COMPRESSOR ALTERNADO","hint":"COMPRESSOR ALTERNADO","roles":[],"layout":"","variant":0},
 	{"sector":7,"width":1700,"mode":"fight","name":"INTERCEPTORES","hint":"COMBINE RAIO E DASH","roles":["kinetic","armored","interceptor","drone","ground","interceptor","kinetic","drone"],"layout":"stagger","variant":0},
-	{"sector":7,"width":1800,"mode":"fight","name":"DEFESA CRUZADA","hint":"VARIE OS PODERES","roles":["magnetic","ground","armored","ram_guard","drone","interceptor","kinetic","ground","magnetic"],"layout":"stagger","variant":0},
+	{"sector":7,"width":3350,"mode":"machine","name":"CENTRAL DE CONTENCAO","hint":"CENTRAL DE CONTENCAO","roles":[],"layout":"","variant":0},
 	{"sector":7,"width":2150,"mode":"fight","name":"CERCO","hint":"TODAS AS HABILIDADES","roles":["magnetic","armored","kinetic","ground","interceptor","physical","drone","ram_guard","kinetic","ground"],"layout":"cargo","variant":0},
 	{"sector":8,"width":2000,"mode":"puzzle","name":"MISSEIS E RELES","hint":"DESTRUA OS RELES","roles":[],"layout":"","variant":0},
 	{"sector":8,"width":2450,"mode":"puzzle","name":"BATERIA DE MISSEIS","hint":"DESTRUA OS TRES RELES","roles":[],"layout":"","variant":1},
@@ -48,6 +48,7 @@ var scan_charge: float = 0.0
 var cargo_cells: Dictionary = {}
 var cargo_respawn: float = 0.0
 var rejection: Dictionary = {}
+var machinery=preload("res://scripts/environment_machinery.gd").new()
 const TURBINE_ROOM: int=4
 const TURBINE_TOP: float=420.0
 const TURBINE_Y: float=900.0
@@ -89,6 +90,9 @@ func exit_marker() -> Vector2:
 	return Vector2(room_end(ROOMS.size()-1)-170.0,TRAVEL_Y) if room_starts.size()==ROOMS.size() else super.exit_marker()
 
 func reset() -> void:
+	machinery.game=self
+	machinery.rooms.clear()
+	machinery.nodes.clear()
 	room=0
 	room_done=false
 	room_starts.clear()
@@ -114,15 +118,17 @@ func reset() -> void:
 		if definition.mode=="puzzle" and not relay_rooms.has(index): puzzle_room=index
 	world_size=Vector2(x,LEVEL_SIZE.y)
 	world_floor=LEVEL_FLOOR
-	# A real vertical chamber replaces the horizontal roof in this sector.
-	var shaft_left: float=room_start(TURBINE_ROOM)
-	var shaft_right: float=room_end(TURBINE_ROOM)
-	structure(Rect2(0,0,shaft_left,HALL_TOP))
-	structure(Rect2(shaft_right,0,x-shaft_right,HALL_TOP))
-	structure(Rect2(shaft_left,0,shaft_right-shaft_left,TURBINE_TOP))
-	structure(Rect2(shaft_left,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
-	structure(Rect2(shaft_right-48,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
+	# Segment the roof: machines occupy full-height chambers with sealed sides.
+	for index in range(ROOMS.size()):
+		var roof_x: float=room_start(index)
+		var high: bool=ROOMS[index].mode in ["turbine","machine"]
+		var top: float=TURBINE_TOP if high else HALL_TOP
+		structure(Rect2(roof_x,0,float(ROOMS[index].width),top))
+		if high:
+			structure(Rect2(roof_x,top,48,HALL_TOP-top))
+			structure(Rect2(room_end(index)-48,top,48,HALL_TOP-top))
 	build_turbine()
+	machinery.build()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
 	# Reuse boss and missile methods with spatial hooks.
@@ -220,6 +226,9 @@ func enter_room(index: int) -> void:
 	var mode: String=ROOMS[room].mode
 	match mode:
 		"precision","scan": stage=2
+		"machine":
+			stage=2
+			machinery.enter(room)
 		"turbine":
 			stage=2
 			reset_turbine()
@@ -250,6 +259,7 @@ func save_checkpoint() -> void:
 	checkpoint["room_started_at"]=room_started_at
 	checkpoint["scan_index"]=scan_index
 	checkpoint["turbine_state"]=turbine_state
+	if ROOMS[room].mode=="machine": checkpoint["machine"]=machinery.nodes.duplicate(true)
 
 func restore_checkpoint() -> void:
 	if checkpoint.is_empty():
@@ -267,6 +277,7 @@ func restore_checkpoint() -> void:
 	idle_progress=0.0
 	progress_key=""
 	super.restore_checkpoint()
+	if ROOMS[room].mode=="machine": machinery.restore(room,checkpoint.get("machine",[]))
 
 func unlock_thermal() -> void:
 	var w: Dictionary=walls[gates[room_gate(room)]]
@@ -293,6 +304,9 @@ func advance_stage(dt: float) -> void:
 		return
 	var mode: String=ROOMS[room].mode
 	match mode:
+		"machine":
+			machinery.tick(dt)
+			if machinery.complete(): finish_room()
 		"turbine": update_turbine(dt)
 		"scan": update_scan(dt)
 		"cargo": update_cargo(dt)
@@ -323,6 +337,7 @@ func objective_text() -> String:
 	if finished: return "FASE CONCLUIDA"
 	if room_done: return "AVANCE PELA PASSAGEM >"
 	var mode: String=ROOMS[room].mode
+	if mode=="machine": return str(ROOMS[room].name)
 	if mode=="turbine": return "CAMARA DA TURBINA"
 	if mode=="scan": return "ACOMPANHE O ANEL DO LEITOR"
 	if mode=="cargo": return "ENCAIXE A CELULA" if held_wall==cargo_cells.get(room,-2) else "AGARRE A CELULA DE ENERGIA"
@@ -346,6 +361,7 @@ func objective_detail() -> String:
 	var sector: int=int(ROOMS[room].sector)+1
 	if finished: return "11/11 SETORES CONCLUIDOS"
 	if room_done: return "SETOR %02d/11 | SAIDA ABERTA" % sector
+	if ROOMS[room].mode=="machine": return "SETOR %02d/11 | SISTEMA %d/%d" % [sector,machinery.progress(),machinery.nodes.size()]
 	if ROOMS[room].mode=="turbine": return "SETOR %02d/11 | TURBINA" % sector
 	if ROOMS[room].mode=="scan": return "SETOR %02d/11 | LEITOR %d/2" % [sector,scan_index+1]
 	if ROOMS[room].mode=="cargo": return "SETOR %02d/11 | REATOR" % sector
@@ -381,6 +397,7 @@ func precision_waypoints() -> Array[Vector2]:
 func objective_target() -> Vector2:
 	var mode: String=ROOMS[room].mode
 	if room_done or mode in ["exit","free"]: return Vector2(room_end(room)-100.0,TRAVEL_Y)
+	if mode=="machine": return machinery.objective()
 	if mode=="turbine":
 		if turbine_state==0: return walls[turbine_latch].rect.get_center()
 		if turbine_state==2: return Vector2(room_start(room)+620,TURBINE_Y)
@@ -415,7 +432,7 @@ func objective_hint() -> String:
 	if room_done: return "SIGA A SETA VERDE"
 	if idle_progress<7.0: return ""
 	var mode: String=ROOMS[room].mode
-	if mode=="turbine": return ""
+	if mode in ["machine","turbine"]: return ""
 	if mode=="scan": return "ACOMPANHE O ANEL COM O VOO LENTO"
 	if mode=="cargo": return "LEVE A CELULA PELO VAO ATE O REATOR"
 	if mode=="precision": return "SOLTE O DASH; AJUSTE O VOO"
@@ -439,6 +456,7 @@ func _draw() -> void:
 	var c: Color=Color("75d9a6") if room_done or ROOMS[room].mode=="exit" else Color("ffc079")
 	draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
 	draw_string(ThemeDB.fallback_font,marker+Vector2(-125,-55),"SAIDA" if room_done else str(ROOMS[room].name),HORIZONTAL_ALIGNMENT_LEFT,-1,17,c)
+	if ROOMS[room].mode=="machine": machinery.draw()
 	if ROOMS[room].mode=="turbine": draw_turbine()
 	if not room_done and ROOMS[room].mode=="scan": draw_scan()
 	if ROOMS[room].mode=="cargo": draw_cargo()
@@ -550,6 +568,9 @@ func reflect_magnetic(e,direction: Vector2,safe_pos: Vector2) -> void:
 
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
 	var channel: String="laser" if from_laser else source
+	if e.encounter>=1000 and ROOMS[room].mode=="machine" and not machinery.accept_impact(e,channel,impulse):
+		mark_rejection(e,channel)
+		return
 	if e.alive and amount>0.0 and not combat_accepts(e,channel) and not (e.role=="ram_guard" and e.seal_hp>0.0 and channel=="laser"):
 		mark_rejection(e,channel)
 		return
@@ -589,6 +610,9 @@ func draw_enemy(e) -> void:
 	var edge: Color=Color("d1dce3")
 	var core: Color=Color("ff6350")
 	if e.flash>0.0: body=body.lightened(0.38)
+	if e.encounter>=1000 and ROOMS[room].mode=="machine":
+		machinery.draw_actor(e)
+		return
 	if room==TURBINE_ROOM and e.role=="kinetic":
 		draw_turbine_axis(e)
 		return
@@ -844,3 +868,29 @@ func draw_turbine() -> void:
 	draw_line(Vector2(x+1108,gap-68),Vector2(x+1210,gap-68),Color("ffb567"),4)
 	draw_line(Vector2(x+1108,gap+68),Vector2(x+1210,gap+68),Color("ffb567"),4)
 	draw_arc(Vector2(x+1159,gap),25,0,TAU,24,Color("9fe9bd"),3)
+
+func machine_actor(point: Vector2, kind: String, index: int):
+	var e=Alvo.new(point,0)
+	e.role="kinetic" if kind=="dash" else "ram_guard"
+	e.encounter=1000+index
+	e.region=Rect2(point-Vector2(55,55),Vector2(110,110))
+	e.radius=38.0
+	e.mass=8.0
+	e.hp=90.0 if kind!="dash" else 140.0
+	e.max_hp=e.hp
+	e.seal_hp=0.0
+	enemies.append(e)
+	return e
+
+func can_grab_target(target) -> bool:
+	if target.encounter>=1000: return false
+	return super.can_grab_target(target)
+
+func electric_candidate(e) -> bool:
+	if e!=null and e.encounter>=1000: return false
+	return super.electric_candidate(e)
+
+func update_weapons(dt: float) -> void:
+	super.update_weapons(dt)
+	if room_starts.size()==ROOMS.size() and ROOMS[room].mode=="machine" and not room_done:
+		machinery.energy(dt)
