@@ -115,13 +115,13 @@ func reset() -> void:
 	world_size=Vector2(x,LEVEL_SIZE.y)
 	world_floor=LEVEL_FLOOR
 	# A real vertical chamber replaces the horizontal roof in this sector.
-	var left: float=room_start(TURBINE_ROOM)
-	var right: float=room_end(TURBINE_ROOM)
-	structure(Rect2(0,0,left,HALL_TOP))
-	structure(Rect2(right,0,x-right,HALL_TOP))
-	structure(Rect2(left,0,right-left,TURBINE_TOP))
-	structure(Rect2(left,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
-	structure(Rect2(right-48,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
+	var shaft_left: float=room_start(TURBINE_ROOM)
+	var shaft_right: float=room_end(TURBINE_ROOM)
+	structure(Rect2(0,0,shaft_left,HALL_TOP))
+	structure(Rect2(shaft_right,0,x-shaft_right,HALL_TOP))
+	structure(Rect2(shaft_left,0,shaft_right-shaft_left,TURBINE_TOP))
+	structure(Rect2(shaft_left,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
+	structure(Rect2(shaft_right-48,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
 	build_turbine()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
