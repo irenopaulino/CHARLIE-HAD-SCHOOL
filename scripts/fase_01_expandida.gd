@@ -7,7 +7,7 @@ const ROOMS := [
 	{"sector":0,"width":1250,"mode":"scan","name":"LEITOR DE SEGURANCA","hint":"ACOMPANHE O LEITOR EM VOO","roles":[],"layout":"cargo","variant":0},
 	{"sector":1,"width":1250,"mode":"fight","name":"GALERIA CINETICA","hint":"DASH: DESTRUA O CINETICO","roles":["kinetic"],"layout":"","variant":0},
 	{"sector":1,"width":1550,"mode":"fight","name":"TRAJETORIAS","hint":"DASH: ALTERNE ALTURA E DIRECAO","roles":["kinetic","drone","kinetic","interceptor","drone","ground"],"layout":"stagger","variant":0},
-	{"sector":1,"width":1950,"mode":"fight","name":"COLUNAS DE IMPACTO","hint":"DASH: ATRAVESSE OS ALVOS","roles":["kinetic","drone","ground","interceptor","kinetic","drone","ground","kinetic"],"layout":"stagger","variant":0},
+	{"sector":1,"width":1950,"mode":"turbine","name":"CAMARA DA TURBINA","hint":"CAMARA DA TURBINA","roles":[],"layout":"","variant":0},
 	{"sector":2,"width":1650,"mode":"precision","name":"CORROSAO","hint":"VOE PELOS VAOS VERDES","roles":[],"layout":"","variant":0},
 	{"sector":2,"width":2250,"mode":"precision","name":"ZIGUE-ZAGUE","hint":"FREIE E MUDE DE ALTURA","roles":[],"layout":"","variant":1},
 	{"sector":3,"width":1250,"mode":"fight","name":"ESCUDO MAGNETICO","hint":"LASER: DESTRUA O ESCUDO","roles":["magnetic"],"layout":"","variant":0},
@@ -48,6 +48,15 @@ var scan_charge: float = 0.0
 var cargo_cells: Dictionary = {}
 var cargo_respawn: float = 0.0
 var rejection: Dictionary = {}
+const TURBINE_ROOM: int=4
+const TURBINE_TOP: float=420.0
+const TURBINE_Y: float=900.0
+const TURBINE_WINDOW: float=1.25
+var turbine_latch: int=-1
+var turbine_shutter: int=-1
+var turbine_window: float=0.0
+var turbine_state: int=0 # 0 locked, 1 released, 2 return/rearm, 3 broken
+var turbine_previous_gap: float=900.0
 
 func room_start(index: int) -> float:
 	return room_starts[index]
@@ -105,8 +114,15 @@ func reset() -> void:
 		if definition.mode=="puzzle" and not relay_rooms.has(index): puzzle_room=index
 	world_size=Vector2(x,LEVEL_SIZE.y)
 	world_floor=LEVEL_FLOOR
-	# Continuous roof and floor prevent bypassing room gates vertically.
-	structure(Rect2(0,0,x,HALL_TOP))
+	# A real vertical chamber replaces the horizontal roof in this sector.
+	var left: float=room_start(TURBINE_ROOM)
+	var right: float=room_end(TURBINE_ROOM)
+	structure(Rect2(0,0,left,HALL_TOP))
+	structure(Rect2(right,0,x-right,HALL_TOP))
+	structure(Rect2(left,0,right-left,TURBINE_TOP))
+	structure(Rect2(left,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
+	structure(Rect2(right-48,TURBINE_TOP,48,HALL_TOP-TURBINE_TOP))
+	build_turbine()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
 	# Reuse boss and missile methods with spatial hooks.
@@ -204,6 +220,9 @@ func enter_room(index: int) -> void:
 	var mode: String=ROOMS[room].mode
 	match mode:
 		"precision","scan": stage=2
+		"turbine":
+			stage=2
+			reset_turbine()
 		"cargo":
 			stage=2
 			reset_cargo_cell()
@@ -230,6 +249,7 @@ func save_checkpoint() -> void:
 	checkpoint["room_done"]=room_done
 	checkpoint["room_started_at"]=room_started_at
 	checkpoint["scan_index"]=scan_index
+	checkpoint["turbine_state"]=turbine_state
 
 func restore_checkpoint() -> void:
 	if checkpoint.is_empty():
@@ -239,6 +259,8 @@ func restore_checkpoint() -> void:
 	room_done=bool(checkpoint.get("room_done",false))
 	room_started_at=float(checkpoint.get("room_started_at",level_seconds))
 	scan_index=int(checkpoint.get("scan_index",0))
+	turbine_state=int(checkpoint.get("turbine_state",0))
+	turbine_window=0.0
 	scan_charge=0.0
 	cargo_respawn=0.0
 	rejection.clear()
@@ -271,6 +293,7 @@ func advance_stage(dt: float) -> void:
 		return
 	var mode: String=ROOMS[room].mode
 	match mode:
+		"turbine": update_turbine(dt)
 		"scan": update_scan(dt)
 		"cargo": update_cargo(dt)
 		"precision","free":
@@ -300,6 +323,7 @@ func objective_text() -> String:
 	if finished: return "FASE CONCLUIDA"
 	if room_done: return "AVANCE PELA PASSAGEM >"
 	var mode: String=ROOMS[room].mode
+	if mode=="turbine": return "CAMARA DA TURBINA"
 	if mode=="scan": return "ACOMPANHE O ANEL DO LEITOR"
 	if mode=="cargo": return "ENCAIXE A CELULA" if held_wall==cargo_cells.get(room,-2) else "AGARRE A CELULA DE ENERGIA"
 	if mode=="boss":
@@ -322,6 +346,7 @@ func objective_detail() -> String:
 	var sector: int=int(ROOMS[room].sector)+1
 	if finished: return "11/11 SETORES CONCLUIDOS"
 	if room_done: return "SETOR %02d/11 | SAIDA ABERTA" % sector
+	if ROOMS[room].mode=="turbine": return "SETOR %02d/11 | TURBINA" % sector
 	if ROOMS[room].mode=="scan": return "SETOR %02d/11 | LEITOR %d/2" % [sector,scan_index+1]
 	if ROOMS[room].mode=="cargo": return "SETOR %02d/11 | REATOR" % sector
 	if ROOMS[room].mode=="puzzle": return "SETOR %02d/11 | RELES %d/%d" % [sector,relays_remaining(),relays.size()]
@@ -356,6 +381,10 @@ func precision_waypoints() -> Array[Vector2]:
 func objective_target() -> Vector2:
 	var mode: String=ROOMS[room].mode
 	if room_done or mode in ["exit","free"]: return Vector2(room_end(room)-100.0,TRAVEL_Y)
+	if mode=="turbine":
+		if turbine_state==0: return walls[turbine_latch].rect.get_center()
+		if turbine_state==2: return Vector2(room_start(room)+620,TURBINE_Y)
+		return turbine_axis()
 	if mode=="scan": return scan_center()
 	if mode=="cargo":
 		var id: int=int(cargo_cells[room])
@@ -386,6 +415,7 @@ func objective_hint() -> String:
 	if room_done: return "SIGA A SETA VERDE"
 	if idle_progress<7.0: return ""
 	var mode: String=ROOMS[room].mode
+	if mode=="turbine": return ""
 	if mode=="scan": return "ACOMPANHE O ANEL COM O VOO LENTO"
 	if mode=="cargo": return "LEVE A CELULA PELO VAO ATE O REATOR"
 	if mode=="precision": return "SOLTE O DASH; AJUSTE O VOO"
@@ -409,6 +439,7 @@ func _draw() -> void:
 	var c: Color=Color("75d9a6") if room_done or ROOMS[room].mode=="exit" else Color("ffc079")
 	draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
 	draw_string(ThemeDB.fallback_font,marker+Vector2(-125,-55),"SAIDA" if room_done else str(ROOMS[room].name),HORIZONTAL_ALIGNMENT_LEFT,-1,17,c)
+	if ROOMS[room].mode=="turbine": draw_turbine()
 	if not room_done and ROOMS[room].mode=="scan": draw_scan()
 	if ROOMS[room].mode=="cargo": draw_cargo()
 	if ROOMS[room].mode=="precision" and not room_done:
@@ -558,6 +589,9 @@ func draw_enemy(e) -> void:
 	var edge: Color=Color("d1dce3")
 	var core: Color=Color("ff6350")
 	if e.flash>0.0: body=body.lightened(0.38)
+	if room==TURBINE_ROOM and e.role=="kinetic":
+		draw_turbine_axis(e)
+		return
 	if e.role=="colossus":
 		draw_colossus(e)
 		return
@@ -680,3 +714,133 @@ func draw_colossus(e) -> void:
 	for i in range(4):
 		draw_rect(Rect2(p+Vector2(-67+i*36,-230),Vector2(28,8)),Color("525d65") if i<e.boss_layer else (c if i==e.boss_layer else Color("a7b1b8")))
 
+
+# Vertical machine: physical partition, laser-cut latch, timed return spring,
+# oscillating aperture and kinetic axle. No input/button sequence is inspected.
+func build_turbine() -> void:
+	var x: float=room_start(TURBINE_ROOM)
+	structure(Rect2(x+790,TURBINE_TOP,740,330))
+	structure(Rect2(x+790,1050,740,LEVEL_FLOOR-1050))
+	add_wall(Rect2(x+790,750,44,300),2)
+	turbine_latch=walls.size()-1
+	walls[turbine_latch].laser_only=true
+	walls[turbine_latch].hp=180.0
+	walls[turbine_latch].max=180.0
+	turbine_shutter=structure(Rect2(x+1486,750,44,300))
+
+func turbine_axis() -> Vector2:
+	return Vector2(room_start(TURBINE_ROOM)+1710,TURBINE_Y)
+
+func reset_turbine() -> void:
+	turbine_state=0
+	turbine_window=0.0
+	turbine_previous_gap=turbine_gap()
+	var latch: Dictionary=walls[turbine_latch]
+	latch.alive=true
+	latch.hp=latch.max
+	latch.heat=0.0
+	walls[turbine_shutter].alive=true
+	var e=Alvo.new(turbine_axis(),0)
+	e.role="kinetic"
+	e.encounter=stage
+	e.region=Rect2(turbine_axis()-Vector2(60,60),Vector2(120,120))
+	e.radius=42.0
+	e.hp=140.0
+	e.max_hp=140.0
+	enemies.append(e)
+
+func turbine_gap() -> float:
+	return TURBINE_Y+sin(time*1.65)*66.0
+
+func turbine_teeth(gap: float) -> Array[Rect2]:
+	var x: float=room_start(TURBINE_ROOM)+1130
+	return [Rect2(x,750,58,gap-68.0-750.0),Rect2(x,gap+68.0,58,1050.0-gap-68.0)]
+
+func update_turbine(dt: float) -> void:
+	if remaining(stage)==0:
+		turbine_state=3
+		walls[turbine_latch].alive=false
+		walls[turbine_shutter].alive=false
+		ring(turbine_axis(),200.0,Color("75d9a6"))
+		sound(impact_sound,-5.0,0.6)
+		finish_room()
+		return
+	var x: float=room_start(room)
+	if turbine_state==0 and not walls[turbine_latch].alive:
+		turbine_state=1
+		turbine_window=TURBINE_WINDOW
+		walls[turbine_shutter].alive=false
+		sound(zap_sound,-8.0,0.75)
+	elif turbine_state==1:
+		turbine_window=maxf(0.0,turbine_window-dt)
+		if turbine_window<=0.0:
+			# Never close solid geometry through Charlie. If he crossed, the
+			# opportunity was earned; if not, the first gate stays open for retreat.
+			if not walls[turbine_shutter].rect.grow(PLAYER_R+4).has_point(pos):
+				walls[turbine_shutter].alive=true
+				turbine_state=2
+				sound(impact_sound,-12.0,0.65)
+	elif turbine_state==2 and pos.x<x+730.0:
+		walls[turbine_latch].alive=true
+		walls[turbine_latch].hp=walls[turbine_latch].max
+		walls[turbine_latch].heat=0.0
+		turbine_state=0
+	# Sweep relative to the translating teeth. Vertical displacement of each
+	# moving edge is bounded by the previous/current gap; no tunnelling at dash speed.
+	var gap: float=turbine_gap()
+	var previous: Array[Rect2]=turbine_teeth(turbine_previous_gap)
+	var current: Array[Rect2]=turbine_teeth(gap)
+	turbine_previous_gap=gap
+	for i in range(2):
+		var bounds: Rect2=previous[i].merge(current[i]).grow(PLAYER_R)
+		var travel: Vector2=pos-player_before_tick
+		var hit: float=ray_rect(player_before_tick,travel.normalized(),bounds,travel.length()) if travel.length()>0.001 else -1.0
+		if bounds.has_point(player_before_tick) or bounds.has_point(pos) or hit>=0.0:
+			var contact: Vector2=player_before_tick if bounds.has_point(player_before_tick) else (player_before_tick+travel.normalized()*hit if hit>=0.0 else pos)
+			damage_player(30.0,"turbine",current[i].get_center(),contact)
+			break
+
+func draw_turbine_axis(e) -> void:
+	var p: Vector2=e.pos
+	draw_circle(p,52,Color("3b454d"))
+	draw_arc(p,44,0,TAU,32,Color("e6ad77"),9)
+	for i in range(6):
+		var v: Vector2=Vector2.from_angle(time*2.0+i*TAU/6)
+		draw_line(p+v*18,p+v*43,Color("c4d0d5"),7)
+	draw_circle(p,16,Color("ff6650"))
+	draw_polyline(PackedVector2Array([p+Vector2(-15,-33),p+Vector2(4,-8),p+Vector2(-6,12),p+Vector2(12,32)]),Color("292b30"),4)
+
+func draw_turbine() -> void:
+	var x: float=room_start(TURBINE_ROOM)
+	var latch: Dictionary=walls[turbine_latch]
+	var shutter: Dictionary=walls[turbine_shutter]
+	var c: Color=Color("75d9a6") if turbine_state==3 else Color("ffac60")
+	# Cable links actual latch, return spring and shutter; state is spatial.
+	var a: Vector2=Vector2(x+812,736)
+	var b: Vector2=Vector2(x+1508,736)
+	draw_polyline(PackedVector2Array([a,a+Vector2(0,-38),b+Vector2(0,-38),b]),Color("384b55"),12)
+	draw_polyline(PackedVector2Array([a,a+Vector2(0,-38),b+Vector2(0,-38),b]),c,4)
+	if latch.alive:
+		draw_rect(latch.rect,Color("8b5337").lerp(Color("ffac55"),latch.heat))
+		for y in range(770,1040,42):
+			draw_line(Vector2(x+794,y),Vector2(x+830,y+14),Color("ffe0a1"),6)
+	if shutter.alive:
+		draw_rect(shutter.rect,Color("52616c"))
+		for y in range(770,1040,42):
+			draw_line(Vector2(x+1490,y),Vector2(x+1526,y+14),Color("e8b468"),5)
+	var rail: Vector2=Vector2(x+1508,680)
+	draw_rect(Rect2(rail-Vector2(94,9),Vector2(188,18)),Color("243039"))
+	var ratio: float=clampf(turbine_window/TURBINE_WINDOW,0,1)
+	draw_rect(Rect2(rail-Vector2(94,9),Vector2(188*ratio,18)),c)
+	for i in range(5):
+		draw_line(rail+Vector2(-94+i*47,-9),rail+Vector2(-94+i*47,9),Color("53636a"),2)
+	if turbine_state==3: return
+	var gap: float=turbine_gap()
+	for tooth in turbine_teeth(gap):
+		draw_rect(tooth,Color("5a3431"))
+		draw_rect(tooth,Color("f5a85a"),false,3)
+		for y in range(int(tooth.position.y)+6,int(tooth.end.y)-6,18):
+			draw_line(Vector2(tooth.position.x+3,y),Vector2(tooth.end.x-3,minf(y+11,tooth.end.y)),Color("eb9b50"),4)
+	draw_line(Vector2(x+1108,gap-68),Vector2(x+1210,gap-68),Color("ffb567"),4)
+	draw_line(Vector2(x+1108,gap+68),Vector2(x+1210,gap+68),Color("ffb567"),4)
+	draw_arc(Vector2(x+1159,gap),25,0,TAU,24,Color("9fe9bd"),3)

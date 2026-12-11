@@ -32,6 +32,7 @@ func run_expanded(instant: bool) -> void:
 				fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
 			elif mode=="precision":
 				precision_route(game,game.precision_waypoints())
+			elif mode=="turbine": turbine_route(game)
 			elif mode=="scan":
 				var delta: Vector2=game.scan_center()-game.pos
 				drive(game,(delta/75.0).limit_length(1.0),delta,false,false)
@@ -134,3 +135,27 @@ func cargo_route(game) -> void:
 	target=points[route_step]
 	var delta: Vector2=target-game.pos
 	drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+
+# Follow geometry, cut the latch using laser input, then dash through
+# the translating opening and physically hit the axle.
+func turbine_route(game) -> void:
+	var x: float=game.room_start(game.room)
+	var gap: float=game.turbine_gap()
+	var align: Vector2=Vector2(x+620,gap)
+	if game.turbine_state==0:
+		var delta: Vector2=align-game.pos
+		if delta.length()>25.0:
+			drive(game,(delta/80).limit_length(1.0),delta,false,false)
+		else:
+			drive(game,Vector2.ZERO,game.walls[game.turbine_latch].rect.get_center()-game.laser_eye(),false,true)
+			if game.lightning_id>=0: release(game,4,game.button_center(1))
+	elif game.turbine_state==2 and game.pos.x<x+1530:
+		var delta: Vector2=align-game.pos
+		drive(game,(delta/80).limit_length(1.0),delta,false,false)
+	elif game.pos.x<x+1570:
+		var target: Vector2=Vector2(x+1605,gap)
+		var delta: Vector2=target-game.pos
+		drive(game,delta.normalized(),delta,true,false)
+	else:
+		var delta: Vector2=game.turbine_axis()-game.pos
+		drive(game,delta.normalized(),delta,true,false)
