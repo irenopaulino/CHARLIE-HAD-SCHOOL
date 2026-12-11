@@ -52,3 +52,6 @@ Unity, The placeholder asset problem: https://unity.com/blog/placeholder-asset-p
 
 ## Implementação greybox — primeira passagem
 A cena inicial passa a ser fase_01_expandida.tscn, com 17 salas nos 11 setores; fase_01.tscn permanece como cenário de regressão. Portões físicos, objetivos persistentes, geometria de voo e checkpoints por sala. Tempos alvo não são impostos. A duração e pressão do Colosso ainda precisam de playtest e expansão iterativa; não há arte final.
+
+## Iteração 2 — expansão por variedade
+A primeira versão com 17 salas completou os dois modos no CI #87 (554 verificações, zero erros; 40,25 s convencional e 36,33 s instantâneo, 58 inimigos). Foi insuficiente como orçamento de conteúdo, não uma medida humana. Expandida para 26 salas: respiro de destruição livre, segunda travessia de precisão, desafios adicionais por habilidade, duas câmaras de mísseis/relés, novos arranjos de cobertura e cargas, sinal persistente de objetivo e dica contextual. Cura por mudança de setor, não por micro-sala (checkpoint ainda restaura vida). Mantidos HP, poderes e controles. Ainda é greybox, duração humana precisa ser medida.

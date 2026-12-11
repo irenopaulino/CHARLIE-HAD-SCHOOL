@@ -6,7 +6,7 @@ func _draw() -> void:
 		draw_super_dash()
 		return
 	var s: Vector2 = get_viewport_rect().size
-	draw_rect(Rect2(12, 12, 410, 104), Color(0.04, 0.06, 0.09, 0.9))
+	draw_rect(Rect2(12, 12, 410, 124), Color(0.04, 0.06, 0.09, 0.9))
 	label(Vector2(24, 34), "CHARLIE HAD SCHOOL / FASE 01", 19)
 	label(Vector2(24, 56), game.objective_text(), 15, Color("cad3de"))
 	var health_ratio: float = clampf(game.health / game.HEALTH_MAX, 0.0, 1.0)
@@ -15,6 +15,8 @@ func _draw() -> void:
 	label(Vector2(294, 79), "VIDA %d" % ceili(game.health), 14)
 	var sub: String = game.objective_detail()
 	label(Vector2(24, 100), sub, 14, Color("9eabb9"))
+	var hint: String=game.objective_hint()
+	if hint!="": label(Vector2(24, 120),hint,13,Color("ffc079"))
 	draw_rect(Rect2(s.x - 122, 12, 110, 44), Color(0.14, 0.18, 0.23, 0.95))
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	var map := Rect2(s.x - 252, 66, 240, 59)
@@ -23,6 +25,10 @@ func _draw() -> void:
 	draw_circle(map.position + game.pos / game.world_size * map.size, 3.0, Color.WHITE)
 	for e in game.enemies:
 		if e.alive: draw_circle(map.position + e.pos / game.world_size * map.size, 2.0, Color("ff7569"))
+	var objective: Vector2=game.objective_target()
+	if objective.x>=0.0:
+		var map_target: Vector2=map.position+objective/game.world_size*map.size
+		draw_arc(map_target,5.0,0.0,TAU,16,Color("ffc079"),2.0)
 	if game.touch_mode:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
 		draw_joystick(game.right_center(), game.right_id, "DASH %d" % roundi(game.instant_dash_speed) if game.instant_dash else "METEORO", Color("ff6c62"))

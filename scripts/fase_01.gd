@@ -94,6 +94,12 @@ func missile_start_x() -> float:
 func exit_marker() -> Vector2:
 	return Vector2(10680, 1790)
 
+func objective_target() -> Vector2:
+	return Vector2(-1,-1)
+
+func objective_hint() -> String:
+	return ""
+
 func objective_detail() -> String:
 	var sub: String = "DERROTADOS %d    MORTES %d" % [kills, deaths]
 	if stage == 1 or stage == 3: sub = "ONDA %d/3   RESTAM %d" % [encounter_wave + 1, remaining(stage)]

@@ -32,6 +32,8 @@ func run_expanded(instant: bool) -> void:
 				fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
 			elif mode=="precision":
 				precision_route(game,game.precision_waypoints())
+			elif mode=="free":
+				fly_to(game,Vector2(game.room_end(game.room)-100,game.TRAVEL_Y))
 			elif mode=="exit":
 				fly_to(game,game.exit_marker()+Vector2(30,0))
 			elif mode=="puzzle":
