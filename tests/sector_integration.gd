@@ -69,3 +69,43 @@ func fire_at(game,target: Vector2) -> void:
 		fly_to(game,spot)
 	else:
 		drive(game,Vector2.ZERO,target-game.laser_eye(),false,true)
+
+# The large mixed room contains loose modules and wrecks. If the grab
+# selects one instead of the guard, use the actual throw gesture against it.
+func combat(game) -> void:
+	var target=null
+	for e in game.enemies:
+		if not e.alive: continue
+		if e.role!="ram_guard":
+			super.combat(game)
+			return
+		if target==null or e==game.held or (target!=game.held and game.pos.distance_to(e.pos)<game.pos.distance_to(target.pos)):
+			target=e
+	if target==null or target.seal_hp>0.0:
+		super.combat(game)
+		return
+	var offset: Vector2=target.pos-game.pos
+	var grip: Vector2=game.button_center(2)
+	if game.sf.holding():
+		var payload: Dictionary=game.sf.payload()
+		if payload.is_empty(): return
+		var direction: Vector2=Vector2.DOWN if game.held==target else (target.pos-Vector2(payload.pos)).normalized()
+		if direction==Vector2.ZERO: direction=Vector2.DOWN
+		drive(game,Vector2.ZERO,offset,false,false)
+		press(game,9,grip)
+		drag(game,9,grip+direction*65.0)
+		release(game,9,grip+direction*65.0)
+	elif target.throw_active:
+		drive(game,Vector2.ZERO,offset,false,false)
+	elif offset.length()<100.0 and not game.line_blocked(game.pos,target.pos):
+		# The left joystick is sampled directly by the grip, before physics.
+		drive(game,offset.normalized()*0.25,offset,false,false)
+		press(game,9,grip)
+		release(game,9,grip)
+	elif game.line_blocked(game.pos,target.pos):
+		var spot: Vector2=target.pos-Vector2(0,105)
+		var move: Vector2=(spot-game.pos)
+		if game.pos.y>spot.y+30.0: move=Vector2.UP*100.0
+		drive(game,(move/80.0).limit_length(1.0),offset,false,false)
+	else:
+		drive(game,(offset/80.0).limit_length(1.0),offset,false,false)
