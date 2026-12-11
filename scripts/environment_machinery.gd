@@ -112,8 +112,9 @@ func next_index() -> int:
 	return -1
 
 func objective() -> Vector2:
-	var i: int=next_index()
-	return Vector2(nodes[i].p) if i>=0 else Vector2(game.room_end(current_room)-100,game.TRAVEL_Y)
+	# Show the machine's output, not the next solution. The causal wiring
+	# and active components are the clues; the solver preference is test-only.
+	return Vector2(nodes[-1].p) if not nodes.is_empty() else Vector2(game.room_end(current_room)-100,game.TRAVEL_Y)
 
 func reset_load(n: Dictionary) -> void:
 	var w: Dictionary=game.walls[n.load]

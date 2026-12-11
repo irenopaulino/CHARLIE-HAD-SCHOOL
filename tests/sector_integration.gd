@@ -2,6 +2,7 @@ extends "res://tests/phase_integration.gd"
 
 # Full greybox traversal using the real controls and original combat helper.
 func run() -> void:
+	await verify_machine_rules()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -242,3 +243,76 @@ func machine_fire(game,point: Vector2,laser_only: bool) -> void:
 		if game.lightning_id>=0: release(game,4,game.button_center(1))
 	else:
 		if game.laser_id>=0: release(game,3,game.button_center(0))
+
+# Targeted state-machine fixtures complement, not replace, real-input traversal.
+func machine_check(ok: bool,description: String) -> void:
+	if ok: print("OK: ",description)
+	else:
+		failures+=1
+		printerr("FAIL: ",description)
+
+func verify_machine_rules() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	var m=game.machinery
+	machine_check(m.rooms.size()==10,"ten environmental systems authored")
+	var count: int=0
+	for key in m.rooms:
+		var graph: Array=m.rooms[key]
+		count+=graph.size()
+		var reachable: Dictionary={}
+		for i in range(graph.size()):
+			var valid: bool=true
+			for dep in graph[i].deps:
+				if int(dep)>=i or not reachable.has(int(dep)): valid=false
+			if valid: reachable[i]=true
+		machine_check(graph.size()>=5 and reachable.size()==graph.size(),"acyclic authored dependency graph room %d" % key)
+	machine_check(count==69,"69 authored components")
+	game.enter_room(3)
+	var first=m.actor(0)
+	machine_check(first!=null and m.actor(1)==null,"dependent axles cannot activate before transmission")
+	var hp: float=first.hp
+	game.hurt(first,9999,Vector2.LEFT*500,false,"dash")
+	machine_check(first.hp==hp and not m.nodes[0].done,"wrong-direction dash does not transmit torque")
+	game.hurt(first,9999,Vector2.RIGHT*500,true)
+	machine_check(first.hp==hp and not m.nodes[0].done,"laser cannot replace kinetic impact")
+	game.hurt(first,9999,Vector2.RIGHT*500,false,"dash")
+	m.tick(DT)
+	machine_check(m.nodes[0].done and m.actor(1)!=null and m.actor(2)!=null and m.actor(3)==null,"correct torque enables parallel branches, not their merge")
+	game.enter_room(6)
+	var cut: Dictionary=m.nodes[0]
+	var bridge: Dictionary=m.nodes[1]
+	machine_check(not m.ready(bridge) and not bridge.seated,"isolated circuit cannot energize before thermal cover opens")
+	machine_check(game.walls[cut.wall].laser_only and not game.walls[cut.wall].fixed,"thermal component uses real laser-only geometry")
+	game.enter_room(11)
+	m.resolve(m.nodes[0])
+	m.tick(DT)
+	m.resolve(m.nodes[1])
+	m.tick(11.0)
+	machine_check(not m.live(m.nodes[1]) and not m.nodes[3].done,"capacitor expires before both branches charge")
+	m.resolve(m.nodes[1])
+	m.resolve(m.nodes[2])
+	m.tick(DT)
+	machine_check(m.nodes[3].done,"simultaneous stored charge latches the merged circuit")
+	game.enter_room(14)
+	var weight: Dictionary=m.nodes[0]
+	var w: Dictionary=game.walls[weight.load]
+	w.rect=Rect2(m.socket(weight)-Vector2(27,24),Vector2(54,48))
+	game.held_wall=weight.load
+	m.tick(DT)
+	machine_check(not weight.done,"a held mass does not press the seated counterweight")
+	game.held_wall=-1
+	w.vel=Vector2.ZERO
+	m.tick(DT)
+	machine_check(weight.done and weight.seated and not m.nodes[2].done,"seated mass closes only its own branch")
+	game.restore_checkpoint()
+	machine_check(game.room==14 and not game.machinery.nodes[0].done,"checkpoint restores machine state, not stale solved flags")
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.15).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
