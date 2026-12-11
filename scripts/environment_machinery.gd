@@ -272,11 +272,12 @@ func tick(dt: float) -> void:
 				if e!=null and not e.alive:
 					resolve(n)
 					continue
-		if n.load<0 or n.seated or n.done: continue
+		if n.load<0 or (n.seated and not n.get("dynamic_chain",false)) or n.done: continue
 		var w: Dictionary=game.walls[n.load]
 		var p: Vector2=w.rect.get_center()
 		if not w.alive or p.x<game.room_start(current_room)+70 or p.x>game.room_end(current_room)-70 or (n.kind=="fall" and current_room!=9 and not w.flying):
 			n.retry+=dt
+			if n.get("dynamic_chain",false): n.seated=false
 			if n.retry>=0.8 and game.held_wall!=n.load: reset_load(n)
 			continue
 		n.retry=0.0
@@ -286,7 +287,7 @@ func tick(dt: float) -> void:
 			if bridge_connected(n) and game.held_wall!=n.load and w.vel.length()<160.0:
 				w.flying=false
 				w.vel=Vector2.ZERO
-			n.seated=bridge_connected(n)
+			n.seated=bridge_connected(n) and game.held_wall!=n.load and not w.flying
 			continue
 		if n.kind in ["weight","chain"] and game.held_wall!=n.load and p.distance_to(socket(n))<=38.0 and w.vel.length()<160.0:
 			n.seated=true
