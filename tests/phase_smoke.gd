@@ -186,6 +186,10 @@ func run() -> void:
 	game.fire_energy(game.pos - Vector2(20, 0), Vector2.RIGHT, 620.0, 4.0)
 	game.update_bullets(1.0 / 60.0)
 	check(game.health == 96.0, "experimental energy damages player")
+	check(game.damage_cue.kind=="energy" and game.damage_cue_left>0.0,"real energy contact records visual cause")
+	var cue: Dictionary=game.damage_cue.duplicate()
+	game.damage_player(4.0,"missile",game.pos-Vector2(100,0),game.pos)
+	check(game.damage_cue==cue,"damage grace does not fabricate new hit feedback")
 	game.damage_player(4.0)
 	check(game.health == 96.0, "brief damage grace")
 	game.hit_grace = 0.0

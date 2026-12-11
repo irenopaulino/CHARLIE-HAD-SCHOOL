@@ -46,6 +46,8 @@ var relays: Array[int] = []
 var health: float = HEALTH_MAX
 var hit_grace: float = 0.0
 var damage_flash: float = 0.0
+var damage_cue: Dictionary = {}
+var damage_cue_left: float = 0.0
 var death_timer: float = -1.0
 var deaths: int = 0
 var level_seconds: float = 0.0
@@ -127,6 +129,8 @@ func reset() -> void:
 	boss_supply_wait = 0.0
 	boss_lane_flash = 0.0
 	damage_flash = 0.0
+	damage_cue.clear()
+	damage_cue_left=0.0
 	death_timer = -1.0
 	deaths = 0
 	level_seconds = 0.0
@@ -448,6 +452,8 @@ func restore_checkpoint() -> void:
 	health = HEALTH_MAX
 	hit_grace = 0.75
 	damage_flash = 0.0
+	damage_cue.clear()
+	damage_cue_left=0.0
 	death_timer = -1.0
 	finished = false
 	vel = Vector2.ZERO
@@ -620,6 +626,7 @@ func _physics_process(dt: float) -> void:
 	dt = sd_world_dt(dt)
 	notice_time = maxf(0.0, notice_time - dt)
 	damage_flash = maxf(0.0, damage_flash - dt * 3.5)
+	damage_cue_left=maxf(0.0,damage_cue_left-raw_dt)
 	hit_grace = maxf(0.0, hit_grace - dt)
 	if death_timer >= 0.0:
 		sd_flash = maxf(0.0, sd_flash - raw_dt * 3.5)
@@ -665,19 +672,29 @@ func check_precision_hazards(from: Vector2, to: Vector2) -> void:
 	var travel: Vector2 = to - from
 	for hazard in precision_hazards():
 		var bounds: Rect2 = hazard.grow(PLAYER_R)
-		if bounds.has_point(from) or bounds.has_point(to) or (travel.length() > 0.001 and ray_rect(from, travel.normalized(), bounds, travel.length()) >= 0.0):
+		var distance: float=ray_rect(from,travel.normalized(),bounds,travel.length()) if travel.length()>0.001 else -1.0
+		if bounds.has_point(from) or bounds.has_point(to) or distance>=0.0:
+			var contact: Vector2=from if bounds.has_point(from) else (from+travel.normalized()*distance if distance>=0.0 else to)
 			hit_grace = 0.0
-			damage_player(HEALTH_MAX)
-			announce("RISCO AMBIENTAL - VOO PRECISO")
+			damage_player(HEALTH_MAX,"hazard",hazard.get_center(),contact)
 			return
 
-func damage_player(amount: float) -> void:
+func damage_player(amount: float, kind: String="unknown", source: Vector2=Vector2.INF, contact: Vector2=Vector2.INF) -> void:
 	if amount <= 0.0 or death_timer >= 0.0 or finished or hit_grace > 0.0: return
+	var at: Vector2=pos if contact==Vector2.INF else contact
+	var origin: Vector2=at if source==Vector2.INF else source
+	var direction: Vector2=(at-origin).normalized()
 	health = maxf(0.0, health - amount)
 	hit_grace = 0.10
 	damage_flash = 0.75
-	shake = maxf(shake, 5.0)
-	sound(impact_sound, -17.0, 0.72)
+	damage_cue={"kind":kind,"origin":origin,"contact":at,"direction":direction}
+	damage_cue_left=1.1 if health<=0.0 else 0.45
+	shake = maxf(shake, 7.0 if kind=="missile" else 5.0)
+	camera_kick=(camera_kick+direction*7.0).limit_length(10.0)
+	var hue: Color=damage_color(kind)
+	ring(at,64.0 if kind=="missile" else 40.0,hue)
+	burst(at,-direction*160.0,hue,9)
+	sound(impact_sound,-12.0 if kind=="missile" else -16.0,0.55 if kind in ["missile","hazard"] else (1.25 if kind=="energy" else 0.8))
 	if health <= 0.0:
 		sd_cancel()
 		sd_mix = 0.0
@@ -827,7 +844,7 @@ func boss_fire(e) -> void:
 		"lane":
 			boss_lane_at = e.boss_lane_y
 			boss_lane_flash = 0.22
-			if boss_zone().has_point(pos) and absf(pos.y-boss_lane_at)<=BOSS_LANE_HALF+PLAYER_R: damage_player(22.0)
+			if boss_zone().has_point(pos) and absf(pos.y-boss_lane_at)<=BOSS_LANE_HALF+PLAYER_R: damage_player(22.0,"lane",Vector2(e.pos.x,boss_lane_at),pos)
 			ring(e.pos,240.0,ENERGY)
 			sound(impact_sound,-7.0,0.62)
 		_:
@@ -1060,9 +1077,14 @@ func update_bullets(dt: float) -> void:
 			# A dash must actually travel; holding boost against a wall is not protection.
 			var protected: bool = dash_travel_protected and player_start.distance_to(pos) > 0.001
 			if player_start == pos: protected = boost and vel.length() > 450.0 and dash_travel_protected
-			if missile or not protected: damage_player(float(b.get("damage", 0.0)))
-			burst(before + step * contact_t, -b.vel * 0.2, GOLD if missile else ENERGY, 14 if missile else 3)
-			if missile: ring(before + step * contact_t, 55.0, GOLD)
+			var contact: Vector2=before+step*contact_t
+			if missile or not protected:
+				damage_player(float(b.get("damage",0.0)),"missile" if missile else "energy",contact-b.vel.normalized()*80.0,contact)
+			else:
+				# Deflected harmless shot: a cool ring, no red damage flash or health cue.
+				ring(contact,27.0,Color("91cfdf"))
+			burst(contact,-b.vel*0.2,GOLD if missile else (Color("91cfdf") if protected else ENERGY),14 if missile else 3)
+			if missile: ring(contact,55.0,GOLD)
 			bullets.remove_at(i)
 		elif wall_distance < INF:
 			burst(before + step.normalized() * wall_distance, -b.vel * 0.1, ENERGY, 2)
@@ -1143,10 +1165,13 @@ func _draw() -> void:
 			draw_rect(boss_supply_rect().grow(8.0),GOLD,false,2.0)
 			draw_string(ThemeDB.fallback_font,boss_supply_rect().position+Vector2(-12,-12),"CARGA",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	for hazard in precision_hazards():
-		draw_rect(hazard, Color("557c36"))
-		draw_rect(hazard, Color("c6e66b"), false, 3.0)
-		for x in range(int(hazard.position.x) + 8, int(hazard.end.x), 24):
-			draw_line(Vector2(x, hazard.position.y + 3), Vector2(minf(x + 12, hazard.end.x), minf(hazard.position.y + 16, hazard.end.y)), Color("d3e88b"), 3.0)
+		draw_rect(hazard,Color("502a29"))
+		draw_rect(hazard,Color("ff9860"),false,3.0)
+		# Warning chevrons along the actual dangerous face, never the safe gap.
+		for y in range(int(hazard.position.y)+8,int(hazard.end.y)-8,24):
+			draw_line(Vector2(hazard.position.x+4,y),Vector2(hazard.end.x-4,minf(y+12,hazard.end.y)),Color("e7a24e"),4)
+		for x in range(int(hazard.position.x)+8,int(hazard.end.x)-8,24):
+			draw_line(Vector2(x,hazard.position.y+4),Vector2(minf(x+12,hazard.end.x),hazard.end.y-4),Color(0.9,0.4,0.22,0.35),2)
 	for id in gates:
 		var w: Dictionary = walls[gates[id]]
 		if not w.alive: continue
@@ -1171,7 +1196,29 @@ func _draw() -> void:
 	var marker: Vector2 = exit_marker()
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
+
+	draw_damage_cue()
 	draw_set_transform(Vector2.ZERO)
+
+func damage_color(kind: String) -> Color:
+	match kind:
+		"missile": return Color("ffab52")
+		"lane": return Color("ff6653")
+		"hazard","turbine": return Color("ffbc63")
+		_: return Color("d8a7ff")
+
+func draw_damage_cue() -> void:
+	if damage_cue_left<=0.0 or damage_cue.is_empty(): return
+	var p: Vector2=damage_cue.contact
+	var direction: Vector2=damage_cue.direction
+	var c: Color=damage_color(str(damage_cue.kind))
+	c.a=clampf(damage_cue_left/0.25,0.0,1.0)
+	draw_arc(p,PLAYER_R+12.0,0,TAU,32,c,4.0)
+	if direction!=Vector2.ZERO:
+		var n: Vector2=direction.orthogonal()
+		var tail: Vector2=p-direction*52.0
+		draw_colored_polygon(PackedVector2Array([p,tail+n*11.0,tail-direction*10.0,tail-n*11.0]),c)
+	draw_circle(p,5.0,Color(1,0.94,0.82,c.a))
 
 func sd_allowed() -> bool:
 	return not finished and death_timer < 0.0 and stage in [0, 1, 3, 5]

@@ -44,9 +44,17 @@ func _draw() -> void:
 	if game.notice_time > 0.0 and game.death_timer < 0.0 and not game.finished:
 		center_label(Vector2(s.x * 0.5, 145), game.notice, 21, Color("ffc079"))
 	if game.damage_flash > 0.0:
-		draw_rect(Rect2(3, 3, s.x - 6, s.y - 6), Color(1.0, 0.18, 0.20, game.damage_flash), false, 7.0)
+		draw_rect(Rect2(3,3,s.x-6,s.y-6),Color(1.0,0.18,0.20,game.damage_flash*0.6),false,5.0)
+	if game.damage_cue_left>0.0 and not game.damage_cue.is_empty():
+		var direction: Vector2=game.damage_cue.direction
+		if direction!=Vector2.ZERO:
+			var p: Vector2=s*0.5-direction*minf(s.x,s.y)*0.30
+			var n: Vector2=direction.orthogonal()
+			var hue: Color=game.damage_color(str(game.damage_cue.kind))
+			hue.a=clampf(game.damage_cue_left/0.3,0.0,1.0)
+			draw_colored_polygon(PackedVector2Array([p+direction*16,p-direction*12+n*12,p-direction*12-n*12]),hue)
 	if game.death_timer >= 0.0:
-		draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.02, 0.04, 0.72))
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.02, 0.04, 0.28))
 		center_label(s * 0.5 - Vector2(0, 20), "CHARLIE DERROTADO", 34)
 		center_label(s * 0.5 + Vector2(0, 22), "Retornando ao checkpoint", 18)
 	elif game.finished:
