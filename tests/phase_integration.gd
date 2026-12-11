@@ -197,6 +197,11 @@ func run_mode(instant: bool) -> void:
 	var last_deaths: int = 0
 	var reached: Dictionary = {}
 	var last_boss_layer: int = -1
+	var boss_started: int = 0
+	var boss_fired: Dictionary = {}
+	var boss_cancelled: int = 0
+	var boss_damage: float = 0.0
+	var boss_lowest_hp: float = 100.0
 	for tick in range(MAX_TICKS):
 		if game.stage != last_stage:
 			last_stage = game.stage
@@ -220,8 +225,21 @@ func run_mode(instant: bool) -> void:
 					precision_route(game, [Vector2(4300, 600), Vector2(4440, 1050), Vector2(4440, 1230), Vector2(4160, 1330), Vector2(4160, 1510), Vector2(4450, 1770), Vector2(4880, 1810)])
 				4: puzzle(game)
 				6: precision_route(game, [Vector2(10420, 1800), Vector2(10600, 1800), Vector2(10750, 1800)])
+		var pending_attack: String = live_boss.boss_attack_mode if live_boss != null else ""
+		var previous_pattern: int = live_boss.boss_pattern if live_boss != null else 0
+		var hp_before: float = game.health
 		game._physics_process(DT)
+		if live_boss != null:
+			boss_started += maxi(0, live_boss.boss_pattern - previous_pattern)
+			if pending_attack != "" and live_boss.boss_attack_mode == "" and live_boss.alive:
+				if live_boss.attack >= 1.09:
+					boss_fired[pending_attack] = int(boss_fired.get(pending_attack, 0)) + 1
+				else:
+					boss_cancelled += 1
+			boss_damage += maxf(0.0, hp_before - game.health)
+			boss_lowest_hp = minf(boss_lowest_hp, game.health)
 		if tick % 120 == 0: await process_frame
+	print("BOSS TELEMETRY mode=", "instant" if instant else "conventional", " windups=", boss_started, " fired=", boss_fired, " cancelled=", boss_cancelled, " damage_taken=", boss_damage, " min_player_hp=", boss_lowest_hp)
 	if not game.finished or reached.size() < 7:
 		failures += 1
 		printerr("FAIL: integration did not reach victory; stage=", game.stage, " pos=", game.pos, " hp=", game.health, " remaining=", game.remaining(game.stage), " deaths=", game.deaths)
