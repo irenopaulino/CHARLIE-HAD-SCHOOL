@@ -60,6 +60,8 @@ func run_expanded(instant: bool) -> void:
 	if not game.finished or reached.size()!=game.ROOMS.size():
 		failures+=1
 		printerr("FAIL: expanded integration room=",game.room," pos=",game.pos," remaining=",game.remaining(game.stage)," deaths=",game.deaths," objective=",game.objective_text())
+		if game.ROOMS[game.room].mode=="machine":
+			print("MACHINE next=",game.machinery.next_index()," nodes=",game.machinery.nodes," held=",game.held_wall)
 		for e in game.enemies:
 			if e.alive: print("ALIVE role=",e.role," pos=",e.pos," hp=",e.hp," seal=",e.seal_hp)
 	else:

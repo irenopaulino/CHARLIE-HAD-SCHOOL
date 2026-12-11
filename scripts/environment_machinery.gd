@@ -102,7 +102,13 @@ func next_index() -> int:
 	# Test/marker preference only; actual gameplay never auto-executes a node.
 	for i in range(nodes.size()):
 		var n: Dictionary=nodes[i]
-		if ready(n) and not live(n) and n.kind!="merge": return i
+		if ready(n) and not live(n) and n.kind!="merge":
+			if n.get("pulse",0.0)>0.0:
+				var needed: bool=false
+				for other in nodes:
+					if i in other.deps and not other.done: needed=true
+				if not needed: continue
+			return i
 	return -1
 
 func objective() -> Vector2:

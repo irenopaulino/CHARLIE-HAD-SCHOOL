@@ -575,6 +575,7 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 		mark_rejection(e,channel)
 		return
 	super.hurt(e,amount,impulse,from_laser,source)
+	if e.encounter>=1000 and not e.alive and ROOMS[room].mode=="machine": machinery.resolve(machinery.nodes[e.encounter-1000])
 
 func electric_apply(e,amount: float,dt: float) -> void:
 	if not combat_accepts(e,"electric"): mark_rejection(e,"electric")
