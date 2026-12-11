@@ -32,6 +32,10 @@ func run_expanded(instant: bool) -> void:
 				fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
 			elif mode=="precision":
 				precision_route(game,game.precision_waypoints())
+			elif mode=="scan":
+				var delta: Vector2=game.scan_center()-game.pos
+				drive(game,(delta/75.0).limit_length(1.0),delta,false,false)
+			elif mode=="cargo": cargo_route(game)
 			elif mode=="free":
 				fly_to(game,Vector2(game.room_end(game.room)-100,game.TRAVEL_Y))
 			elif mode=="exit":
@@ -109,3 +113,24 @@ func combat(game) -> void:
 		drive(game,(move/80.0).limit_length(1.0),offset,false,false)
 	else:
 		drive(game,(offset/80.0).limit_length(1.0),offset,false,false)
+
+func cargo_route(game) -> void:
+	var id: int=int(game.cargo_cells[game.room])
+	var w: Dictionary=game.walls[id]
+	var grip: Vector2=game.button_center(2)
+	if game.held_wall!=id:
+		if not w.alive: return
+		var delta: Vector2=w.rect.get_center()-game.pos
+		drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
+		if delta.length()<95 and game.sf.visible(game.pos,w.rect.get_center(),id):
+			press(game,9,grip)
+			release(game,9,grip)
+		return
+	var left: float=game.room_start(game.room)
+	var points: Array[Vector2]=[Vector2(left+760,1700),Vector2(left+1150,1700),game.cargo_socket()]
+	if route_step>=points.size(): route_step=points.size()-1
+	var target: Vector2=points[route_step]
+	if route_step<2 and game.pos.distance_to(target)<35: route_step+=1
+	target=points[route_step]
+	var delta: Vector2=target-game.pos
+	drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
