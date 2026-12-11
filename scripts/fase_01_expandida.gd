@@ -105,7 +105,7 @@ func reset() -> void:
 		add_wall(Rect2(room_start(index)+380,LEVEL_FLOOR-50,54,48),2,true)
 	# Relays are initially inactive so other sectors cannot destroy future objectives.
 	for offset in [Vector2(650,1580),Vector2(1250,2050)]:
-		add_wall(Rect2(Vector2(room_start(puzzle_room),0)+offset,90,90),2)
+		add_wall(Rect2(Vector2(room_start(puzzle_room),0)+Vector2(offset),Vector2(90,90)),2)
 		relays.append(walls.size()-1)
 		walls[-1].alive=false
 	pos=Vector2(250,TRAVEL_Y)
