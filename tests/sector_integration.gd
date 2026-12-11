@@ -30,7 +30,9 @@ func run_expanded(instant: bool) -> void:
 		if game.death_timer<0.0:
 			var mode: String=game.ROOMS[game.room].mode
 			if game.room_done:
-				if mode=="machine" and game.pos.y<game.HALL_TOP+100:
+				if mode=="machine" and game.room in [3,6] and game.pos.x<game.room_end(game.room)-650:
+					machine_move(game,Vector2(game.room_end(game.room)-200,game.TRAVEL_Y))
+				elif mode=="machine" and game.pos.y<game.HALL_TOP+100:
 					machine_move(game,Vector2(game.pos.x,game.TRAVEL_Y))
 				else: fly_to(game,Vector2(game.room_end(game.room)+115,game.TRAVEL_Y))
 			elif mode=="precision":
@@ -168,6 +170,8 @@ func turbine_route(game) -> void:
 		drive(game,delta.normalized(),delta,true,false)
 
 func machine_move(game,target: Vector2,allow_dash: bool=true) -> void:
+	if game.ROOMS[game.room].mode=="machine":
+		target=game.machinery.passage_route(target)
 	var delta: Vector2=target-game.pos
 	drive(game,(delta/100.0).limit_length(1.0),delta,allow_dash and delta.length()>420.0,false)
 
@@ -193,18 +197,23 @@ func machine_route(game) -> void:
 		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 		return
 	var n: Dictionary=game.machinery.nodes[i]
-	var p: Vector2=n.p
+	var p: Vector2=game.machinery.contact_point(n)
+	# Remove the optional adversary only if it is actively obstructing the task.
+	for e in game.enemies:
+		if e.alive and e.encounter<1000 and e.role=="interceptor" and e.pos.distance_to(game.pos)<420 and not game.sf.holding():
+			drive(game,Vector2.ZERO,e.pos-game.laser_eye(),false,true)
+			return
 	match n.kind:
-		"fall":
-			drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 		"dash":
 			var axis: Vector2=Vector2(float(n.axis[0]),float(n.axis[1]))
 			var offset: Vector2=p-game.pos
 			var spot: Vector2=p-axis*260.0
-			if offset.dot(axis)>0 and absf(offset.cross(axis))<24.0 and offset.length()<320.0:
+			if n.get("flywheel",false) and n.omega>1.6:
+				drive(game,Vector2.ZERO,axis,false,false)
+			elif offset.dot(axis)>0 and absf(offset.cross(axis))<24.0 and offset.length()<320.0:
 				drive(game,axis,axis,true,false)
 			else: machine_move(game,spot)
-		"throw":
+		"throw","fall":
 			if not machine_grip(game,n): return
 			var w: Dictionary=game.walls[n.load]
 			var delta: Vector2=p-w.rect.get_center()
@@ -221,7 +230,7 @@ func machine_route(game) -> void:
 				if not machine_grip(game,n): return
 				var target: Vector2=game.machinery.socket(n)
 				var payload: Vector2=game.walls[n.load].rect.get_center()
-				if payload.distance_to(target)<28.0:
+				if payload.distance_to(target)<(18.0 if n.get("dynamic_chain",false) else 28.0):
 					var grip: Vector2=game.button_center(2)
 					drive(game,Vector2.ZERO,target-game.pos,false,false)
 					press(game,9,grip)
@@ -293,11 +302,26 @@ func verify_machine_rules() -> void:
 	game.hurt(first,9999,Vector2.RIGHT*500,false,"dash")
 	m.tick(DT)
 	machine_check(m.nodes[0].done and m.actor(1)!=null and m.actor(2)!=null and m.actor(3)==null,"correct torque enables parallel branches, not their merge")
+	var wheel=m.actor(1)
+	game.hurt(wheel,405,Vector2.UP*200,false,"dash")
+	machine_check(wheel.alive and not m.nodes[1].done and m.nodes[1].omega>0.0,"torque starts real rotation instead of instant destruction")
+	m.tick(0.25)
+	machine_check(m.nodes[1].angle>0.0 and not m.nodes[1].done,"angular travel accumulates over time")
+	machine_check(game.walls[m.torque_shutter].alive,"output gate stays physically shut until transmission finishes")
 	game.enter_room(6)
 	var cut: Dictionary=m.nodes[0]
 	var bridge: Dictionary=m.nodes[1]
 	machine_check(not m.ready(bridge) and not bridge.seated,"isolated circuit cannot energize before thermal cover opens")
 	machine_check(game.walls[cut.wall].laser_only and not game.walls[cut.wall].fixed,"thermal component uses real laser-only geometry")
+	m.resolve(cut)
+	m.tick(DT)
+	var conductor: Dictionary=game.walls[bridge.load]
+	var center: Vector2=m.socket(bridge)+Vector2(0,55)
+	conductor.rect=Rect2(center-Vector2(27,24),Vector2(54,48))
+	machine_check(m.bridge_connected(bridge),"off-center physical conductor can close the circuit without snapping")
+	conductor.rect.position+=Vector2(0,250)
+	machine_check(not m.bridge_connected(bridge),"moving conductor physically breaks electrical continuity")
+	machine_check(game.combat_stage_active(),"induction room has live combat AI alongside machine components")
 	game.enter_room(11)
 	m.resolve(m.nodes[0])
 	m.tick(DT)
@@ -312,10 +336,14 @@ func verify_machine_rules() -> void:
 	m.tick(11.0)
 	machine_check(m.progress()==stable and m.nodes[1].retired and m.nodes[2].retired,"consumed capacitor does not regress permanent progress")
 	game.enter_room(9)
+	var suspended: Dictionary=game.walls[m.nodes[1].load]
+	machine_check(suspended.alive and suspended.fixed and not suspended.flying,"suspended load exists before cutting support")
 	m.resolve(m.nodes[0])
 	m.tick(DT)
 	var falling=m.actor(1)
 	machine_check(falling!=null and not game.combat_accepts(falling,"smash") and game.combat_accepts(falling,"throw"),"fall receiver rejects wrong damage channel before physical feedback")
+	machine_check(suspended.movable and suspended.flying and not suspended.fixed,"cut support releases real recoverable payload")
+	machine_check(absf(suspended.rect.get_center().x-falling.pos.x)>200.0,"unattended vertical drop misses receiver")
 	game.enter_room(14)
 	var weight: Dictionary=m.nodes[0]
 	var w: Dictionary=game.walls[weight.load]

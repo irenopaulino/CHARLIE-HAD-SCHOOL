@@ -229,6 +229,7 @@ func enter_room(index: int) -> void:
 		"machine":
 			stage=2
 			machinery.enter(room)
+			if room==6: spawn_induction_guard()
 		"turbine":
 			stage=2
 			reset_turbine()
@@ -333,6 +334,19 @@ func advance_stage(dt: float) -> void:
 		progress_key=key
 		idle_progress=0.0
 	else: idle_progress+=dt
+
+func boss_choose_attack(e) -> void:
+	# Pick from visible spatial conditions, not hidden player input.
+	# Alternate if the same threat would otherwise repeat indefinitely.
+	var distance: Vector2=pos-e.pos
+	var choice: String="spread"
+	if distance.length()>640.0: choice="missile"
+	elif absf(distance.y)<150.0: choice="lane"
+	if e.boss_pattern%3==2: choice="spread" if choice!="spread" else "lane"
+	e.boss_attack_mode=choice
+	e.boss_pattern+=1
+	e.boss_lane_y=clampf(pos.y,boss_zone().position.y+BOSS_LANE_HALF,boss_zone().end.y-BOSS_LANE_HALF)
+	e.attack_windup=0.85 if choice=="lane" else (0.70 if choice=="missile" else 0.55)
 
 func objective_text() -> String:
 	if finished: return "FASE CONCLUIDA"
@@ -584,13 +598,28 @@ func combat_accepts(e,source: String) -> bool:
 		return false
 	return super.combat_accepts(e,source)
 
+func combat_stage_active() -> bool:
+	return super.combat_stage_active() or (stage==2 and room==6 and not room_done)
+
+func static_environment_actor(e) -> bool:
+	return stage==2 and e.encounter>=1000
+
+func spawn_induction_guard() -> void:
+	var x: float=room_start(room)
+	var e=Alvo.new(Vector2(x+1550,1120),3)
+	e.role="interceptor"
+	e.encounter=stage
+	e.region=Rect2(x+85,TURBINE_TOP+45,1730,LEVEL_FLOOR-TURBINE_TOP-90)
+	e.attack=1.2
+	enemies.append(e)
+
 func update_enemies(dt: float) -> void:
 	super.update_enemies(dt)
 	# Stage 2 intentionally suppresses enemy AI. It must not freeze the
 	# local contact cooldown on static mechanisms after a partial hit.
 	if stage==2 and ROOMS[room].mode in ["machine","turbine"]:
 		for e in enemies:
-			if not e.alive: continue
+			if not e.alive or (combat_stage_active() and not static_environment_actor(e)): continue
 			e.impact_lock=maxf(0.0,e.impact_lock-dt)
 			e.hit_pause=maxf(0.0,e.hit_pause-dt)
 			e.flash=maxf(0.0,e.flash-dt)
@@ -608,6 +637,9 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 	if e.alive and amount>0.0 and not combat_accepts(e,channel) and not (e.role=="ram_guard" and e.seal_hp>0.0 and channel=="laser"):
 		mark_rejection(e,channel)
 		return
+	if e.encounter>=1000 and ROOMS[room].mode=="machine" and machinery.is_flywheel(e):
+		if amount>0.0 and e.alive: machinery.apply_torque(e,impulse)
+		return
 	super.hurt(e,amount,impulse,from_laser,source)
 	if e.encounter>=1000 and not e.alive and ROOMS[room].mode=="machine": machinery.resolve(machinery.nodes[e.encounter-1000])
 
@@ -619,14 +651,14 @@ func electric_apply(e,amount: float,dt: float) -> void:
 # harmless energy shots during dash; the projectile remains dodgeable/laser-interceptable.
 func enemy_profile(e) -> Dictionary:
 	var profile: Dictionary=super.enemy_profile(e)
-	if room_starts.size()==ROOMS.size() and int(ROOMS[room].sector)>=7 and e.kind==3 and e.role=="interceptor":
+	if room_starts.size()==ROOMS.size() and (int(ROOMS[room].sector)>=7 or room==6) and e.kind==3 and e.role=="interceptor":
 		profile=profile.duplicate()
 		profile.windup=0.80
 		profile.recovery=1.6
 	return profile
 
 func enemy_fire_profile(e,profile: Dictionary) -> void:
-	if int(ROOMS[room].sector)>=7 and e.kind==3 and e.role=="interceptor":
+	if (int(ROOMS[room].sector)>=7 or room==6) and e.kind==3 and e.role=="interceptor":
 		var count: int=0
 		for b in bullets:
 			if b.get("missile",false): count+=1

@@ -889,8 +889,14 @@ func squad_attack_priority(e, active: Array) -> float:
 		if direction.dot(other_direction)>0.65: return priority
 	return priority+SQUAD_ATTACK_BONUS
 
+func combat_stage_active() -> bool:
+	return stage not in [2,4,6]
+
+func static_environment_actor(_e) -> bool:
+	return false
+
 func update_enemies(dt: float) -> void:
-	if stage in [2,4,6]:
+	if not combat_stage_active():
 		for actor in enemies:
 			actor.attack_windup = 0.0
 			actor.attack_wait = 0.0
@@ -901,7 +907,7 @@ func update_enemies(dt: float) -> void:
 		if actor.alive and actor.attack_windup>0.0: preparing += 1
 	var ready: Array = []
 	for e in enemies:
-		if not e.alive: continue
+		if not e.alive or static_environment_actor(e): continue
 		e.impact_lock = maxf(0.0,e.impact_lock-dt)
 		e.flash = maxf(0.0,e.flash-dt)
 		e.stun = maxf(0.0,e.stun-dt)
