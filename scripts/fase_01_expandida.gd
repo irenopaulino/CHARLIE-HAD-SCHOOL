@@ -476,8 +476,10 @@ func update_cargo(dt: float) -> void:
 		w.rect=Rect2(cargo_socket()-Vector2(28,24),Vector2(56,48))
 		w.vel=Vector2.ZERO
 		w.flying=false
+		# The socket is mounted on the rear wall: a seated cell is visual, not a new obstruction.
 		w.fixed=true
 		w.movable=false
+		w.alive=false
 		ring(cargo_socket(),100.0,Color("75d9a6"))
 		sound(zap_sound,-7.0,1.2)
 		finish_room()
@@ -491,7 +493,7 @@ func draw_cargo() -> void:
 		draw_line(p+Vector2(side*45,-34),p+Vector2(side*45,34),c,8)
 	draw_line(p+Vector2(47,0),Vector2(room_end(room)-24,p.y),c,4)
 	var w: Dictionary=walls[int(cargo_cells[room])]
-	if w.alive:
+	if w.alive or room_done:
 		var q: Vector2=w.rect.get_center()
 		draw_rect(w.rect,Color("5b7b88"))
 		draw_rect(w.rect.grow(-4),Color("a8ebcd"),false,3)
