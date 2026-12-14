@@ -7,8 +7,8 @@ const DEFINITIONS := {
 	9: [{"kind":"cut","x":720,"y":945,"deps":[]},{"kind":"fall","x":950,"y":1740,"deps":[0]},{"kind":"cut","x":1820,"y":985,"deps":[1]},{"kind":"fall","x":2050,"y":1780,"deps":[2]},{"kind":"dash","x":2850,"y":900,"deps":[1,3],"axis":[0,-1]},{"kind":"cut","x":2850,"y":1850,"deps":[4]}],
 	11: [{"kind":"charge","x":500,"y":1800,"deps":[]},{"kind":"charge","x":1250,"y":850,"deps":[0],"pulse":10},{"kind":"charge","x":1250,"y":1850,"deps":[0],"pulse":10},{"kind":"merge","x":1700,"y":1350,"deps":[1,2]},{"kind":"charge","x":2200,"y":850,"deps":[3],"pulse":10},{"kind":"charge","x":2850,"y":1820,"deps":[3],"pulse":10},{"kind":"merge","x":2700,"y":1350,"deps":[4,5]},{"kind":"charge","x":2950,"y":850,"deps":[6]}],
 	12: [{"kind":"cut","x":500,"y":1820,"deps":[]},{"kind":"chain","x":1350,"y":900,"deps":[0]},{"kind":"chain","x":2200,"y":1840,"deps":[0]},{"kind":"charge","x":2800,"y":900,"deps":[1,2],"pulse":12},{"kind":"beam","x":1250,"y":1780,"deps":[1,2],"pulse":12},{"kind":"merge","x":1950,"y":1300,"deps":[3,4]},{"kind":"throw","x":2900,"y":1800,"deps":[5]}],
-	14: [{"kind":"weight","x":600,"y":850,"deps":[]},{"kind":"weight","x":1200,"y":1800,"deps":[]},{"kind":"merge","x":1500,"y":1400,"deps":[0,1]},{"kind":"throw","x":2150,"y":850,"deps":[2]},{"kind":"weight","x":2850,"y":850,"deps":[3]},{"kind":"throw","x":2850,"y":1800,"deps":[2,4]}],
-	17: [{"kind":"cut","x":500,"y":850,"deps":[]},{"kind":"cut","x":500,"y":1800,"deps":[]},{"kind":"weight","x":1350,"y":850,"deps":[0]},{"kind":"weight","x":1350,"y":1800,"deps":[1]},{"kind":"merge","x":1800,"y":1350,"deps":[2,3]},{"kind":"throw","x":2300,"y":850,"deps":[4]},{"kind":"dash","x":2870,"y":1800,"deps":[5],"axis":[0,1]}],
+	14: [{"kind":"weight","x":600,"y":850,"deps":[]},{"kind":"weight","x":1200,"y":1800,"deps":[]},{"kind":"merge","x":1500,"y":1400,"deps":[0,1]},{"kind":"throw","x":2350,"y":850,"deps":[2]},{"kind":"beam","x":2850,"y":850,"deps":[3]},{"kind":"throw","x":2850,"y":1800,"deps":[2,4]}],
+	17: [{"kind":"cut","x":500,"y":850,"deps":[]},{"kind":"cut","x":500,"y":1800,"deps":[]},{"kind":"weight","x":1350,"y":850,"deps":[0]},{"kind":"weight","x":1350,"y":1800,"deps":[1]},{"kind":"merge","x":1800,"y":1350,"deps":[2,3]},{"kind":"throw","x":2450,"y":850,"deps":[4]},{"kind":"dash","x":2870,"y":1800,"deps":[5],"axis":[0,1]}],
 	18: [{"kind":"beam","x":500,"y":1750,"deps":[]},{"kind":"dash","x":1250,"y":850,"deps":[0],"axis":[0,-1]},{"kind":"charge","x":1800,"y":1800,"deps":[1],"pulse":9},{"kind":"beam","x":2200,"y":850,"deps":[1],"pulse":7},{"kind":"merge","x":2400,"y":1350,"deps":[2,3]},{"kind":"throw","x":3020,"y":1450,"deps":[4]},{"kind":"dash","x":2850,"y":1800,"deps":[5],"axis":[0,1]}],
 	20: [{"kind":"cut","x":500,"y":850,"deps":[]},{"kind":"weight","x":500,"y":1810,"deps":[]},{"kind":"chain","x":1400,"y":850,"deps":[0,1]},{"kind":"throw","x":1400,"y":1800,"deps":[0,1]},{"kind":"charge","x":2200,"y":850,"deps":[2,3],"pulse":12},{"kind":"beam","x":2200,"y":1800,"deps":[2,3],"pulse":12},{"kind":"merge","x":2600,"y":1320,"deps":[4,5]},{"kind":"dash","x":2880,"y":850,"deps":[6],"axis":[-1,0]},{"kind":"dash","x":2880,"y":1800,"deps":[7],"axis":[0,1]}]
 }
@@ -22,6 +22,7 @@ var current_room: int=-1
 var torque_shutter: int=-1
 var induction_shutter: int=-1
 var compressor_shutter: int=-1
+var balance_shutters: Dictionary={}
 
 func build() -> void:
 	rooms.clear()
@@ -29,6 +30,7 @@ func build() -> void:
 	torque_shutter=-1
 	induction_shutter=-1
 	compressor_shutter=-1
+	balance_shutters.clear()
 	for key in DEFINITIONS:
 		var index: int=game.room_index(key)
 		var list: Array=[]
@@ -52,7 +54,10 @@ func build() -> void:
 			n.flywheel=key==3 and n.kind=="dash" and not n.deps.is_empty()
 			n.moving_contact=(key==6 and n.kind=="charge" and n.get("pulse",0.0)>0.0) or (key==8 and n.kind=="beam")
 			n.optical=key==8 and n.kind=="beam"
-			n.crossing=key==18 and n.kind=="merge"
+			n.crossing=key in [14,17,18] and n.kind=="merge"
+			n.physical_weight=key in [14,17] and n.kind=="weight"
+			n.plate=-1
+			n.mass_on=0.0
 			n.travel=0.0
 			if n.kind=="cut":
 				game.add_wall(Rect2(n.p-Vector2(28,35),Vector2(56,70)),2)
@@ -68,6 +73,9 @@ func build() -> void:
 				game.add_wall(Rect2(start-Vector2(27,24),Vector2(54,48)),2,true)
 				n.load=game.walls.size()-1
 				game.walls[n.load].alive=false
+			if n.physical_weight:
+				var p: Vector2=n.p
+				n.plate=game.structure(Rect2(p+Vector2(-112,26),Vector2(224,22)))
 			list.append(n)
 		rooms[index]=list
 	# Divided spaces, not merely wires drawn across an empty chamber.
@@ -83,6 +91,11 @@ func build() -> void:
 	game.structure(Rect2(x,game.TURBINE_TOP,54,1330.0-game.TURBINE_TOP))
 	game.structure(Rect2(x,1570,54,game.LEVEL_FLOOR-1570))
 	compressor_shutter=game.structure(Rect2(x,1330,54,240))
+	for id in [14,17]:
+		x=game.room_start(game.room_index(id))+(1850.0 if id==14 else 1950.0)
+		game.structure(Rect2(x,game.TURBINE_TOP,54,1330.0-game.TURBINE_TOP))
+		game.structure(Rect2(x,1570,54,game.LEVEL_FLOOR-1570))
+		balance_shutters[id]=game.structure(Rect2(x,1330,54,240))
 
 func enter(index: int) -> void:
 	current_room=index
@@ -100,6 +113,13 @@ func enter(index: int) -> void:
 				w.fixed=true
 				w.movable=false
 				w.flying=false
+	for n in nodes:
+		if n.get("physical_weight",false):
+			game.walls[n.plate].rect.position=Vector2(n.p)+Vector2(-112,26)
+	if balance_shutters.has(game.room_id(index)):
+		var gate: Dictionary=game.walls[balance_shutters[game.room_id(index)]]
+		gate.rect.size.y=240.0
+		gate.alive=true
 	if game.room_id(index)==3: game.walls[torque_shutter].alive=true
 	if game.room_id(index)==6: game.walls[induction_shutter].alive=true
 	if game.room_id(index)==18:
@@ -121,6 +141,9 @@ func load_start(n: Dictionary) -> Vector2:
 		_: return p+Vector2(-340,0)
 
 func socket(n: Dictionary) -> Vector2:
+	if n.get("physical_weight",false):
+		var r: Rect2=game.walls[n.plate].rect
+		return Vector2(r.get_center().x,r.position.y-26)
 	return Vector2(n.p)-Vector2(210,0) if n.kind=="chain" else Vector2(n.p)
 
 func actor(index: int):
@@ -129,7 +152,7 @@ func actor(index: int):
 	return null
 
 func live(n: Dictionary) -> bool:
-	return bool(n.done) or float(n.left)>0.0
+	return bool(n.done) or float(n.left)>0.0 or (n.get("physical_weight",false) and n.seated)
 
 func ready(n: Dictionary) -> bool:
 	for dep in n.deps:
@@ -293,7 +316,7 @@ func tick(dt: float) -> void:
 				if e!=null and not e.alive:
 					resolve(n)
 					continue
-		if n.load<0 or (n.seated and not n.get("dynamic_chain",false)) or n.done: continue
+		if n.load<0 or (n.seated and not n.get("dynamic_chain",false) and not n.get("physical_weight",false)) or n.done: continue
 		var w: Dictionary=game.walls[n.load]
 		var p: Vector2=w.rect.get_center()
 		if not w.alive or p.x<game.room_start(current_room)+70 or p.x>game.room_end(current_room)-70 or (n.kind=="fall" and game.room_id(current_room)!=9 and not w.flying):
@@ -302,6 +325,7 @@ func tick(dt: float) -> void:
 			if n.retry>=0.8 and game.held_wall!=n.load: reset_load(n)
 			continue
 		n.retry=0.0
+		if n.get("physical_weight",false): continue
 		if n.get("dynamic_chain",false):
 			# No snap, removal or hidden socket. A correctly positioned free
 			# conductor can rest on its support; moving/destroying it breaks the route.
@@ -320,6 +344,9 @@ func tick(dt: float) -> void:
 			game.sound(game.impact_sound,-10.0,1.05)
 			if n.kind=="weight": resolve(n)
 	refresh()
+	if game.room_id(current_room) in [14,17]:
+		tick_balance(dt)
+		refresh()
 	if game.room_id(current_room)==18:
 		tick_compressor(dt)
 		refresh()
@@ -414,6 +441,7 @@ func draw_actor(e) -> void:
 
 func draw() -> void:
 	if nodes.is_empty(): return
+	if game.room_id(current_room) in [14,17]: draw_balance()
 	if game.room_id(current_room)==18:
 		var x: float=game.room_start(current_room)+2580.0
 		var p: Vector2=Vector2(x+27,1330)
@@ -443,6 +471,7 @@ func draw() -> void:
 				game.draw_polyline(PackedVector2Array([tip-v*13+side*8,tip,tip-v*13-side*8]),color,3)
 	for i in range(nodes.size()):
 		var n: Dictionary=nodes[i]
+		if n.get("physical_weight",false): continue
 		var p: Vector2=contact_point(n)
 		var consumed: bool=n.get("retired",false)
 		var c: Color=DONE_COLOR if live(n) or consumed else (READY_COLOR if ready(n) else LOCK_COLOR)
@@ -540,8 +569,9 @@ func draw() -> void:
 func passage_route(target: Vector2) -> Vector2:
 	var x: float=game.room_start(current_room)
 	var id: int=game.room_id(current_room)
-	if id not in [3,6,18]: return target
-	var wall_x: float=x+(2460.0 if id==3 else (1900.0 if id==6 else 2580.0))
+	if id not in [3,6,14,17,18]: return target
+	var offsets: Dictionary={3:2460.0,6:1900.0,14:1850.0,17:1950.0,18:2580.0}
+	var wall_x: float=x+float(offsets[id])
 	var gap_y: float=1250.0 if id==3 else 1450.0
 	var clearance: float=game.PLAYER_R+8.0
 	var crossing_right: bool=target.x>wall_x+54+clearance and game.pos.x<=wall_x+54+clearance
@@ -550,3 +580,120 @@ func passage_route(target: Vector2) -> Vector2:
 		if absf(game.pos.y-gap_y)>55: return Vector2(game.pos.x,gap_y)
 		return Vector2(wall_x+(175.0 if crossing_right else -150.0),gap_y)
 	return target
+
+# A pressure surface reads actual released cargo, regardless of its authored ID.
+# The original payloads remain recoverable, but are never consumed by a socket.
+func plate_loads(n: Dictionary) -> Array[int]:
+	var result: Array[int]=[]
+	if not n.active: return result
+	var r: Rect2=game.walls[n.plate].rect
+	for i in range(game.walls.size()):
+		var w: Dictionary=game.walls[i]
+		if not w.alive or w.fixed or not w.movable or w.flying or game.held_wall==i or w.vel.length()>160.0: continue
+		var box: Rect2=w.rect
+		if absf(box.end.y-r.position.y)>13.0: continue
+		if box.get_center().x<r.position.x+10 or box.get_center().x>r.end.x-10: continue
+		result.append(i)
+	return result
+
+func plate_mass(loads: Array[int]) -> float:
+	var mass: float=0.0
+	for i in loads: mass+=game.sf.mass_of(game.walls[i])
+	return mass
+
+func move_plate(n: Dictionary,loads: Array[int],target: float,dt: float) -> void:
+	var plate: Dictionary=game.walls[n.plate]
+	var next: float=move_toward(float(n.travel),target,dt*1.8)
+	var movement: float=(next-float(n.travel))*104.0
+	if absf(movement)<0.001: return
+	var candidate: Rect2=plate.rect
+	candidate.position.y+=movement
+	if candidate.grow(game.PLAYER_R+2).has_point(game.pos): return
+	if game.held_wall>=0 and candidate.intersects(game.walls[game.held_wall].rect): return
+	# Supported masses follow the plate, not an animation detached from collision.
+	for index in loads:
+		var payload: Dictionary=game.walls[index]
+		var moved: Rect2=payload.rect
+		moved.position.y+=movement
+		if moved.grow(game.PLAYER_R+2).has_point(game.pos): return
+	for index in loads:
+		game.walls[index].rect.position.y+=movement
+	plate.rect=candidate
+	n.travel=next
+
+func balance_merge() -> Dictionary:
+	return nodes[2 if game.room_id(current_room)==14 else 4]
+
+func tick_balance(dt: float) -> void:
+	var id: int=game.room_id(current_room)
+	var left: Dictionary=nodes[0 if id==14 else 2]
+	var right: Dictionary=nodes[1 if id==14 else 3]
+	var merge: Dictionary=balance_merge()
+	var a: Array[int]=plate_loads(left)
+	var b: Array[int]=plate_loads(right)
+	left.mass_on=plate_mass(a)
+	right.mass_on=plate_mass(b)
+	if not merge.done:
+		left.seated=left.mass_on>=1.6
+		right.seated=right.mass_on>=1.6
+	var balanced: bool=absf(float(left.mass_on)-float(right.mass_on))<=0.65
+	if id==14:
+		move_plate(left,a,clampf(float(left.mass_on)/2.2,0,1),dt)
+		move_plate(right,b,clampf(float(right.mass_on)/2.2,0,1),dt)
+	else:
+		var difference: float=clampf((float(left.mass_on)-float(right.mass_on))/2.2,-1,1)
+		move_plate(left,a,difference,dt)
+		move_plate(right,b,-difference,dt)
+	var condition: bool=left.seated and right.seated and (minf(left.travel,right.travel)>0.65 if id==14 else (balanced and absf(left.travel)<0.25 and absf(right.travel)<0.25))
+	var gate: Dictionary=game.walls[balance_shutters[id]]
+	var next: float=move_toward(float(merge.travel),1.0 if merge.done or condition else 0.0,dt*1.6)
+	var candidate: Rect2=gate.rect
+	candidate.size.y=maxf(0.1,240.0*(1.0-next))
+	if next<float(merge.travel) and (candidate.grow(game.PLAYER_R+3).has_point(game.pos) or (game.held_wall>=0 and candidate.intersects(game.walls[game.held_wall].rect))): return
+	merge.travel=next
+	gate.rect=candidate
+	gate.alive=next<0.999
+
+func balance_crossing_ready() -> bool:
+	return not balance_merge().done and float(balance_merge().travel)>0.85
+
+func observe_balance_crossing(from: Vector2,to: Vector2) -> void:
+	var id: int=game.room_id(current_room)
+	if id not in [14,17]: return
+	var merge: Dictionary=balance_merge()
+	if merge.done: return
+	var gate: Dictionary=game.walls[balance_shutters[id]]
+	var x: float=gate.rect.get_center().x
+	if from.x>=x or to.x<x or to.x<=from.x: return
+	var y: float=lerpf(from.y,to.y,(x-from.x)/(to.x-from.x))
+	var top: float=gate.rect.end.y if gate.alive else 1330.0
+	if y<top+game.PLAYER_R-0.01 or y>1570-game.PLAYER_R+0.01: return
+	for dep in merge.deps: nodes[int(dep)].done=true
+	resolve(merge)
+	game.burst(Vector2(x,1450),Vector2.UP*120,DONE_COLOR,18)
+
+func draw_balance() -> void:
+	var id: int=game.room_id(current_room)
+	var merge: Dictionary=balance_merge()
+	for n in nodes:
+		if not n.get("physical_weight",false): continue
+		var r: Rect2=game.walls[n.plate].rect
+		var p: Vector2=r.get_center()
+		var start: Vector2=Vector2(n.p)+Vector2(0,37)
+		var hue: Color=DONE_COLOR if n.seated or n.done else READY_COLOR
+		for side in [-1,1]:
+			var rail: Vector2=start+Vector2(side*122,0)
+			game.draw_line(rail-Vector2(0,120),rail+Vector2(0,120),Color("687986"),7)
+			game.draw_line(rail+Vector2(0,p.y-start.y),p+Vector2(side*103,0),hue,7)
+		game.draw_rect(r,Color("54636d"))
+		game.draw_rect(r,hue,false,3)
+		for j in range(4):
+			var active: bool=float(n.mass_on)>float(j)*0.55
+			game.draw_rect(Rect2(p+Vector2(-42+j*23,16),Vector2(16,8)),hue if active else LOCK_COLOR)
+		if n.load>=0 and game.walls[n.load].alive:
+			var w: Dictionary=game.walls[n.load]
+			game.draw_rect(w.rect.grow(-4),READY_COLOR,false,3)
+	var gate: Dictionary=game.walls[balance_shutters[id]]
+	var g: Vector2=Vector2(gate.rect.get_center().x,1330)
+	game.draw_rect(Rect2(g-Vector2(48,55),Vector2(96,55)),Color("33434d"))
+	game.draw_line(g-Vector2(0,43),g+Vector2(0,240*(1-float(merge.travel))),DONE_COLOR if merge.done else READY_COLOR,11)

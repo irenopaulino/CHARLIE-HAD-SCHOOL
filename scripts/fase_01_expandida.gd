@@ -1323,6 +1323,7 @@ func player_frame_interrupted() -> bool:
 func player_motion_segment(from: Vector2,to: Vector2) -> void:
 	if room_id()==0: collect_along(from,to)
 	elif room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)
+	elif room_id() in [14,17] and not room_done: machinery.observe_balance_crossing(from,to)
 
 # The actual gameplay state drives every instruction, icon, and target.
 const BOSS_CORE_WINDOW: float=2.1

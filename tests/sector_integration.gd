@@ -204,6 +204,8 @@ func machine_route(game) -> void:
 	if i<0:
 		if game.room_id()==18 and game.machinery.compressor_crossing_ready():
 			machine_move(game,Vector2(game.room_start(game.room)+2800,1450))
+		elif game.room_id() in [14,17] and game.machinery.balance_crossing_ready():
+			machine_move(game,Vector2(game.room_start(game.room)+2150,1450),false)
 		else: drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 		return
 	var n: Dictionary=game.machinery.nodes[i]
@@ -381,9 +383,36 @@ func verify_machine_rules() -> void:
 	game.held_wall=-1
 	w.vel=Vector2.ZERO
 	m.tick(DT)
-	machine_check(weight.done and weight.seated and not m.nodes[2].done,"seated mass closes only its own branch")
+	machine_check(not weight.done and weight.seated and w.alive and not m.nodes[2].done,"released mass presses a real plate without being consumed")
+	var first_plate: int=weight.plate
+	var previous_y: float=game.walls[first_plate].rect.position.y
+	m.tick(0.6)
+	machine_check(game.walls[first_plate].rect.position.y>previous_y and w.alive,"mass drives actual plate travel and remains in world")
+	game.held_wall=weight.load
+	m.tick(0.6)
+	machine_check(not weight.seated and game.walls[m.balance_shutters[14]].alive,"removing mass releases pressure and keeps passage shut")
+	game.held_wall=-1
 	game.restore_checkpoint()
 	machine_check(game.room_id()==14 and not game.machinery.nodes[0].done,"checkpoint restores machine state, not stale solved flags")
+	for id in [14,17]:
+		game.enter_room(game.room_index(id))
+		if id==17:
+			m.resolve(m.nodes[0])
+			m.resolve(m.nodes[1])
+			m.tick(DT)
+		var first_index: int=0 if id==14 else 2
+		for k in range(first_index,first_index+2):
+			var n: Dictionary=m.nodes[k]
+			var payload: Dictionary=game.walls[n.load]
+			payload.rect=Rect2(m.socket(n)-Vector2(27,24),Vector2(54,48))
+			payload.vel=Vector2.ZERO
+		game.pos=Vector2(game.room_start(game.room)+1700,1450)
+		for tick in range(100): m.tick(DT)
+		var gate: Dictionary=game.walls[m.balance_shutters[id]]
+		machine_check(not gate.alive and not m.balance_merge().done,"real mass opens access but does not grant progression id=%d"%id)
+		var crossing: Vector2=Vector2(gate.rect.get_center().x,1450)
+		m.observe_balance_crossing(crossing-Vector2(3,0),crossing+Vector2(3,0))
+		machine_check(m.balance_merge().done,"actual crossing latches mechanical transmission id=%d"%id)
 	game.enter_room(game.room_index(18))
 	m.resolve(m.nodes[0])
 	m.tick(DT)
