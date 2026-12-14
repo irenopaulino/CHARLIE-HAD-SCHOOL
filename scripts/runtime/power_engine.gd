@@ -3,6 +3,7 @@ extends Node2D
 # No authored level, debug spawn command or automatic wave progression.
 
 const Alvo = preload("res://scripts/alvo.gd")
+const CharlieArt = preload("res://scripts/runtime/charlie_art.gd")
 const SIZE = Vector2(3000, 1180)
 const FLOOR = 1100.0
 var world_size: Vector2 = SIZE
@@ -2228,23 +2229,19 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
 
 func draw_player() -> void:
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
-	var stretch: float = clampf(vel.length() / active_dash_speed(), 0.0, 1.0) if boost else 0.0
-	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.19, 1.0 + stretch * 0.28) * sd_draw_scale())
-	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
+	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and not laser else 0.0
+	# Use one uniform scale. Never squash the director-reviewed artwork.
+	# When the beam is active the visible eye must stay on its existing world anchor.
+	var angle: float = 0.0 if laser else visual_angle
+	var mirror: float = -1.0 if facing < 0.0 else 1.0
+	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), angle, Vector2(mirror, 1.0) * sd_draw_scale())
+	var flight: float = clampf(vel.length() / maxf(hover_speed, 1.0), 0.0, 1.0)
+	CharlieArt.draw_pose(self, time, flight, laser)
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 
-# Reuse exactly the current in-game Charlie silhouette for mental projections.
-# The real player uses the original geometry and unchanged palette.
-func draw_charlie_body(canvas: CanvasItem, skin: Color, hair: Color, shirt: Color, pants: Color, eyes: Color) -> void:
-	canvas.draw_circle(Vector2(0, -12), 9, skin)
-	canvas.draw_rect(Rect2(-9, -20, 18, 6), hair)
-	canvas.draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), shirt)
-	canvas.draw_line(Vector2(-7, -2), Vector2(-10, 13), shirt, 5)
-	canvas.draw_line(Vector2(7, -2), Vector2(10, 13), shirt, 5)
-	canvas.draw_line(Vector2(-4, 12), Vector2(-5, 24), pants, 6)
-	canvas.draw_line(Vector2(4, 12), Vector2(5, 24), pants, 6)
-	canvas.draw_line(Vector2(-5, -12), Vector2(5, -12), eyes, 2.5)
+# Keep the original method signature for dash echoes and projection callers.
+func draw_charlie_body(canvas: CanvasItem, skin: Color, _hair: Color, _shirt: Color, _pants: Color, _eyes: Color) -> void:
+	CharlieArt.draw_echo(canvas, skin)
 
 func sd_clear_ghost() -> void:
 	sd_ghost_frames.clear()
