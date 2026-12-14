@@ -96,6 +96,55 @@ const ROUTE_OPERATIONS = [
 # A sector is not completed merely by crossing its coordinates.
 const MISSION_NAMES = ["RASTREADOR NA JANELA","REDE DE VIGILANCIA","SENTINELA ARACNIDEA","INTERCEPTOR FERROVIARIO","REDE DE ENERGIA","RESERVATORIOS","ARQUIVOS E CARCEREIRO","COLOSSO E REGISTRO"]
 const MISSION_RESULTS = ["Sinal do rastreador descoberto","Origem do sinal localizada","Sentinela neutralizada","Protecao ferroviaria neutralizada","Rota subterranea liberada","Reservatorios estabilizados","Arquivos recuperados e Carcereiro derrotado","Registro recuperado do Colosso"]
+# Authored secondary set pieces. The fourth column is the consequence of
+# intervention, not a subtitle that alone completes an encounter.
+const FIELD_SITES = [
+	[5500,"trace","Marcas sob a antena","O vigia estava ligado a uma antena externa."],
+	[16200,"cache","Caixa de vigilancia no jardim","O aparelho registrava a janela de Charlie."],
+	[24500,"trace","Percurso do vigia","As marcas apontam para outras casas."],
+	[31300,"cache","Repetidor camuflado","Um segundo endereco consta na memoria."],
+	[45000,"cargo","Transporte sobre os telhados","Os registros nao chegarao ao repetidor."],
+	[57200,"duel","Interceptador da rua","A unidade de recuperacao perdeu sua escolta."],
+	[70000,"trace","Rastro do sinal interrompido","O sinal foi desviado para o posto de observacao."],
+	[80000,"junction","Posto clandestino","A antena de vigilancia perdeu alimentacao."],
+	[90000,"crossfire","Defesa entre duas garagens","As proprias maquinas romperam a defesa local."],
+	[100000,"swarm","Escolta que protege a floresta","A formacao perdeu sua capacidade de perseguicao."],
+	[109000,"trace","Rastro entre as copas","Os rastreadores utilizam as arvores como cobertura."],
+	[123000,"duel","Predador do desfiladeiro","A maquina que patrulhava o desfiladeiro caiu."],
+	[140000,"crossfire","Demolidoras na encosta","A defesa pesada da floresta foi neutralizada."],
+	[160000,"fall","Carga sobre o leito do rio","A estrutura suspensa perdeu sua sustentacao."],
+	[179000,"cache","Camara de observacao antiga","A floresta era monitorada antes da chegada das maquinas atuais."],
+	[201000,"swarm","Vanguarda da ferrovia","A escolta nao pode alertar a composicao."],
+	[210500,"cargo","Carga auxiliar da composicao","Um transporte ferroviario perdeu sua carga."],
+	[220000,"duel","Intercepcao sobre os trilhos","O interceptador nao pode retornar ao trem."],
+	[240000,"fall","Estrutura de manutencao da ponte","O suporte da estrutura foi removido."],
+	[260000,"crossfire","Maquinas no desvio ferroviario","A defesa do desvio foi desmantelada."],
+	[282000,"swarm","Formacao aerea de escolta","A escolta aerea foi desorganizada."],
+	[294000,"cargo","Remessa de componentes","Os componentes nao serao entregues a fabrica."],
+	[313500,"junction","Alimentacao auxiliar da montagem","A linha auxiliar perdeu o circuito de producao."],
+	[327500,"crossfire","Defesa da area de montagem","As maquinas de defesa deixaram de proteger a linha."],
+	[345000,"press","Prensa da linha de componentes","A passagem pela prensa foi aberta."],
+	[365000,"cargo","Transporte de celulas energeticas","Uma remessa de energia foi interceptada."],
+	[380000,"junction","Distribuidor de refrigeracao","O circuito auxiliar foi isolado."],
+	[399000,"fall","Plataforma de emergencia","A plataforma caiu e liberou a rota de manutencao."],
+	[415000,"trace","Rastros na descida","As marcas revelam que o subsolo continua em atividade."],
+	[437000,"cache","Memoria de uma maquina antiga","As unidades antigas receberam ordem de observar, nao atacar."],
+	[449000,"press","Valvula de pressao oscilante","A passagem pelo mecanismo foi conquistada."],
+	[459000,"junction","Bomba de drenagem auxiliar","A bomba auxiliar foi isolada do circuito de contenção."],
+	[478000,"fall","Estrutura sob pressao da agua","A sustentacao da estrutura inundada foi removida."],
+	[498000,"duel","Unidade de captura nos dutos","A unidade de captura nao pode seguir Charlie."],
+	[515000,"trace","Monitores da residencia","Dois registros confirmam a vigilancia da casa."],
+	[528000,"cache","Arquivo de uma operacao anterior","A contencao ja foi planejada antes."],
+	[548000,"cargo","Evacuacao dos arquivos","A unidade de retirada perdeu os arquivos."],
+	[568000,"crossfire","Defesa do centro de comando","A defesa do centro de comando foi quebrada."],
+	[590000,"junction","Energia do sistema de contencao","Um circuito de apoio ao Colosso foi interrompido."],
+	[601000,"duel","Ultimo interceptador","A defesa rapida do complexo caiu."],
+	[615500,"fall","Estrutura deslocada pelo Colosso","A estrutura deixou de bloquear a passagem."],
+	[625000,"swarm","Defesa aerea da torre","A formacao de apoio foi neutralizada."],
+	[640000,"crossfire","Maquinas de suporte do Colosso","As unidades de apoio foram neutralizadas."],
+	[656000,"cache","Registro entre os destrocos","O Colosso nao foi a primeira tentativa de contencao."]
+]
+const FIELD_FIXED = ["trace","cache","junction","press","fall"]
 const PHYSICAL_BEATS = [12,13,14,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
@@ -269,11 +318,67 @@ func make_chunk(c: int) -> void:
 	for i in range(CUES.size()):
 		var event: Array=CUES[i]
 		if chunk_index(float(event[0]))==c: build_feature(a,i)
+	for i in range(FIELD_SITES.size()):
+		var spec: Array=FIELD_SITES[i]
+		if chunk_index(float(spec[0]))==c and str(spec[1]) in FIELD_FIXED:
+			build_field_site(a,i)
 	for i in range(SECRET_X.size()):
 		if chunk_index(float(SECRET_X[i]))==c:
 			var p: Vector2=point(float(SECRET_X[i]),-500.0 if i!=0 else -360.0)
 			add_geo(a,Rect2(p+Vector2(-130,-120),Vector2(55,250)),0,false,false,"secret_cover_%d"%i)
 	chunk_walls[c]=a
+
+func field_key(i: int) -> String:
+	return "field_%d"%i
+
+func field_origin(i: int) -> Vector2:
+	return point(float(FIELD_SITES[i][0]),-140.0)
+
+func new_field(i: int,p: Vector2) -> Dictionary:
+	return {"index":i,"kind":str(FIELD_SITES[i][1]),"origin":p,"result":"unvisited","roles":[],"dead":[],"clock":0.0,"observations":[false,false],"entry":0,"last":p,"run":0.0,"ram_hit":false}
+
+func field_prop(a: Array,key: String,suffix: String,rect: Rect2,material: int=1,fixed: bool=false,movable: bool=false) -> Dictionary:
+	return add_geo(a,rect,material,fixed,movable,key+"_"+suffix)
+
+func build_field_site(a: Array,i: int) -> void:
+	var key: String=field_key(i)
+	if operations.has(key): return
+	var p: Vector2=field_origin(i)
+	var op: Dictionary=new_field(i,p)
+	operations[key]=op
+	match str(op.kind):
+		"trace":
+			# Two distinct pieces of physical evidence, read in either order.
+			for j in range(2):
+				var q: Vector2=p+Vector2(-250.0 if j==0 else 250.0,70.0 if j==0 else -180.0)
+				field_prop(a,key,"trace%d"%j,Rect2(q+Vector2(-75,75),Vector2(150,35)),0)
+		"cache":
+			# An actual destructible enclosure. The record is inaccessible
+			# until its cover is broken or physically displaced.
+			field_prop(a,key,"floor",Rect2(p+Vector2(-155,150),Vector2(310,60)),2)
+			field_prop(a,key,"roof",Rect2(p+Vector2(-155,-210),Vector2(310,55)),2)
+			field_prop(a,key,"back",Rect2(p+Vector2(100,-155),Vector2(55,305)),2)
+			var cover: Dictionary=field_prop(a,key,"cover",Rect2(p+Vector2(-155,-155),Vector2(60,305)),1,false,true)
+			cover["home"]=cover.rect.get_center()
+		"junction":
+			for j in range(2):
+				var q: Vector2=p+Vector2(-240.0 if j==0 else 240.0,-170.0)
+				var fuse: Dictionary=field_prop(a,key,"fuse%d"%j,Rect2(q-Vector2(45,45),Vector2(90,90)),1,false,true)
+				fuse["home"]=q
+			field_prop(a,key,"door",Rect2(p+Vector2(410,-250),Vector2(85,500)),2,true)
+			field_prop(a,key,"bypass",Rect2(p+Vector2(-50,180),Vector2(100,75)),2)
+			op["stable"]=false
+		"press":
+			field_prop(a,key,"head",Rect2(p+Vector2(-110,-520),Vector2(220,450)),2,true)
+			field_prop(a,key,"bed",Rect2(p+Vector2(-310,330),Vector2(620,70)),2,true)
+			field_prop(a,key,"motor",Rect2(p+Vector2(-305,-290),Vector2(100,110)),1)
+			op["stopped"]=false
+		"fall":
+			field_prop(a,key,"support",Rect2(p+Vector2(-24,-520),Vector2(48,230)),1)
+			field_prop(a,key,"load",Rect2(p+Vector2(-180,-290),Vector2(360,100)),2,true,false)
+			field_prop(a,key,"cover",Rect2(p+Vector2(-180,380),Vector2(360,70)),1)
+			op["released"]=false
+			op["landing"]=p.y+345.0
 
 func build_feature(a: Array, i: int) -> void:
 	var p: Vector2=point(float(CUES[i][0])+650.0)
@@ -726,6 +831,23 @@ func static_environment_actor(e) -> bool:
 
 func enemy_profile(e) -> Dictionary:
 	var p: Dictionary=super.enemy_profile(e).duplicate()
+	var op: Dictionary=field_active_role(e)
+	if not op.is_empty():
+		if e.role.ends_with("_cargo") or op.result=="resolved":
+			p.range=0.0
+		elif op.kind=="duel":
+			p.range=760.0
+			p.windup=0.7
+			p.recovery=2.4
+		elif op.kind=="crossfire":
+			p.range=850.0
+			p.windup=1.05
+			p.recovery=3.0
+		elif op.kind=="swarm":
+			p.windup=0.85
+			p.recovery=3.0
+			p.damage=3.0
+		return p
 	if family(e,"route_survey") or family(e,"route_relay") or family(e,"route_cargo") or family(e,"route_tech") or family(e,"route_disabled"):
 		p.range=0.0
 		return p
@@ -758,6 +880,32 @@ func nearest_role(e,role: String):
 	return target
 
 func enemy_motion_goal(e) -> Vector2:
+	var field: Dictionary=field_active_role(e)
+	if not field.is_empty():
+		var p: Vector2=field.origin
+		if field.result=="resolved":
+			return Vector2(650.0,-210.0)
+		match str(field.kind):
+			"duel":
+				if float(field.run)>0.0 or e.attack_windup>0.0: return Vector2.ZERO
+				var radial: Vector2=(pos-e.pos).normalized()
+				return (pos-radial*310.0+radial.orthogonal()*sin(time*1.8)*200.0-e.pos).limit_length(1300.0)
+			"crossfire":
+				if e.attack_windup>0.0: return Vector2.ZERO
+				var side: float=-1.0 if e.role.ends_with("_a") else 1.0
+				return (pos+Vector2(side*330.0,sin(time*0.6+e.phase)*190.0)-e.pos).limit_length(360.0)
+			"cargo":
+				if e.role.ends_with("_cargo"):
+					return (Vector2(field.destination)-e.pos).limit_length(990.0)
+				var carrier=get_actor(str(field.get("primary","")))
+				if carrier!=null: return (carrier.pos+Vector2.from_angle(time+e.phase)*145.0-e.pos).limit_length(720.0)
+			"swarm":
+				var leader=get_actor(str(field.get("primary","")))
+				if leader!=null and e!=leader:
+					return (leader.pos+Vector2.from_angle(e.phase+time*0.9)*165.0-e.pos).limit_length(600.0)
+				return (pos-e.pos).limit_length(460.0)
+			"fall":
+				return (pos-e.pos).limit_length(390.0)
 	if family(e,"route_"):
 		var route_key: String=route_key_for(e.role)
 		if operations.has(route_key):
@@ -828,6 +976,21 @@ func enemy_motion_goal(e) -> Vector2:
 	return super.enemy_motion_goal(e)
 
 func enemy_fire_profile(e, profile: Dictionary) -> void:
+	var op: Dictionary=field_active_role(e)
+	if not op.is_empty() and op.kind in ["duel","crossfire"]:
+		if op.kind=="duel":
+			op["aim"]=e.attack_aim
+			op.run=0.43
+			op.ram_hit=false
+			for key in op.keys():
+				if str(key).begins_with("hit_"): op.erase(key)
+		else:
+			var target: Vector2=e.pos+e.attack_aim*330.0
+			impact_area(target,245.0,125.0,e)
+		e.attack=float(profile.recovery)
+		e.attack_wait=0.0
+		e.attack_windup=0.0
+		return
 	if family(e,"captor") or family(e,"route_capture"):
 		if e.pos.distance_to(pos)<420.0 and not dash_travel_protected:
 			damage_player(10.0,"hazard",e.pos,pos)
@@ -846,6 +1009,14 @@ func update_enemies(dt: float) -> void:
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
 	var was: bool=e.alive
 	super.hurt(e,amount,impulse,from_laser,source)
+	if was and not e.alive:
+		var field: Dictionary=field_active_role(e)
+		if not field.is_empty() and not field.dead.has(e.role):
+			field.dead.append(e.role)
+			field.last=e.pos
+			if field.kind=="cargo" and e.role==field.get("primary",""):
+				ring(e.pos,130.0,GOLD)
+				say("Carga abatida. Recupere o registro entre os destrocos.",3.0)
 	if was and not e.alive and family(e,"route_"):
 		var key: String=route_key_for(e.role)
 		if operations.has(key):
@@ -1395,6 +1566,242 @@ func mission_instruction(id: int) -> String:
 		7: return "INVESTIGUE O TERMINAL" if boss_won else "NEUTRALIZE O COLOSSO"
 	return "ALCANCE A SUPERFICIE"
 
+func field_actor_index(role: String) -> int:
+	var bits: PackedStringArray=role.split("_")
+	if bits.size()<3 or bits[0]!="field" or not bits[1].is_valid_int(): return -1
+	return int(bits[1])
+
+func field_actor(i: int,op: Dictionary,role: String,preferred: Vector2,hp: float,r: float=30.0):
+	var at: Vector2=encounter_point(preferred,r)
+	var e=add_actor(at,3,"field_%d_"%i+role,hp,r,5500.0)
+	op.roles.append(e.role)
+	e.attack=0.85+float(op.roles.size())*0.2
+	return e
+
+func field_complete(op: Dictionary,outcome: String="resolved") -> void:
+	if op.result!="active": return
+	op.result=outcome
+	var i: int=int(op.index)
+	if outcome=="resolved":
+		if op.kind in ["trace","cache","junction","cargo"]:
+			alert_level=maxi(0,alert_level-1)
+		say(str(FIELD_SITES[i][3]),3.5)
+		ring(Vector2(op.last),90.0,Color("a9d4b7"))
+	elif outcome=="escaped":
+		alert_level=mini(8,alert_level+1)
+		say("A carga escapou. A defesa recebeu os recursos.",3.0)
+
+func begin_field(i: int) -> void:
+	var key: String=field_key(i)
+	var kind: String=str(FIELD_SITES[i][1])
+	var fixed: bool=kind in FIELD_FIXED
+	if not operations.has(key):
+		if fixed: return
+		operations[key]=new_field(i,encounter_point(pos+Vector2(350,0),45.0))
+	var op: Dictionary=operations[key]
+	if op.result!="unvisited": return
+	op.result="active"
+	var p: Vector2=op.origin
+	say(str(FIELD_SITES[i][2]),3.0)
+	if kind=="duel":
+		field_actor(i,op,"duel",p,320.0,37.0)
+	elif kind=="crossfire":
+		field_actor(i,op,"heavy_a",p,440.0,72.0)
+		field_actor(i,op,"heavy_b",p+Vector2(-230,-160),390.0,65.0)
+		# These machines can destroy cover and one another with their attacks.
+		var q: Vector2=encounter_point(p+Vector2(120,150),60.0)
+		if spawn_clear(q,70.0):
+			var ci: int=chunk_index(q.x)
+			var crate: Dictionary=wall(Rect2(q-Vector2(52,40),Vector2(104,80)),2,false,true,key+"_debris")
+			make_chunk(ci)
+			chunk_walls[ci].append(crate)
+			marks[crate.uid]=crate
+			if loaded.has(ci): walls.append(crate)
+	elif kind=="cargo":
+		var carrier=field_actor(i,op,"cargo",p,360.0,68.0)
+		op["primary"]=carrier.role
+		op["destination"]=p+Vector2(2600.0,0)
+		field_actor(i,op,"guard_a",p+Vector2(-170,-150),115.0,27.0)
+		field_actor(i,op,"guard_b",p+Vector2(160,130),115.0,27.0)
+	elif kind=="swarm":
+		var leader=field_actor(i,op,"leader",p,220.0,36.0)
+		op["primary"]=leader.role
+		for j in range(4):
+			field_actor(i,op,"wing_%d"%j,p+Vector2.from_angle(float(j)*TAU/4.0)*170.0,85.0,22.0)
+	elif kind=="fall":
+		# Guards only in already hostile sectors, never at Charlie's home.
+		if zone(p.x)>=2:
+			field_actor(i,op,"guard_a",p+Vector2(100,170),130.0,28.0)
+			field_actor(i,op,"guard_b",p+Vector2(-170,180),130.0,28.0)
+
+func field_trace_point(op: Dictionary,j: int) -> Vector2:
+	return Vector2(op.origin)+Vector2(-250.0 if j==0 else 250.0,70.0 if j==0 else -180.0)
+
+func field_objective(op: Dictionary) -> String:
+	match str(op.kind):
+		"trace": return "Examine os dois vestigios (%d/2)"%op.observations.count(true)
+		"cache": return "Abra a protecao e examine a memoria"
+		"junction":
+			return "Atravesse a passagem liberada" if not mark_alive(field_key(int(op.index))+"_door") else "Fonte 4: preserve o acesso 3, isole a defesa 3"
+		"press": return "Atravesse a prensa ou interrompa o motor"
+		"fall": return "Liberte a carga e atravesse a abertura"
+		"duel": return "Enfrente as investidas do interceptador"
+		"crossfire": return "Destrua as demolidoras ou provoque fogo cruzado"
+		"cargo": return "Intercepte a carga; a escolta pode ser ignorada"
+		"swarm": return "Desorganize a formacao de escolta"
+	return ""
+
+func field_ready(i: int,before: Vector2) -> bool:
+	var x: float=float(FIELD_SITES[i][0])
+	var kind: String=str(FIELD_SITES[i][1])
+	if kind in FIELD_FIXED:
+		var p: Vector2=field_origin(i)
+		return absf(pos.x-p.x)<850.0 and absf(pos.y-p.y)<650.0
+	return absf(pos.x-x)<380.0 or (before.x<x and pos.x>=x)
+
+func update_fields(dt: float) -> void:
+	for i in range(FIELD_SITES.size()):
+		var key: String=field_key(i)
+		if not operations.has(key) or operations[key].result=="unvisited":
+			if field_ready(i,player_before_tick): begin_field(i)
+		if not operations.has(key): continue
+		var op: Dictionary=operations[key]
+		if op.result!="active": continue
+		var p: Vector2=op.origin
+		if absf(pos.x-p.x)>5100.0:
+			if op.kind=="cargo" and pos.x>p.x+5100.0:
+				var carrier=get_actor(str(op.get("primary","")))
+				if carrier!=null: carrier.alive=false
+				field_complete(op,"escaped")
+			continue
+		op.clock=float(op.clock)+dt
+		match str(op.kind):
+			"trace":
+				for j in range(2):
+					if pos.distance_to(field_trace_point(op,j))<105.0: op.observations[j]=true
+				if op.observations.count(true)==2:
+					op.last=pos
+					field_complete(op)
+			"cache":
+				if disconnected(key+"_cover") and pos.distance_to(p)<120.0:
+					op.last=p
+					field_complete(op)
+			"junction":
+				var defense_off: bool=disconnected(key+"_fuse0")
+				var access_off: bool=disconnected(key+"_fuse1")
+				if defense_off and not access_off:
+					op.stable=true
+					marks[key+"_door"].alive=false
+				elif not mark_alive(key+"_bypass"):
+					# A destructive service route still works after an incorrect
+					# irreversible choice, but leaves the defense online.
+					marks[key+"_door"].alive=false
+				if not mark_alive(key+"_door") and pos.distance_to(p+Vector2(560,0))<145.0:
+					op.last=pos
+					field_complete(op)
+			"press":
+				var w: Dictionary=marks[key+"_head"]
+				var rect: Rect2=w.rect
+				op.stopped=not mark_alive(key+"_motor")
+				var goal: float=p.y-560.0 if op.stopped else p.y-560.0+maxf(0.0,sin(float(op.clock)*1.65))*610.0
+				rect.position.y=move_toward(rect.position.y,goal,1250.0*dt)
+				w.rect=rect
+				if rect.grow(PLAYER_R).has_point(pos) and not dash_travel_protected:
+					damage_player(14.0,"hazard",rect.get_center(),pos)
+				for e in enemies:
+					if e.alive and rect.has_point(e.pos): hurt(e,110.0*dt,Vector2.DOWN*30.0,false,"environment")
+				if absf(pos.y-p.y)<290.0:
+					if int(op.entry)==0 and absf(pos.x-p.x)>230.0 and absf(pos.x-p.x)<430.0:
+						op.entry=1 if pos.x>p.x else -1
+					if int(op.entry)!=0 and (pos.x-p.x)*float(op.entry)<-240.0:
+						op.last=pos
+						field_complete(op)
+			"fall":
+				if not op.released and (not mark_alive(key+"_support") or float(op.clock)>5.0):
+					op.released=true
+					if mark_alive(key+"_support"): break_wall(marks[key+"_support"],Vector2.DOWN,1000.0,false)
+					var w: Dictionary=marks[key+"_load"]
+					w.fixed=false
+					w.movable=true
+					w.flying=true
+					w.vel=Vector2.DOWN*450.0
+					ring(w.rect.get_center(),100.0,GOLD)
+				if op.released and pos.distance_to(p+Vector2(0,-260))<170.0:
+					op.last=pos
+					field_complete(op)
+			"duel":
+				update_field_duel(op,dt)
+				if op.dead.size()>=1: field_complete(op)
+			"crossfire":
+				if op.dead.size()>=op.roles.size(): field_complete(op)
+			"cargo":
+				var carrier=get_actor(str(op.get("primary","")))
+				if carrier!=null:
+					op.last=carrier.pos
+					if carrier.pos.x>Vector2(op.destination).x-170.0:
+						carrier.alive=false
+						field_complete(op,"escaped")
+				elif op.dead.has(str(op.get("primary",""))):
+					# A crashed carrier leaves a tangible record to recover.
+					if pos.distance_to(Vector2(op.last))<180.0: field_complete(op)
+			"swarm":
+				if op.dead.has(str(op.get("primary",""))) or op.dead.size()>=op.roles.size(): field_complete(op)
+
+func field_active_role(e) -> Dictionary:
+	var i: int=field_actor_index(e.role)
+	if i<0: return {}
+	return operations.get(field_key(i),{})
+
+func update_field_duel(op: Dictionary,dt: float) -> void:
+	if float(op.run)<=0.0: return
+	var e=get_actor(str(op.roles[0]))
+	if e==null or e.stun>0.0 or e==held or e.throw_active:
+		op.run=0.0
+		return
+	var old: Vector2=e.pos
+	var axis: Vector2=op.get("aim",Vector2.RIGHT)
+	e.vel=axis*2450.0
+	move_actor(e,dt)
+	if not op.ram_hit and segment_distance(old,e.pos,pos)<e.radius+PLAYER_R:
+		op.ram_hit=true
+		if not dash_travel_protected: damage_player(17.0,"hazard",e.pos,pos)
+	for other in enemies:
+		if other!=e and other.alive and segment_distance(old,e.pos,other.pos)<e.radius+other.radius and not op.get("hit_"+str(other.encounter),false):
+			op["hit_"+str(other.encounter)]=true
+			hurt(other,105.0,axis*450.0,false,"environment")
+	for w in walls:
+		if w.alive and not w.fixed and w.rect.grow(e.radius).has_point(e.pos): break_wall(w,axis,1700.0,false)
+	op.run=maxf(0.0,float(op.run)-dt)
+	if old.distance_to(e.pos)<0.5: op.run=0.0
+
+func field_focus() -> int:
+	var best: float=3000.0
+	var result: int=-1
+	for i in range(FIELD_SITES.size()):
+		var spec: Array=FIELD_SITES[i]
+		if zone(float(spec[0]))!=act: continue
+		var op: Dictionary=operations.get(field_key(i),{})
+		if not op.is_empty() and op.result not in ["unvisited","active"]: continue
+		var q: Vector2=Vector2(op.get("origin",field_origin(i)))
+		var d: float=absf(q.x-pos.x)+absf(q.y-pos.y)*0.35
+		if d<best:
+			best=d
+			result=i
+	return result
+
+func field_focus_point(i: int) -> Vector2:
+	var op: Dictionary=operations.get(field_key(i),{})
+	if op.is_empty():
+		return field_origin(i) if str(FIELD_SITES[i][1]) in FIELD_FIXED else Vector2(float(FIELD_SITES[i][0]),pos.y)
+	if op.kind=="trace":
+		for j in range(2):
+			if not op.observations[j]: return field_trace_point(op,j)
+	if op.kind=="cargo":
+		var e=get_actor(str(op.get("primary","")))
+		if e!=null: return e.pos
+		return op.last
+	return op.origin
+
 func advance_stage(dt: float) -> void:
 	if not product_ready: return
 	act=zone(pos.x)
@@ -1409,6 +1816,7 @@ func advance_stage(dt: float) -> void:
 		if not operations.has("route_%d"%i) and (absf(pos.x-x)<260.0 or (player_before_tick.x<x and pos.x>=x)):
 			start_route_operation(i)
 	update_route_operations(dt)
+	update_fields(dt)
 	update_mechanisms(dt)
 	update_machines(dt)
 	update_story(dt)
@@ -1460,6 +1868,12 @@ func objective_detail() -> String:
 
 func objective_hint() -> String:
 	if story_left>0.0: return story_text
+	var focus: int=field_focus()
+	if focus>=0:
+		var op: Dictionary=operations.get(field_key(focus),{})
+		if not op.is_empty() and op.result=="active":
+			return str(FIELD_SITES[focus][2])+" | "+field_objective(op)
+		return "OPORTUNIDADE PROXIMA: "+str(FIELD_SITES[focus][2])
 	var id: int=next_mission()
 	if id>=0 and id<act: return "PENDENCIA: "+str(NAMES[id])
 	if id==0: return "Observe a maquina ou examine o sinal na janela."
@@ -1615,6 +2029,12 @@ func draw_enemy(e) -> void:
 			draw_circle(p,r*0.4,Color("e4a472"))
 		return
 	super.draw_enemy(e)
+	var field: Dictionary=field_active_role(e)
+	if not field.is_empty() and field.kind in ["duel","crossfire"] and e.attack_windup>0.0:
+		var reach: float=850.0 if field.kind=="duel" else 330.0
+		draw_line(e.pos,e.pos+e.attack_aim*reach,Color(1.0,0.54,0.32,0.42),34.0)
+		if field.kind=="crossfire":
+			draw_arc(e.pos+e.attack_aim*reach,245.0,0,TAU,40,Color("e7a07d"),3.0)
 	if family(e,"route_relay") or family(e,"route_survey"):
 		draw_arc(e.pos,70.0+sin(time*6.0)*15.0,0,TAU,32,Color(0.48,0.83,0.92,0.6),3)
 	elif family(e,"route_cargo"):
@@ -1626,10 +2046,47 @@ func draw_enemy(e) -> void:
 			if target!=null and target.pos.distance_to(e.pos)<160.0:
 				draw_line(e.pos,target.pos,Color("9ad9be"),5)
 
+func draw_field_sites(visible: Rect2) -> void:
+	for i in range(FIELD_SITES.size()):
+		var key: String=field_key(i)
+		var op: Dictionary=operations.get(key,{})
+		if op.is_empty() or op.result not in ["unvisited","active"]: continue
+		var p: Vector2=op.origin
+		if not visible.grow(500.0).has_point(p): continue
+		var tint:=Color("86c4cc")
+		if op.kind=="trace":
+			for j in range(2):
+				var q: Vector2=field_trace_point(op,j)
+				var color: Color=Color("6fbb8d") if op.observations[j] else tint
+				draw_rect(Rect2(q-Vector2(36,24),Vector2(72,48)),Color("25343d"))
+				draw_arc(q,44.0+sin(time*3.0+j)*6.0,0,TAU,30,color,4)
+		elif op.kind=="cache":
+			draw_rect(Rect2(p-Vector2(65,50),Vector2(130,100)),Color("293942"))
+			draw_rect(Rect2(p-Vector2(55,40),Vector2(110,80)),tint,false,3)
+			draw_line(p+Vector2(-40,-12),p+Vector2(40,-12),tint,3)
+		elif op.kind=="junction":
+			for j in range(2):
+				var q: Vector2=p+Vector2(-240.0 if j==0 else 240.0,-170.0)
+				var color: Color=Color("5f646b") if disconnected(key+"_fuse%d"%j) else Color("c0d68d")
+				draw_line(p+Vector2(0,-380),q,color,8)
+				draw_string(ThemeDB.fallback_font,q+Vector2(-82,-65),["DEFESA 3","ACESSO 3"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,21,color)
+			draw_string(ThemeDB.fallback_font,p+Vector2(-60,-405),"FONTE 4",HORIZONTAL_ALIGNMENT_LEFT,-1,25,tint)
+			draw_string(ThemeDB.fallback_font,p+Vector2(-95,285),"DESVIO TECNICO",HORIZONTAL_ALIGNMENT_LEFT,-1,17,tint)
+		elif op.kind=="press":
+			draw_string(ThemeDB.fallback_font,p+Vector2(-350,-420),"MOTOR",HORIZONTAL_ALIGNMENT_LEFT,-1,19,tint)
+			draw_line(p+Vector2(-305,-260),p+Vector2(-110,-310),tint,6)
+		elif op.kind=="fall" and not op.released:
+			draw_line(p+Vector2(0,-650),p+Vector2(0,-520),Color("9ca4ae"),8)
+		elif op.kind=="cargo" and op.dead.has(str(op.get("primary",""))):
+			var q: Vector2=op.last
+			draw_rect(Rect2(q-Vector2(28,20),Vector2(56,40)),Color("33434d"))
+			draw_arc(q,54.0+sin(time*4.0)*7.0,0,TAU,32,GOLD,4)
+
 func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	draw_field_sites(render_world_bounds())
 	if not completed_missions.has(0):
 		var trace: Vector2=home_trace_point()
 		if render_world_bounds().grow(120.0).has_point(trace):
@@ -1680,6 +2137,17 @@ func _draw() -> void:
 			draw_line(at-direction*15.0,at+direction*8.0,Color("e4c88e"),3)
 			draw_circle(at,5,Color("e4c88e"))
 			draw_string(ThemeDB.fallback_font,at+Vector2(-36,-12),"%d u"%roundi(pos.distance_to(target)),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("e4c88e"))
+	if not finished:
+		var focus: int=field_focus()
+		if focus>=0:
+			var q: Vector2=sd_world_to_screen(field_focus_point(focus))
+			var screen: Vector2=screen_size()
+			var margin: Rect2=Rect2(Vector2(42,120),Vector2(maxf(1.0,screen.x-84),maxf(1.0,screen.y-240)))
+			var at: Vector2=q.clamp(margin.position,margin.end)
+			draw_arc(at,13.0,0,TAU,24,Color("86c4cc"),3)
+			if not margin.has_point(q):
+				draw_line(at,at+(q-at).normalized()*13.0,Color("86c4cc"),3)
+			draw_string(ThemeDB.fallback_font,at+Vector2(-32,-20),"ATIVIDADE",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("86c4cc"))
 	if story_left>0.0 and not finished:
 		var s: Vector2=screen_size()
 		draw_rect(Rect2(s.x*0.15,s.y*0.69,s.x*0.70,43),Color(0.03,0.06,0.09,0.80))
