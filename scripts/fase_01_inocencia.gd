@@ -180,7 +180,9 @@ const FIELD_SITES = [
 	[623000,"horde","Reforcos do Colosso","A horda de apoio foi derrotada."],
 	[650000,"horde","Batalha entre os destrocos","A ultima formacao de apoio caiu."],
 	[618000,"balance","Plataforma deslocada","A plataforma revelou uma abertura."],
-	[663000,"circuit","Alimentacao do terminal final","O terminal auxiliar recuperou energia."]
+	[663000,"circuit","Alimentacao do terminal final","O terminal auxiliar recuperou energia."],
+	[244000,"cache","Manifesto no posto ferroviario","A remessa foi registrada com o nome de Charlie."],
+	[369000,"trace","Projetos da linha industrial","Os dois projetos mostram adaptacoes especificas para conter Charlie."]
 ]
 const FIELD_FIXED = ["trace","cache","junction","press","fall","balance","flow","circuit"]
 const PHYSICAL_BEATS = [12,13,14,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
@@ -1792,7 +1794,7 @@ func update_fields(dt: float) -> void:
 		if op.result!="active": continue
 		var p: Vector2=op.origin
 		if absf(pos.x-p.x)>5100.0:
-			if op.kind=="cargo" and pos.x>p.x+5100.0:
+			if op.kind=="cargo" and pos.x>p.x+5100.0 and not op.dead.has(str(op.get("primary",""))):
 				var carrier=get_actor(str(op.get("primary","")))
 				if carrier!=null: carrier.alive=false
 				field_complete(op,"escaped")
@@ -1915,7 +1917,8 @@ func update_horde(op: Dictionary,dt: float) -> void:
 			radius=27.0
 		var q: Vector2=encounter_point(preferred,radius)
 		if not encounter_clear(q,radius): break
-		var e=field_actor(i,op,"%s_%d_%d"%[role,wave,slot],q,hp,radius)
+		var e=add_actor(q,3,"field_%d_%s_%d_%d"%[i,role,wave,slot],hp,radius,5500.0)
+		op.roles.append(e.role)
 		e.phase=float(slot)*TAU/float(op.budget)
 		e.attack=1.1+float(slot%5)*0.28
 		op.spawned=int(op.spawned)+1
@@ -1935,12 +1938,13 @@ func update_field_puzzle(key: String,op: Dictionary,dt: float) -> void:
 			op.left=left
 			op.right=right
 			var open: bool=right>left or not mark_alive(key+"_latch")
-			op.height=move_toward(float(op.height),650.0 if open else 0.0,380.0*dt)
+			if open: op["unlocked"]=true
+			op.height=move_toward(float(op.height),650.0 if op.get("unlocked",false) else 0.0,380.0*dt)
 			var rect: Rect2=gate.rect
 			rect.position.y=p.y-300.0-float(op.height)
 			gate.rect=rect
 			gate.alive=float(op.height)<540.0
-			if open and not gate.alive and pos.distance_to(p+Vector2(620,0))<150.0:
+			if op.get("unlocked",false) and not gate.alive and pos.distance_to(p+Vector2(620,0))<150.0:
 				op.last=pos
 				field_complete(op)
 		"flow":
@@ -1953,8 +1957,9 @@ func update_field_puzzle(key: String,op: Dictionary,dt: float) -> void:
 				levels[1]=float(levels[1])+volume
 			if op.open[2]: levels[1]=maxf(0.0,float(levels[1])-0.4*dt)
 			var safe: bool=op.open[0] and float(levels[0])<0.35 and float(levels[1])<0.32
-			gate.alive=not safe
-			if safe and pos.distance_to(p+Vector2(625,0))<155.0:
+			if safe: op["unlocked"]=true
+			gate.alive=not op.get("unlocked",false)
+			if not gate.alive and pos.distance_to(p+Vector2(625,0))<155.0:
 				op.last=pos
 				field_complete(op)
 		"circuit":
@@ -1963,7 +1968,8 @@ func update_field_puzzle(key: String,op: Dictionary,dt: float) -> void:
 				op.on[j]=not disconnected(key+"_link%d"%j)
 				if op.on[j]: demand+=int(op.costs[j])
 			var safe: bool=demand<=int(op.supply) and op.on[1] and op.on[2]
-			gate.alive=not safe and mark_alive(key+"_emergency")
+			if safe or not mark_alive(key+"_emergency"): op["unlocked"]=true
+			gate.alive=not op.get("unlocked",false)
 			if not gate.alive and pos.distance_to(p+Vector2(610,0))<155.0:
 				op.last=pos
 				field_complete(op)
@@ -1996,7 +2002,7 @@ func update_field_duel(op: Dictionary,dt: float) -> void:
 	if old.distance_to(e.pos)<0.5: op.run=0.0
 
 func field_focus() -> int:
-	var best: float=3000.0
+	var best: float=4400.0
 	var result: int=-1
 	for i in range(FIELD_SITES.size()):
 		var spec: Array=FIELD_SITES[i]
@@ -2283,7 +2289,7 @@ func draw_field_sites(visible: Rect2) -> void:
 		var op: Dictionary=operations.get(key,{})
 		if op.is_empty() or op.result not in ["unvisited","active"]: continue
 		var p: Vector2=op.origin
-		if not visible.grow(500.0).has_point(p): continue
+		if not visible.grow(500.0).has_point(p) and not (op.kind=="cargo" and visible.grow(500.0).has_point(Vector2(op.last))): continue
 		var tint:=Color("86c4cc")
 		if op.kind=="balance":
 			var angle: float=clampf((float(op.left)-float(op.right))*0.11,-0.25,0.25)
