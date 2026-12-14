@@ -485,7 +485,9 @@ func event_at(i: int) -> Vector2:
 func encounter_point(preferred: Vector2, radius: float=35.0) -> Vector2:
 	# Use the actual flight lane and the real screen bounds. In open air,
 	# meeting a machine is possible at any altitude, not just near the floor.
-	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size()).intersection(Rect2(cam,PRESENTATION_REF))
+	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size())
+	var reference: Rect2=view.intersection(Rect2(cam,PRESENTATION_REF))
+	if reference.size.x>radius*2.0+100.0 and reference.size.y>radius*2.0+80.0: view=reference
 	var low: Vector2=view.position+Vector2.ONE*(radius+30.0)
 	var high: Vector2=view.end-Vector2.ONE*(radius+30.0)
 	if high.x<low.x or high.y<low.y: return pos+Vector2(220,0)
@@ -508,8 +510,8 @@ func beat_ready(i: int, before: Vector2) -> bool:
 	var x: float=float(CUES[i][0])
 	if i in PHYSICAL_BEATS:
 		var p: Vector2=event_at(i)
-		if i in [16,17,18]:
-			if not train_started or train_x<x-900.0: return false
+		if i in [15,16,17,18] and train_started:
+			if i!=15 and train_x<x-900.0: return false
 			p=Vector2(train_x,train_y(train_x)-220.0)
 		if i==39 and not boss_won: return false
 		var view: Rect2=Rect2(presentation_origin(),presentation_visible_size()).grow(220.0)
@@ -838,7 +840,7 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 				if op.kind=="relay": alert_level=maxi(0,alert_level-1)
 				if op.kind=="convoy" or op.kind=="assembly":
 					impact_area(e.pos,140.0,70.0,e)
-					if op.kind=="assembly": factory_produced=mini(6,factory_produced+1)
+					if op.kind=="assembly": factory_produced=maxi(0,factory_produced-1)
 				if op.kind=="recovery": say("A unidade avariada nao sera recuperada.",2.0)
 	if was and not e.alive and family(e,"machine_"):
 		var id: String=e.role.trim_prefix("machine_")
@@ -1176,7 +1178,20 @@ func update_route_operations(dt: float) -> void:
 		var op: Dictionary=operations[key]
 		if op.result!="pending": continue
 		var q: Vector2=op.origin
-		if absf(q.x-pos.x)>4400.0: continue
+		if absf(q.x-pos.x)>4400.0:
+			# The operation does not wait for Charlie to return. Only its lightweight
+			# result is advanced outside the active collision window.
+			if pos.x>q.x+4400.0:
+				match str(op.kind):
+					"relay":
+						op.result="transmitted"
+						alert_level=mini(8,alert_level+1)
+					"survey": op.result="observed"
+					"convoy","assembly":
+						op.result="bypassed"
+						alert_level=mini(8,alert_level+1)
+					_: pass
+			continue
 		op.clock=float(op.clock)+dt
 		var a=get_actor(str(op.primary))
 		match str(op.kind):
@@ -1270,6 +1285,7 @@ func advance_stage(dt: float) -> void:
 	if not product_ready: return
 	act=zone(pos.x)
 	stream(chunk_index(pos.x))
+	if act==3 and not train_started: start_train()
 	for i in range(CUES.size()):
 		if not seen_events.has(i) and beat_ready(i,player_before_tick):
 			activate(i)
