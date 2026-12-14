@@ -64,15 +64,11 @@ var known_secrets: Dictionary = {}
 var operations: Dictionary = {}
 var components: Dictionary = {}
 var boss_state: Dictionary = {}
-var history: Array = []
-var watch_position: Vector2 = Vector2.ZERO
 var watch_phase: int = 0
 var train_x: float = 207800.0
 var train_started: bool = false
 var train_parts: Array[Dictionary] = []
-var train_spawned: Dictionary = {}
 var train_speed: float = 1780.0
-var train_last: float = 0.0
 var alert_level: int = 0
 var factory_clock: float = 0.0
 var factory_produced: int = 0
@@ -82,7 +78,6 @@ var boss_won: bool = false
 var record_read: bool = false
 var story_text: String = ""
 var story_left: float = 0.0
-var checkpoint_x: float = 0.0
 var actor_counter: int = 0
 var saved_state: Dictionary = {}
 var chapter_music: AudioStreamPlayer
@@ -268,13 +263,13 @@ func build_feature(a: Array, i: int) -> void:
 			add_geo(a,Rect2(p+Vector2(-350,-450),Vector2(95,900)),2,true)
 			add_geo(a,Rect2(p+Vector2(400,400),Vector2(620,95)),2,true)
 
-func stream(center: int) -> void:
+func stream(center: int, force: bool=false) -> void:
 	if stream_guard: return
 	stream_guard=true
 	var desired: Dictionary={}
 	for c in range(maxi(0,center-1),mini(CHUNK_COUNT-1,center+2)+1):
 		desired[c]=true
-	if loaded==desired:
+	if loaded==desired and not force:
 		stream_guard=false
 		return
 	var held_ref: Dictionary={}
@@ -307,7 +302,9 @@ func stream(center: int) -> void:
 	for c in desired:
 		walls.append_array(chunk_walls[c])
 		enemies.append_array(chunk_actors[c])
-	if train_started and zone(pos.x)==3: walls.append_array(train_parts)
+	if train_started and zone(pos.x)==3:
+		for w in train_parts:
+			if not w.get("detached",false): walls.append(w)
 	if held!=null and held.alive and not enemies.has(held): enemies.append(held)
 	held_wall=-1
 	if not held_ref.is_empty():
@@ -338,13 +335,10 @@ func reset() -> void:
 	operations.clear()
 	components.clear()
 	boss_state.clear()
-	history.clear()
 	train_parts.clear()
-	train_spawned.clear()
 	watch_phase=0
 	train_x=207800.0
 	train_started=false
-	train_last=0.0
 	alert_level=0
 	factory_clock=0.0
 	factory_produced=0
@@ -353,13 +347,12 @@ func reset() -> void:
 	boss_won=false
 	record_read=false
 	story_left=0.0
-	checkpoint_x=0.0
 	actor_counter=0
-	watch_position=point(5200.0,-200.0)
 	pos=Vector2(850.0,terrain_y(850.0)-930.0)
 	stream(0)
 	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
 	product_ready=true
+	add_actor(Vector2(4350.0,terrain_y(4350.0)-800.0),3,"watcher",65,23,26000.0)
 	say("CHARLIE HAD SCHOOL | A INOCENCIA",5.0)
 	save_checkpoint()
 
@@ -430,13 +423,15 @@ func activate(i: int) -> void:
 	seen_events[i]=true
 	var kind: String=str(CUES[i][1])
 	var p: Vector2=event_at(i)
+	if kind not in ["home","watch","exit_home","flight","street","canopy","trail","descent","archive","truth","triangulate","floodgate","hydraulic","power","chronology","assembly","press","slide","factory_failure","transform","train_start","train_fight","cargo","bridge","rail_boss","boss","wake"]:
+		p.y=clampf(pos.y,ceiling_y(p.x)+250.0,terrain_y(p.x)-200.0)
 	say(str(CUES[i][2]))
 	match kind:
 		"home","exit_home","flight","street","canopy","trail","descent","archive","truth":
 			pass
 		"watch":
 			watch_phase=1
-			add_actor(point(6500.0,-300),3,"watcher",65,23,22000)
+			say("Charlie: O que era aquilo?",3.0)
 		"network":
 			for j in range(3): add_actor(p+Vector2(float(j)*200,-float(j%2)*250),0,"relay_%d"%j,85)
 			operations["network"]={"p":p,"sent":false,"time":0.0}
@@ -511,7 +506,6 @@ func start_train() -> void:
 	if train_started: return
 	train_started=true
 	train_x=maxf(207800.0,pos.x+900.0)
-	train_last=train_x
 	for j in range(5):
 		var q: Vector2=Vector2(train_x-float(j)*620.0,train_y(train_x))
 		var w: Dictionary=wall(Rect2(q+Vector2(-280,-75),Vector2(560,75)),2,false,false,"train_floor_%d"%j)
@@ -522,8 +516,7 @@ func start_train() -> void:
 		train_parts.append(end)
 		var cargo: Dictionary=wall(Rect2(q+Vector2(40,-155),Vector2(100,80)),1,false,true,"train_cargo_%d"%j)
 		train_parts.append(cargo)
-	loaded.clear()
-	stream(chunk_index(pos.x))
+	stream(chunk_index(pos.x),true)
 
 func train_y(x: float) -> float:
 	return flight_y(x)+220.0
@@ -535,7 +528,14 @@ func update_train(dt: float) -> void:
 	var dx: float=train_x-old
 	for j in range(train_parts.size()):
 		var w: Dictionary=train_parts[j]
-		if not w.alive or w.flying: continue
+		if not w.alive or w.get("detached",false): continue
+		if w.flying and w.movable:
+			w["detached"]=true
+			var dest: int=chunk_index(w.rect.get_center().x)
+			make_chunk(dest)
+			chunk_walls[dest].append(w)
+			continue
+		if w.flying: continue
 		var q: Rect2=w.rect
 		var old_rect: Rect2=q
 		var wagon: int=floori(float(j)/4.0)
@@ -555,7 +555,6 @@ func update_train(dt: float) -> void:
 		if e.alive and (family(e,"train_guard") or family(e,"cargo_awake")):
 			e.region.position.x+=dx
 			e.pos.x+=dx
-	train_last=train_x
 
 func spawn_machine(id: String,p: Vector2,r: float,hp: float,parts: Array) -> void:
 	if boss_state.has(id): return
@@ -573,7 +572,7 @@ func spawn_machine(id: String,p: Vector2,r: float,hp: float,parts: Array) -> voi
 	boss_state[id]=state
 
 func start_boss() -> void:
-	var p: Vector2=event_at(36)
+	var p: Vector2=point(maxf(float(CUES[36][0])+650.0,pos.x+620.0),-180.0)
 	spawn_machine("colossus",p,220.0,1550.0,["arm_left","arm_right","drive","shield","core"])
 	stage=5
 	save_checkpoint()
@@ -616,7 +615,13 @@ func nearest_role(e,role: String):
 	return target
 
 func enemy_motion_goal(e) -> Vector2:
-	if family(e,"watcher") or family(e,"transport"):
+	if family(e,"watcher"):
+		if watch_phase==0 and pos.distance_to(e.pos)>1100.0: return Vector2.ZERO
+		if watch_phase==0:
+			watch_phase=1
+			say("Charlie: O que e aquilo?",3.0)
+		return (Vector2(e.region.end.x-100.0,flight_y(e.pos.x)-250.0)-e.pos).limit_length(1450.0)
+	if family(e,"transport"):
 		return (Vector2(e.region.end.x-100.0,flight_y(e.pos.x)-250.0)-e.pos).limit_length(1450.0)
 	if family(e,"relay_"):
 		var target: Vector2=Vector2(e.region.end.x-180.0,flight_y(e.pos.x)-280.0)
@@ -673,6 +678,11 @@ func update_enemies(dt: float) -> void:
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
 	var was: bool=e.alive
 	super.hurt(e,amount,impulse,from_laser,source)
+	if was and not e.alive and family(e,"machine_"):
+		var id: String=e.role.trim_prefix("machine_")
+		if boss_state.has(id):
+			boss_state[id]["destroyed"]=true
+			boss_state[id]["last"]=e.pos
 	if was and not e.alive and components.has(e.role):
 		components[e.role].destroyed=true
 		var b: Dictionary=boss_state[components[e.role].owner]
@@ -700,8 +710,8 @@ func update_machines(dt: float) -> void:
 		if b.dead: continue
 		var e=get_actor(str(b.role))
 		if e==null:
-			# Missing outside streamed area is not a defeat.
-			if not loaded.has(chunk_index(Vector2(b.last).x)): continue
+			# Only a real death event may conclude a machine encounter.
+			if not b.get("destroyed",false): continue
 			b.dead=true
 			for part in b.parts:
 				var a=get_actor(str(part))
@@ -730,12 +740,20 @@ func update_machines(dt: float) -> void:
 		var near: bool=e.pos.distance_to(pos)<3600.0
 		if not near: continue
 		var speed: float=(480.0 if id=="colossus" else 550.0)*maxf(0.36,float(live)/float(b.parts.size()))
-		if id=="rail": speed=1200.0 if live>1 else 490.0
+		if id=="rail": speed=1200.0 if part_alive(id,"drive") else 490.0
+		if id=="spider": speed=820.0 if part_alive(id,"leg_a") and part_alive(id,"leg_b") else 290.0
+		if id=="colossus" and not part_alive(id,"drive"): speed*=0.44
 		if e.stun>0.0: speed*=0.35
 		var desired: Vector2=(pos+Vector2.from_angle(time*0.8)*260.0-e.pos).limit_length(speed)
 		if id=="spider":
-			var target_y: float=terrain_y(e.pos.x)-e.radius-30.0
+			var floor: float=terrain_y(e.pos.x)-e.radius-30.0
+			var target_y: float=floor if not part_alive(id,"leg_a") or sin(time*0.7)>0.0 else minf(floor,flight_y(e.pos.x)-430.0)
 			desired=Vector2(clampf(pos.x-e.pos.x,-speed,speed),clampf(target_y-e.pos.y,-speed,speed))
+		elif id=="rail" and train_started and part_alive(id,"clamp") and absf(train_x-e.pos.x)<3500.0 and int(b.phase)%2==0:
+			desired=(Vector2(train_x-200.0,train_y(train_x)-420.0)-e.pos).limit_length(speed)
+		elif id=="jailer" and part_alive(id,"field"):
+			var radial: Vector2=(pos-e.pos).normalized()
+			desired=(pos-radial*340.0-e.pos).limit_length(speed)
 		if float(b.run)>0.0:
 			b.run=maxf(0.0,float(b.run)-dt)
 			desired=Vector2(b.aim)*1900.0
@@ -749,6 +767,11 @@ func update_machines(dt: float) -> void:
 			if float(b.wind)<=0.0:
 				match str(b.attack):
 					"ram": b.run=0.55
+					"clamp":
+						var tip: Vector2=e.pos+Vector2(b.aim)*450.0
+						for w in train_parts:
+							if w.alive and not w.get("detached",false) and w.rect.grow(220.0).has_point(tip): break_wall(w,Vector2(b.aim),1300.0,false)
+						impact_area(tip,220.0,125.0,e)
 					"field":
 						if pos.distance_to(e.pos)<520.0 and not dash_travel_protected: damage_player(17.0,"hazard",e.pos,pos)
 						ring(e.pos,520.0,BLUE)
@@ -761,13 +784,32 @@ func update_machines(dt: float) -> void:
 		else:
 			b.cooldown=maxf(0.0,float(b.cooldown)-dt)
 			if float(b.cooldown)<=0.0 and e.pos.distance_to(pos)<1200.0 and presentation_attack_visible(e.pos):
-				var attacks: Array=["ram","slam"]
-				if id in ["jailer","colossus"] and live>=2: attacks.append("field")
-				if id=="colossus" and live>=3: attacks.append("beam")
+				var attacks: Array=[]
+				match str(id):
+					"spider":
+						attacks=["slam"]
+						if part_alive(id,"leg_a") and part_alive(id,"leg_b"): attacks.append("ram")
+					"rail":
+						attacks=["ram"]
+						if part_alive(id,"clamp"): attacks.append("clamp")
+					"jailer":
+						attacks=["slam"]
+						if part_alive(id,"field"): attacks.append("field")
+						if part_alive(id,"relay"): attacks.append("beam")
+					"colossus":
+						if part_alive(id,"drive"): attacks.append("ram")
+						if part_alive(id,"arm_left") or part_alive(id,"arm_right"): attacks.append("slam")
+						if part_alive(id,"shield"): attacks.append("field")
+						if part_alive(id,"core"): attacks.append("beam")
+				if attacks.is_empty(): attacks.append("slam")
 				b.attack=attacks[int(b.phase)%attacks.size()]
 				b.phase=float(b.phase)+1.0
 				b.aim=(pos-e.pos).normalized()
 				b.wind=1.05 if b.attack=="slam" else 0.85
+
+func part_alive(id: String,part: String) -> bool:
+	var data: Dictionary=components.get("part_"+id+"_"+part,{})
+	return not data.is_empty() and not bool(data.destroyed)
 
 func mark_alive(name: String) -> bool:
 	return marks.has(name) and bool(marks[name].alive)
@@ -906,7 +948,7 @@ func update_story(dt: float) -> void:
 	for i in range(SECRET_X.size()):
 		if known_secrets.has(i): continue
 		var p: Vector2=point(float(SECRET_X[i]),-500.0 if i!=0 else -360.0)
-		if pos.distance_to(p)<120.0 and not mark_alive("secret_cover_%d"%i):
+		if marks.has("secret_cover_%d"%i) and pos.distance_to(p)<120.0 and not mark_alive("secret_cover_%d"%i):
 			known_secrets[i]=true
 			discovered["secret_%d"%i]=true
 			say(SECRET_TEXT[i],5.0)
@@ -916,6 +958,11 @@ func update_story(dt: float) -> void:
 		if pos.y>flood_height and not dash_travel_protected and fmod(time,1.5)<dt:
 			damage_player(7.0,"hazard",Vector2(pos.x,flood_height),pos)
 
+func _physics_process(dt: float) -> void:
+	if product_ready and not presentation_open and death_timer<0.0 and not finished:
+		update_train(sd_world_dt(dt))
+	super._physics_process(dt)
+
 func advance_stage(dt: float) -> void:
 	if not product_ready: return
 	act=zone(pos.x)
@@ -924,13 +971,11 @@ func advance_stage(dt: float) -> void:
 		var x: float=float(CUES[i][0])
 		if not seen_events.has(i) and (absf(pos.x-x)<1550.0 or (player_before_tick.x<x and pos.x>=x)):
 			activate(i)
-	update_train(dt)
 	update_mechanisms(dt)
 	update_machines(dt)
 	update_story(dt)
 	if act>max_act:
 		max_act=act
-		checkpoint_x=pos.x
 		save_checkpoint()
 	if boss_won and pos.x>=667900.0 and not record_read:
 		record_read=true
