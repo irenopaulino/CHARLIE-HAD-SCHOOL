@@ -28,6 +28,8 @@ var lock_mask: int=0
 var lock_contact: int=-1
 var clue_a: bool=false
 var clue_b: bool=false
+var wrong_attempts: int=0
+var reported_records: Dictionary={}
 var lock_open: bool=false
 var boss_started: bool=false
 var boss_won: bool=false
@@ -72,6 +74,8 @@ func reset() -> void:
 	lock_contact=-1
 	clue_a=false
 	clue_b=false
+	wrong_attempts=0
+	reported_records.clear()
 	lock_open=false
 	boss_started=false
 	boss_won=false
@@ -275,6 +279,11 @@ func advance_stage(dt: float) -> void:
 	opening_clock+=dt
 	alert_flash=maxf(0,alert_flash-dt)
 	update_discoveries(dt)
+	for record in discovered:
+		if not reported_records.has(record):
+			reported_records[record]=true
+			var messages: Dictionary={"security_record":"ORDEM INTERNA: NENHUM SUJEITO DEVE SAIR","foundry_record":"A FABRICA OPERAVA PARA CONTER CHARLIE","identity_record":"SUJEITO 07: ORIGEM CLASSIFICADA"}
+			announce(str(messages.get(record,"REGISTRO RECUPERADO")))
 	if music_player!=null:
 		music_target=-15.0 if boss_started or boss_won else (-18.0 if count_role("atrium")>0 or chapter==1 else -25.0)
 		music_player.volume_db=move_toward(music_player.volume_db,music_target,dt*5.0)
@@ -361,16 +370,16 @@ func advance_stage(dt: float) -> void:
 			cue(pos,"DUTO DE SERVICO" if foundry_route=="lower" else "PASSARELA DE MANUTENCAO",Color("91ddcf"))
 		if entered("archive",Rect2(10040,180,3160,2320)):
 			next_chapter(4,"ARQUIVOS | DESCUBRA O QUE ELES ESCONDEM")
-			if foundry_route=="upper":
+			if foundry_route=="upper" and not discovered.has("security_record"):
 				burst_group(Vector2(10450,730),3,"archive_patrol",Rect2(10040,180,900,950))
 				save_checkpoint()
 	if chapter==4:
 		if pos.distance_to(CLUE_A)<100 and not clue_a:
 			clue_a=true
-			cue(CLUE_A,"REGISTRO A: A E D OPOSTOS | A DESLIGADO",Color("91ddcf"))
+			cue(CLUE_A,"REGISTROS DOS SETORES A E B",Color("91ddcf"))
 		if pos.distance_to(CLUE_B)<100 and not clue_b:
 			clue_b=true
-			cue(CLUE_B,"REGISTRO B: B E C ESTAO LIGADOS",Color("91ddcf"))
+			cue(CLUE_B,"REGISTROS DOS SETORES C E D",Color("91ddcf"))
 		update_archive_lock()
 		if lock_open and entered("boss_approach",Rect2(13400,180,380,2320)):
 			next_chapter(5,"A CENTRAL | O GUARDIAO DESPERTOU")
@@ -422,16 +431,23 @@ func update_archive_lock() -> void:
 	for i in range(LOCK_PADS.size()):
 		if pos.distance_to(LOCK_PADS[i])<60: contact=i
 	if contact>=0 and contact!=lock_contact:
-		lock_mask=lock_mask^(1<<contact)
-		ring(LOCK_PADS[contact],80,Color("8ddac5"))
-		play_feedback(3,-15)
+		lock_mask=1<<contact
+		# Logs: A says B or D; B says not C; C says A; D says not D.
+		# Truth counts for suspects A/B/C/D: 3,3,1,2. Exactly two statements are true.
+		var truth_count: int=0
+		if contact in [1,3]: truth_count+=1
+		if contact!=2: truth_count+=1
+		if contact==0: truth_count+=1
+		if contact!=3: truth_count+=1
+		if truth_count==2:
+			lock_open=true
+			set_gate("archive",false)
+			cue(Vector2(13340,1330),"ORDEM FALSA: SETOR D | ACESSO RESTAURADO",Color("8ddac5"))
+			save_checkpoint()
+		else:
+			wrong_attempts+=1
+			cue(LOCK_PADS[contact],"INCONSISTENCIA: %d DECLARACOES VERDADEIRAS"%truth_count,Color("ff9676"))
 	lock_contact=contact
-	# Exactly three on, A and D opposite, B and C on, A is the emergency-off circuit.
-	if lock_mask==14:
-		lock_open=true
-		set_gate("archive",false)
-		cue(Vector2(13340,1330),"CIRCUITO RESTAURADO",Color("8ddac5"))
-		save_checkpoint()
 
 func boss_zone() -> Rect2:
 	return BOSS_HALL
@@ -458,6 +474,10 @@ func start_boss() -> void:
 		boss.attack=1.5
 	var supply: int=boss_supply_index()
 	if supply>=0: walls[supply].alive=true
+	if alarm_sent:
+		burst_group(Vector2(16100,420),4,"boss_backup",BOSS_HALL)
+	if discovered.has("identity_record"):
+		health=HEALTH_MAX
 	save_checkpoint()
 	cue(boss_spawn_position(),"COLOSSO | O ULTIMO GUARDIAO",Color("ff9874"))
 
@@ -584,7 +604,7 @@ func objective_detail() -> String:
 	return ""
 
 func objective_hint() -> String:
-	if chapter==4: return "Procure os registros nos dois niveis"
+	if chapter==4: return "Duas declaracoes sao verdadeiras"
 	return ""
 
 func objective_target() -> Vector2:
@@ -604,7 +624,7 @@ func map_region() -> Rect2:
 func save_checkpoint() -> void:
 	super.save_checkpoint()
 	if not product_ready: return
-	checkpoint["adventure"]={"chapter":chapter,"seen":seen.duplicate(true),"upper":route_upper,"alarm":alarm_sent,"mask":lock_mask,"a":clue_a,"b":clue_b,"open":lock_open,"boss":boss_started,"won":boss_won,"layers":boss_layers_seen,"front":collapse_front,"piston":piston_clock,"courier_wp":courier_waypoint,"foundry_route":foundry_route,"bridge_open":bridge_open,"giant_active":giant_active,"giant_clock":giant_clock}
+	checkpoint["adventure"]={"chapter":chapter,"seen":seen.duplicate(true),"upper":route_upper,"alarm":alarm_sent,"mask":lock_mask,"a":clue_a,"b":clue_b,"open":lock_open,"boss":boss_started,"won":boss_won,"layers":boss_layers_seen,"front":collapse_front,"piston":piston_clock,"courier_wp":courier_waypoint,"foundry_route":foundry_route,"bridge_open":bridge_open,"giant_active":giant_active,"giant_clock":giant_clock,"wrong_attempts":wrong_attempts,"reported_records":reported_records.duplicate(true)}
 
 func restore_checkpoint() -> void:
 	if checkpoint.has("adventure"):
@@ -627,6 +647,8 @@ func restore_checkpoint() -> void:
 		bridge_open=bool(d.get("bridge_open",false))
 		giant_active=bool(d.get("giant_active",false))
 		giant_clock=float(d.get("giant_clock",0))
+		wrong_attempts=int(d.get("wrong_attempts",0))
+		reported_records=d.get("reported_records",{}).duplicate(true)
 		lock_contact=-1
 		boss_charge_left=0
 	super.restore_checkpoint()
@@ -655,13 +677,13 @@ func update_giant(dt: float) -> void:
 func inscription(at: Vector2, value: String, hue: Color, size: int=25) -> void:
 	draw_string(ThemeDB.fallback_font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,hue)
 
-func panel(at: Vector2, width: float, lines: Array[String], hue: Color) -> void:
+func panel(at: Vector2, width: float, lines: Array, hue: Color) -> void:
 	var height: float=45+float(lines.size())*35.0
 	draw_rect(Rect2(at,Vector2(width,height)),Color("14212d"))
 	draw_rect(Rect2(at,Vector2(width,height)),hue.darkened(0.38),false,3)
 	draw_rect(Rect2(at,Vector2(7,height)),hue)
 	for i in range(lines.size()):
-		inscription(at+Vector2(22,38+float(i)*35),lines[i],hue if i==0 else Color("d3e3e8"),25 if i==0 else 22)
+		inscription(at+Vector2(22,38+float(i)*35),str(lines[i]),hue if i==0 else Color("d3e3e8"),25 if i==0 else 22)
 
 func draw_environment_backdrop(visible: Rect2) -> void:
 	for i in range(ZONES.size()):
@@ -737,9 +759,9 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 					draw_rect(Rect2(x,1480,315,620),Color("192c35"))
 					for j in range(5):
 						draw_rect(Rect2(x+18,1510+j*105,275,65),Color("35515a"))
-				panel(Vector2(10130,280),530,["REGISTRO A // CONTENCAO","A e D tem estados opostos.","A permanece desligado."],Color("91ddcf"))
-				panel(Vector2(11940,2080),610,["REGISTRO B // MANUTENCAO","B e C permanecem ligados.","Tres circuitos devem estar ativos."],Color("91ddcf"))
-				panel(Vector2(11020,660),720,["QUADRO DE ACESSO","Reconstrua o estado dos circuitos.","O registro completo esta em dois niveis."],Color("a6cbc9"))
+				panel(Vector2(10130,280),530,["GRAVACOES A / B","A: a ordem veio de B ou D.","B: a ordem nao veio de C."],Color("91ddcf"))
+				panel(Vector2(11940,2080),610,["GRAVACOES C / D","C: a ordem veio de A.","D: a ordem nao veio de D."],Color("91ddcf"))
+				panel(Vector2(11020,660),720,["QUAL SETOR EMITIU A ORDEM FALSA?","Somente DUAS declaracoes sao verdadeiras.","Consulte as quatro gravacoes. Escolha o setor."],Color("a6cbc9"))
 				for j in range(4):
 					var p: Vector2=LOCK_PADS[j]
 					var active: bool=(lock_mask&(1<<j))!=0
