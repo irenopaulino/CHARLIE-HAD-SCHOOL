@@ -281,7 +281,7 @@ func advance_stage(dt: float) -> void:
 	if chapter==0:
 		if not walls[containment_id].alive:
 			chapter=1
-		announce("ALARME | A CONTENCAO FOI ROMPIDA")
+			announce("ALARME | A CONTENCAO FOI ROMPIDA")
 			var zone:=Rect2(1000,200,3020,2300)
 			burst_group(Vector2(1280,1290),4,"pursuer",zone)
 			actor(Vector2(2010,480),3,"courier",zone)
@@ -358,12 +358,16 @@ func advance_stage(dt: float) -> void:
 			cue(Vector2(9350,2010),"PRESSAO ALIVIADA | ROTA INFERIOR ABERTA",Color("91ddcf"))
 		if foundry_route=="" and pos.x>9430:
 			foundry_route="lower" if pos.y>1700 else "upper"
+			cue(pos,"DUTO DE SERVICO" if foundry_route=="lower" else "PASSARELA DE MANUTENCAO",Color("91ddcf"))
 		if entered("archive",Rect2(10040,180,3160,2320)):
 			next_chapter(4,"ARQUIVOS | DESCUBRA O QUE ELES ESCONDEM")
+			if foundry_route=="upper":
+				burst_group(Vector2(10450,730),3,"archive_patrol",Rect2(10040,180,900,950))
+				save_checkpoint()
 	if chapter==4:
 		if pos.distance_to(CLUE_A)<100 and not clue_a:
 			clue_a=true
-			cue(CLUE_A,"REGISTRO A: A E D TEM ESTADOS OPOSTOS",Color("91ddcf"))
+			cue(CLUE_A,"REGISTRO A: A E D OPOSTOS | A DESLIGADO",Color("91ddcf"))
 		if pos.distance_to(CLUE_B)<100 and not clue_b:
 			clue_b=true
 			cue(CLUE_B,"REGISTRO B: B E C ESTAO LIGADOS",Color("91ddcf"))
@@ -645,3 +649,190 @@ func update_giant(dt: float) -> void:
 		for ally in enemies:
 			if ally!=giant and ally.alive and ally.pos.distance_to(giant.pos)<310:
 				ally.vel+=Vector2.UP*170
+
+# Production art layers: world-space silhouettes, sector-specific architecture,
+# state-dependent lighting, and functional visual cues. No debug grid.
+func inscription(at: Vector2, value: String, hue: Color, size: int=25) -> void:
+	draw_string(ThemeDB.fallback_font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,hue)
+
+func panel(at: Vector2, width: float, lines: Array[String], hue: Color) -> void:
+	var height: float=45+float(lines.size())*35.0
+	draw_rect(Rect2(at,Vector2(width,height)),Color("14212d"))
+	draw_rect(Rect2(at,Vector2(width,height)),hue.darkened(0.38),false,3)
+	draw_rect(Rect2(at,Vector2(7,height)),hue)
+	for i in range(lines.size()):
+		inscription(at+Vector2(22,38+float(i)*35),lines[i],hue if i==0 else Color("d3e3e8"),25 if i==0 else 22)
+
+func draw_environment_backdrop(visible: Rect2) -> void:
+	for i in range(ZONES.size()):
+		var z: Array=ZONES[i]
+		var area:=Rect2(float(z[0]),0,float(z[1]),GROUND)
+		if not area.intersects(visible): continue
+		var hue:=Color(str(z[3]))
+		draw_rect(area,hue.darkened(0.5))
+		# Wide shapes read as rooms instead of repeated debug cells.
+		for band in range(5):
+			var fraction: float=float(band)/5.0
+			draw_rect(Rect2(area.position.x,area.position.y+GROUND*fraction,area.size.x,GROUND/5.0+1),hue.darkened(0.49-fraction*0.20))
+		var x0: int=int(area.position.x)
+		var end: int=int(area.end.x)
+		match i:
+			0:
+				for x in range(x0+160,end,440):
+					draw_rect(Rect2(x,300,350,740),Color("10212d"))
+					draw_rect(Rect2(x+20,320,310,700),Color("396274"),false,12)
+					draw_circle(Vector2(x+175,670),130,Color("203d4f"))
+					draw_arc(Vector2(x+175,670),130,0,TAU,40,Color("608b9b"),9)
+				draw_rect(Rect2(80,1200,820,600),Color("203343"))
+				draw_rect(Rect2(120,1260,740,470),Color("53707f"),false,10)
+				for j in range(5):
+					draw_line(Vector2(150+j*145,1250),Vector2(150+j*145,1760),Color("364f5d"),8)
+				draw_circle(Vector2(370,1510),120,Color(0.27,0.64,0.82,0.10))
+				inscription(Vector2(140,1310),"SUJEITO 07 // CONTENCAO",Color("a1dce6"),30)
+			1:
+				for x in range(x0+50,end,530):
+					draw_colored_polygon(PackedVector2Array([Vector2(x,220),Vector2(x+140,220),Vector2(x+400,GROUND),Vector2(x+260,GROUND)]),hue.lightened(0.10))
+					draw_rect(Rect2(x+110,350,260,210),Color("162632"))
+					draw_rect(Rect2(x+125,370,230,175),Color("476f80"),false,7)
+					for k in range(3): draw_line(Vector2(x+145,405+k*45),Vector2(x+335,405+k*45),Color("2f505d"),5)
+				draw_line(Vector2(1660,680),Vector2(2740,680),Color("79a7ab"),8)
+				draw_line(Vector2(1660,1640),Vector2(2740,1640),Color("b7a179"),8)
+				inscription(Vector2(1840,620),"CONTROLE SUPERIOR",Color("8bd1d9"))
+				inscription(Vector2(1840,1720),"DUTO DE SERVICO",Color("d4b88c"))
+			2:
+				for x in range(x0+120,end,680):
+					draw_rect(Rect2(x,220,130,GROUND-220),hue.lightened(0.14))
+					draw_rect(Rect2(x+180,300,420,820),Color("182332"))
+					draw_arc(Vector2(x+390,600),180,PI,TAU,36,Color("5b7887"),14)
+					for j in range(4):
+						draw_line(Vector2(x+210,430+j*150),Vector2(x+570,430+j*150),Color("2a3d4c"),9)
+				draw_rect(Rect2(4470,1970,2250,220),Color("1b2835"))
+				draw_line(Vector2(4470,1980),Vector2(6720,1980),Color("b46b5c"),6)
+				for j in range(8):
+					draw_colored_polygon(PackedVector2Array([Vector2(4540+j*280,2150),Vector2(4650+j*280,2020),Vector2(4700+j*280,2020),Vector2(4590+j*280,2150)]),Color("74544b"))
+			3:
+				for x in range(x0+100,end,590):
+					draw_rect(Rect2(x,320,420,1850),Color("25262e"))
+					draw_rect(Rect2(x+35,430,350,1470),hue.lightened(0.04))
+					draw_circle(Vector2(x+210,650),150,Color("302d30"))
+					for k in range(8):
+						var angle: float=float(k)*TAU/8.0+time*0.16
+						draw_line(Vector2(x+210,650),Vector2(x+210,650)+Vector2.from_angle(angle)*126,Color("77717a"),12)
+					draw_arc(Vector2(x+210,650),150,0,TAU,36,Color("92736a"),10)
+					draw_line(Vector2(x+60,920),Vector2(x+360,920),Color("a16b4a"),15)
+					draw_line(Vector2(x+360,920),Vector2(x+360,1690),Color("a16b4a"),15)
+					for j in range(4):
+						draw_rect(Rect2(x+60,1200+j*160,120,70),Color("b27548").darkened(float(j)*0.11))
+				var heat: float=0.55+0.15*sin(time*4)
+				draw_rect(Rect2(8170,230,235,135),Color(1,0.48,0.18,heat))
+				draw_line(Vector2(8930,1460),Vector2(9350,1460),Color("72c6a7") if bridge_open else Color("db9354"),9)
+				inscription(Vector2(8620,1375),"ALIVIO DE PRESSAO",Color("e4b184"))
+			4:
+				for x in range(x0+80,end,390):
+					draw_rect(Rect2(x,240,315,800),Color("182b36"))
+					for j in range(6):
+						draw_rect(Rect2(x+20,280+j*112,275,74),Color("31505a"))
+						draw_rect(Rect2(x+35,300+j*112,10,22),Color("77b7a9"))
+						draw_line(Vector2(x+62,318+j*112),Vector2(x+262,318+j*112),Color("57828a"),3)
+					draw_rect(Rect2(x,1480,315,620),Color("192c35"))
+					for j in range(5):
+						draw_rect(Rect2(x+18,1510+j*105,275,65),Color("35515a"))
+				panel(Vector2(10130,280),530,["REGISTRO A // CONTENCAO","A e D tem estados opostos.","A permanece desligado."],Color("91ddcf"))
+				panel(Vector2(11940,2080),610,["REGISTRO B // MANUTENCAO","B e C permanecem ligados.","Tres circuitos devem estar ativos."],Color("91ddcf"))
+				panel(Vector2(11020,660),720,["QUADRO DE ACESSO","Reconstrua o estado dos circuitos.","O registro completo esta em dois niveis."],Color("a6cbc9"))
+				for j in range(4):
+					var p: Vector2=LOCK_PADS[j]
+					var active: bool=(lock_mask&(1<<j))!=0
+					var c: Color=Color("8ce3b5") if active else Color("8499aa")
+					draw_line(p,Vector2(12480,p.y),c.darkened(0.4),6)
+					draw_circle(p,60,Color(c,0.18))
+					draw_arc(p,60,0,TAU,36,c,6)
+					inscription(p+Vector2(-13,12),["A","B","C","D"][j],c,38)
+				inscription(Vector2(12220,1370),"CENTRAL",Color("99c7c7"),33)
+			5:
+				draw_circle(Vector2(15500,1250),850,Color("2a2635"))
+				for j in range(6):
+					draw_arc(Vector2(15500,1250),300+j*100,0,TAU,48,hue.lightened(0.06),9)
+				for x in range(x0+160,end,520):
+					draw_colored_polygon(PackedVector2Array([Vector2(x,200),Vector2(x+90,200),Vector2(x+260,GROUND),Vector2(x+160,GROUND)]),Color("514052"))
+					draw_rect(Rect2(x+105,400,230,68),Color("9a5453"))
+					draw_rect(Rect2(x+135,425,170,18),Color("df9e74"))
+				inscription(Vector2(14200,500),"NUCLEO // PROTOCOLO FINAL",Color("e3a98b"),34)
+			6:
+				draw_rect(Rect2(x0,0,float(z[1]),GROUND),Color("283b55"))
+				draw_circle(Vector2(19050,420),230,Color("e3bf93"))
+				for j in range(13):
+					var x: float=float(x0)+j*260.0
+					var h: float=550+float(posmod(j*7,5))*225.0
+					draw_rect(Rect2(x,GROUND-h,225,h),Color("19283e"))
+					for k in range(4):
+						for row in range(5):
+							draw_rect(Rect2(x+22+k*46,GROUND-h+85+row*120,22,32),Color("52687a"))
+				draw_rect(Rect2(x0,1840,float(z[1]),660),Color("354252"))
+				inscription(Vector2(19200,750),"AMANHECER",Color("f1cda0"),38)
+		inscription(Vector2(area.position.x+150,235),str(z[2]),hue.lightened(0.65),35)
+
+func draw_enemy(e) -> void:
+	if e.role=="atrium_giant":
+		var p: Vector2=e.pos
+		var hue: Color=Color("c49b78") if e.flash>0 else Color("758697")
+		var stride: float=sin(time*5.0)*20.0
+		for side in [-1,1]:
+			draw_line(p+Vector2(side*50,45),p+Vector2(side*68+stride*side,94),Color("3b4653"),29)
+			draw_line(p+Vector2(side*58,-26),p+Vector2(side*102,42),hue,32)
+		draw_colored_polygon(PackedVector2Array([p+Vector2(-70,-66),p+Vector2(70,-66),p+Vector2(92,12),p+Vector2(42,75),p+Vector2(-42,75),p+Vector2(-92,12)]),hue)
+		draw_rect(Rect2(p-Vector2(49,37),Vector2(98,43)),Color("182934"))
+		draw_line(p+Vector2(-32,-16),p+Vector2(32,-16),Color("f7ab6b"),9)
+		draw_arc(p,110,0,TAU*clampf(e.hp/e.max_hp,0,1),42,Color("e4b178"),5)
+		var cycle: float=fmod(giant_clock,4.8)
+		if cycle<1.15:
+			draw_arc(p,390,0,TAU,52,Color(1,0.39,0.18,0.4+cycle*0.3),4)
+		return
+	if e.role=="captain":
+		var p: Vector2=e.pos
+		draw_colored_polygon(PackedVector2Array([p+Vector2(48,0),p+Vector2(-26,-36),p+Vector2(-52,0),p+Vector2(-26,36)]),Color("b0a1a0"))
+		draw_circle(p,20,Color("5b4b57"))
+		draw_circle(p,10,Color("f39d71"))
+		draw_arc(p,51,0,TAU*clampf(e.hp/e.max_hp,0,1),36,Color("f39d71"),4)
+		if e.attack_windup>0:
+			for angle in [-0.22,0.0,0.22]:
+				draw_line(p,p+e.attack_aim.rotated(angle)*170,Color(1,0.5,0.3,0.55),3)
+		return
+	super.draw_enemy(e)
+	if e.role=="courier":
+		draw_arc(e.pos,e.radius+12,0,TAU,24,Color("eab86e"),4)
+
+func _draw() -> void:
+	super._draw()
+	if not product_ready: return
+	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	if chapter==3:
+		var piston: Rect2=walls[piston_id].rect
+		draw_rect(piston,Color("687986"))
+		draw_rect(Rect2(piston.position+Vector2(16,piston.size.y-50),Vector2(piston.size.x-32,35)),Color("d89958"))
+		for j in range(6):
+			draw_line(piston.position+Vector2(15+j*24,piston.size.y-45),piston.position+Vector2(32+j*24,piston.size.y-15),Color("31323b"),7)
+	if chapter==4:
+		if not clue_a: draw_arc(CLUE_A,38,0,TAU,32,Color("91ddcf"),4)
+		if not clue_b: draw_arc(CLUE_B,38,0,TAU,32,Color("91ddcf"),4)
+	if boss_started and not boss_won:
+		var b=boss_actor()
+		if b!=null and b.boss_attack_mode=="charge" and b.attack_windup>0:
+			draw_line(b.pos,b.pos+b.attack_aim*900,Color(1,0.45,0.2,0.26),b.radius*1.2)
+			draw_line(b.pos,b.pos+b.attack_aim*900,Color("ffd19a"),5)
+		if b!=null and boss_charge_left>0:
+			draw_line(boss_charge_origin,b.pos,Color(1,0.6,0.35,0.5),80)
+	if boss_won and pos.x>=16800:
+		draw_rect(Rect2(16800,0,maxf(0,collapse_front-16800),GROUND),Color(0.5,0.19,0.12,0.22))
+		for j in range(12):
+			var y: float=float(j)*220.0+sin(time*4+j)*35
+			draw_circle(Vector2(collapse_front+sin(time*3+j)*38,y),80,Color(0.72,0.29,0.13,0.16))
+		draw_line(Vector2(collapse_front,0),Vector2(collapse_front,GROUND),Color(1,0.5,0.28,0.6),8)
+	draw_set_transform(Vector2.ZERO)
+	# Short non-blocking title treatment, never steals the player's controls.
+	var viewport: Vector2=screen_size()
+	if opening_clock<3.6 and chapter==0:
+		var fade: float=clampf((3.6-opening_clock)*1.4,0,1)
+		draw_rect(Rect2(0,viewport.y*0.24,viewport.x,94),Color(0.04,0.08,0.13,0.66*fade))
+		inscription(Vector2(viewport.x*0.12,viewport.y*0.24+40),"CHARLIE HAD SCHOOL",Color(0.86,0.93,0.97,fade),34)
+		inscription(Vector2(viewport.x*0.12,viewport.y*0.24+70),"CAPITULO I  /  A NOITE DA RUPTURA",Color(0.64,0.78,0.85,fade),21)
