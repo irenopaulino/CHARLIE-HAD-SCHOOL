@@ -1028,7 +1028,7 @@ func line_blocked(from: Vector2, to: Vector2) -> bool:
 	var distance: float = delta.length()
 	if distance < 0.01: return false
 	for w in walls:
-		if w.alive and ray_rect(from, delta / distance, w.rect, distance) >= 0.0: return true
+		if w.alive and swept_wall_candidate(from,delta,w.rect) and ray_rect(from, delta / distance, w.rect, distance) >= 0.0: return true
 	return false
 
 func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: float) -> void:
@@ -1193,10 +1193,16 @@ func _draw() -> void:
 			draw_line(Vector2(hazard.position.x+4,y),Vector2(hazard.end.x-4,minf(y+12,hazard.end.y)),Color("e7a24e"),4)
 		for x in range(int(hazard.position.x)+8,int(hazard.end.x)-8,24):
 			draw_line(Vector2(x,hazard.position.y+4),Vector2(minf(x+12,hazard.end.x),hazard.end.y-4),Color(0.9,0.4,0.22,0.35),2)
+	var visible: Rect2=render_world_bounds()
+	var drawn_gates: Dictionary={}
 	for id in gates:
-		var w: Dictionary = walls[gates[id]]
+		var wall_id: int=gates[id]
+		if drawn_gates.has(wall_id): continue
+		drawn_gates[wall_id]=true
+		var w: Dictionary = walls[wall_id]
 		if not w.alive: continue
 		var r: Rect2 = w.rect
+		if not visible.intersects(r): continue
 		var thermal: bool = w.get("laser_only", false)
 		draw_rect(r, Color("875039").lerp(Color("ffac46"), w.heat) if thermal else Color("414d5c"))
 		for y in range(int(r.position.y) + 18, int(r.end.y), 66):

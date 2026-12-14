@@ -67,6 +67,11 @@ var juice_duck: float=0.0
 var juice_sounds: Array[AudioStreamWAV]=[]
 var juice_priority_override: int=-1
 var juice_clock: float=0.0
+var landmark_events: Array[Dictionary]=[]
+var battery_side: int=0
+var battery_windup: float=0.0
+var battery_aim: Vector2=Vector2.LEFT
+var battery_recover: float=0.0
 var juice_last_audio: float=-100.0
 const TURBINE_TOP: float=420.0
 const TURBINE_Y: float=900.0
@@ -115,6 +120,7 @@ func boss_spawn_position() -> Vector2:
 	return Vector2(room_start(boss_room)+1600.0,1995) if room_starts.size()==ROOMS.size() else super.boss_spawn_position()
 
 func missile_launcher() -> Vector2:
+	if room_starts.size()==ROOMS.size() and room_id()==23: return battery_muzzle(battery_side)
 	return Vector2(room_end(puzzle_room)-230.0,1790) if room_starts.size()==ROOMS.size() else super.missile_launcher()
 
 func missile_start_x() -> float:
@@ -129,6 +135,8 @@ func _ready() -> void:
 	for kind in range(4): juice_sounds.append(make_juice_sound(kind))
 
 func reset() -> void:
+	landmark_events.clear()
+	reset_battery()
 	reset_juice()
 	last_material_fx=-100.0
 	security_cores.clear()
@@ -265,6 +273,7 @@ func spawn_room_roster(index: int) -> void:
 			roster[slot].squad_slot=slot%3
 
 func enter_room(index: int) -> void:
+	reset_battery()
 	room=index
 	room_done=false
 	room_started_at=level_seconds
@@ -327,6 +336,8 @@ func save_checkpoint() -> void:
 	if ROOMS[room].mode=="machine": checkpoint["machine"]=machinery.nodes.duplicate(true)
 
 func restore_checkpoint() -> void:
+	landmark_events.clear()
+	reset_battery()
 	reset_juice()
 	if checkpoint.is_empty():
 		reset()
@@ -379,6 +390,7 @@ func finish_room() -> void:
 	sound(zap_sound,-12.0,0.84)
 	play_feedback(4,-17.0)
 	juice_event(exit_point,Vector2.UP,"release",0.45,58,1,false)
+	if room_id() in [9,15,20,21,24]: landmark_event(exit_point,"victory" if room_id()==24 else "release")
 	save_checkpoint()
 	announce("PASSAGEM LIBERADA")
 
@@ -566,7 +578,9 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
 	draw_discoveries()
 	if room_id()==15: draw_demolition_chain()
-	if stage==4: draw_missile_network()
+	if stage==4:
+		draw_missile_network()
+		if room_id()==23: draw_battery()
 	if room_id() in [19,21]: draw_security()
 	if ROOMS[room].mode=="boss" and not room_done: draw_boss_cue()
 	if ROOMS[room].mode=="machine": machinery.draw()
@@ -592,7 +606,7 @@ func update_scan(dt: float) -> void:
 	if pos.distance_to(scan_center())<=48.0:
 		scan_charge+=dt
 	else: scan_charge=maxf(0.0,scan_charge-dt*2.0)
-	if scan_charge>=1.2:
+	if scan_charge>=scan_duration():
 		scan_index+=1
 		scan_charge=0.0
 		ring(pos,80.0,Color("75d9a6"))
@@ -608,7 +622,7 @@ func draw_scan() -> void:
 	draw_line(panel+Vector2(0,32),p,Color(0.35,0.95,0.72,0.30),3)
 	draw_circle(p,48.0,Color(0.3,0.8,0.6,0.14))
 	draw_arc(p,48.0,0.0,TAU,40,c,4)
-	draw_arc(p,57.0,-PI*0.5,-PI*0.5+TAU*clampf(scan_charge/1.2,0,1),40,Color.WHITE,5)
+	draw_arc(p,57.0,-PI*0.5,-PI*0.5+TAU*clampf(scan_charge/scan_duration(),0,1),40,Color.WHITE,5)
 	for direction in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
 		draw_line(p+direction*60,p+direction*48,c,3)
 	for i in range(2):
@@ -846,6 +860,9 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 			sound(zap_sound,-9.0,0.72+0.15*previous_layer)
 			shake=maxf(shake,9.0)
 			if e.alive: juice_event(e.pos,Vector2.UP,"monument",1.0,e.radius,2,false)
+			else:
+				juice_event(e.pos,Vector2.UP,"monument",1.0,e.radius,2,false)
+				landmark_event(e.pos,"victory")
 	if e.encounter>=1000 and not e.alive and ROOMS[room].mode=="machine": machinery.resolve(machinery.nodes[e.encounter-1000])
 
 func electric_apply(e,amount: float,dt: float) -> void:
@@ -1398,7 +1415,11 @@ func uses_solid_hazards() -> bool:
 	return true
 
 func _physics_process(dt: float) -> void:
-	if not presentation_open: tick_juice(dt)
+	if not presentation_open:
+		tick_juice(dt)
+		for i in range(landmark_events.size()-1,-1,-1):
+			landmark_events[i].age+=dt
+			if landmark_events[i].age>landmark_events[i].life: landmark_events.remove_at(i)
 	hazard_stopped=false
 	if not presentation_open and not finished and death_timer<0.0 and room_id()==TURBINE_ID and not room_done:
 		# Evaluate the moving edge before movement; the same rectangles are
@@ -1690,6 +1711,7 @@ func update_demolition_chain() -> void:
 		ring(load.rect.get_center(),78,Color("ffba82"))
 		juice_event(load.rect.get_center(),Vector2.DOWN,"mass",0.65,52,2,false)
 		sound(impact_sound,-12,0.72)
+		landmark_event(load.rect.get_center(),"collapse")
 
 func draw_demolition_chain() -> void:
 	if demolition_chain.is_empty(): return
@@ -1788,7 +1810,7 @@ func juice_event(at: Vector2,direction: Vector2,kind: String,strength: float,ext
 func draw_environment_feedback() -> void:
 	# Heat and structural damage follow actual contact/HP. Never paint a
 	# fake opening or move the collider for presentation.
-	var visible: Rect2=Rect2(presentation_origin(),screen_size()/maxf(sd_draw_scale(),0.01)).grow(180)
+	var visible: Rect2=render_world_bounds()
 	for w in walls:
 		if not w.alive or w.fixed or not visible.intersects(w.rect): continue
 		var r: Rect2=w.rect
@@ -1930,3 +1952,122 @@ func make_juice_sound(kind: int) -> AudioStreamWAV:
 	stream.mix_rate=rate
 	stream.data=bytes
 	return stream
+
+# The first reader rewards a brief precise hover instead of prolonged waiting.
+func scan_duration() -> float:
+	return 0.55 if scan_index==0 else 0.75
+
+# Different architectural rhythms, no new collision surfaces or fictitious
+# threats. Palette and visible silhouette identify the current facility.
+func draw_environment_backdrop(visible: Rect2) -> void:
+	if room_starts.size()!=ROOMS.size(): return
+	var hues: Array[Color]=[Color("32434f"),Color("493d39"),Color("354854"),Color("354952"),Color("504637"),Color("334753"),Color("4b3c35"),Color("314751"),Color("44434c"),Color("493c3c"),Color("35444c")]
+	for index in range(ROOMS.size()):
+		var x: float=room_start(index)
+		var width: float=ROOMS[index].width
+		var top: float=TURBINE_TOP if ROOMS[index].mode in ["machine","turbine"] else HALL_TOP
+		var area:=Rect2(x,top,width,LEVEL_FLOOR-top)
+		if not area.intersects(visible): continue
+		var tint: Color=hues[int(ROOMS[index].sector)]
+		draw_rect(area,tint.darkened(0.55))
+		var live: bool=index==room and not room_done
+		var lit: Color=tint.lightened(0.35) if live else tint
+		# Readable industrial ribs with a quiet middle flight lane.
+		for column in range(ceili(maxf(0,visible.position.x-x)/320.0),mini(ceili(width/320.0),ceili((visible.end.x-x)/320.0)+1)):
+			var bx: float=x+column*320+24
+			draw_rect(Rect2(bx,top+12,24,LEVEL_FLOOR-top-24),tint.darkened(0.20))
+			draw_rect(Rect2(bx+24,top+24,4,LEVEL_FLOOR-top-48),tint)
+			draw_rect(Rect2(bx+55,top+26,206,14),lit)
+			if ROOMS[index].mode=="machine":
+				draw_line(Vector2(bx+180,top+40),Vector2(bx+180,top+200),tint,9)
+				draw_line(Vector2(bx+180,top+200),Vector2(bx+255,top+250),tint,9)
+			elif ROOMS[index].mode=="boss":
+				draw_polyline(PackedVector2Array([Vector2(bx+45,top+80),Vector2(bx+155,top+220),Vector2(bx+265,top+80)]),tint,8)
+			else:
+				draw_rect(Rect2(bx+65,top+70,178,92),tint.darkened(0.37),false,5)
+		# Exit lamps report the actual gate state; previous zones stay quiet.
+		if index<ROOMS.size()-1:
+			var open: bool=not gate_closed(room_gate(index))
+			var end_x: float=room_end(index)-GATE_W-12
+			for y in [HALL_TOP+45,LEVEL_FLOOR-45]:
+				draw_rect(Rect2(end_x-46,y-10,46,20),Color("28313a"))
+				draw_rect(Rect2(end_x-42,y-6,38,12),Color("82c5aa") if open else Color("ad7954"))
+	for event in landmark_events:
+		var u: float=clampf(event.age/event.life,0,1)
+		var p: Vector2=event.pos
+		if not visible.grow(300).has_point(p): continue
+		var c: Color=Color("d4af7c") if event.kind=="collapse" else Color("92c7b4")
+		c.a=0.12*(1-u)
+		draw_rect(Rect2(p.x-180-u*160,HALL_TOP,360+u*320,LEVEL_FLOOR-HALL_TOP),c)
+		for k in range(3):
+			var r: float=60+u*230+float(k)*30
+			draw_arc(p,r,0,TAU,32,Color(c,0.42*(1-u)),4)
+
+func landmark_event(at: Vector2,kind: String) -> void:
+	if landmark_events.size()>=6: landmark_events.pop_front()
+	landmark_events.append({"pos":at,"kind":kind,"age":0.0,"life":1.35 if kind=="victory" else 0.9})
+
+# The second battery has two geographically distinct emitters. Surviving
+# relays supply them; an emitter locks its aim during a readable windup.
+func reset_battery() -> void:
+	battery_side=0
+	battery_windup=0.0
+	battery_aim=Vector2.LEFT
+	battery_recover=0.85
+
+func battery_muzzle(side: int) -> Vector2:
+	return Vector2(room_end(room)-230,1690.0 if side==0 else 2050.0)
+
+func battery_powered(side: int) -> bool:
+	if room_id()!=23 or room_done or relays.size()<3: return false
+	return walls[relays[side]].alive or walls[relays[2]].alive
+
+func update_missile_corridor(dt: float) -> void:
+	if room_id()!=23:
+		super.update_missile_corridor(dt)
+		return
+	if not missile_emitter_powered():
+		battery_windup=0.0
+		return
+	var muzzle: Vector2=battery_muzzle(battery_side)
+	if not battery_powered(battery_side) or not presentation_attack_visible(muzzle):
+		battery_windup=0.0
+		battery_side=1-battery_side
+		battery_recover=maxf(battery_recover,0.25)
+		return
+	if battery_windup>0.0:
+		battery_windup=maxf(0.0,battery_windup-dt)
+		missile_clock=battery_windup
+		if battery_windup==0.0:
+			var count: int=0
+			for shot in bullets:
+				if shot.get("missile",false): count+=1
+			if count<MISSILE_LIMIT and not line_blocked(muzzle,muzzle+battery_aim*24):
+				fire_missile(muzzle,battery_aim)
+				landmark_event(muzzle,"release")
+			battery_side=1-battery_side
+			battery_recover=0.85
+			missile_clock=1.0
+		return
+	battery_recover=maxf(0.0,battery_recover-dt)
+	missile_clock=1.0
+	var offset: Vector2=pos-muzzle
+	if battery_recover>0.0 or offset.length()<140 or offset.length()>850 or line_blocked(muzzle,pos): return
+	battery_aim=offset.normalized()
+	battery_windup=0.75
+	missile_clock=battery_windup
+	priority_sound(zap_sound,-17,0.82,3)
+
+func draw_battery() -> void:
+	for side in range(2):
+		var p: Vector2=battery_muzzle(side)
+		var powered: bool=battery_powered(side)
+		var c: Color=Color("e7af74") if powered else Color("52636d")
+		draw_rect(Rect2(p-Vector2(25,25),Vector2(50,50)),Color("2b3740"))
+		draw_rect(Rect2(p-Vector2(25,25),Vector2(50,50)),c,false,3)
+		draw_circle(p,11,c)
+		if powered and side==battery_side and battery_windup>0:
+			draw_arc(p,39,-PI/2,-PI/2+TAU*(1-battery_windup/0.75),32,Color("fff0ba"),5)
+			draw_line(p,p+battery_aim*185,Color(1,0.65,0.37,0.65),4)
+		elif not powered:
+			draw_line(p-Vector2(13,13),p+Vector2(13,13),Color("8fb5a5"),3)

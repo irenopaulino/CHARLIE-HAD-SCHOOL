@@ -9,6 +9,7 @@ func run() -> void:
 	await verify_physical_hazards()
 	await verify_boss_cues()
 	await verify_juice()
+	await verify_final_polish()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -816,6 +817,59 @@ func verify_juice() -> void:
 	machine_check(game.juice_events.is_empty() and game.juice_recoil==Vector2.ZERO,"checkpoint clears presentation effects")
 	for p_audio in game.audio: p_audio.stop()
 	for p_audio in game.power_loops: p_audio.stop()
+	await create_timer(0.1).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
+
+func verify_final_polish() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	# Broad phase must never discard a solver hit, including tangent and
+	# pre-existing overlap cases. Isolated deterministic grid, no RNG.
+	var rejected: int=0
+	var false_negative: int=0
+	var r:=Rect2(100,100,48,70)
+	for x in range(30,211,7):
+		for y in range(30,231,9):
+			for motion in [Vector2(9,0),Vector2(-9,0),Vector2(0,9),Vector2(0,-9),Vector2(300,20),Vector2(-300,-20)]:
+				var start:=Vector2(x,y)
+				if not game.swept_wall_candidate(start,motion,r):
+					rejected+=1
+					if game.player_wall_hit(start,motion,r).x<=1.0: false_negative+=1
+	machine_check(false_negative==0 and rejected>1000,"conservative broad phase discards distant geometry without losing swept hits")
+	var view: Rect2=game.render_world_bounds()
+	machine_check(view.size.x<game.world_size.x*0.1 and view.has_point(game.pos),"render bounds are local and include player")
+	game.enter_room(game.room_index(1))
+	machine_check(game.scan_duration()==0.55,"first precision reader minimizes waiting")
+	game.scan_index=1
+	machine_check(game.scan_duration()==0.75,"moving reader still requires controlled flight")
+	game.enter_room(game.room_index(23))
+	game.pos=game.battery_muzzle(0)-Vector2(200,0)
+	game.cam=(game.pos-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
+	game.battery_recover=0.0
+	game.update_missile_corridor(DT)
+	machine_check(game.battery_windup>0.0 and game.bullets.is_empty(),"late battery warns before first shot")
+	var locked: Vector2=game.battery_aim
+	game.pos+=Vector2(0,60)
+	game.update_missile_corridor(0.8)
+	machine_check(game.bullets.size()==1 and game.battery_side==1 and game.bullets[0].vel.normalized().dot(locked)>0.999,"late battery fires locked aim and alternates emitter")
+	game.walls[game.relays[0]].alive=false
+	game.walls[game.relays[2]].alive=false
+	machine_check(not game.battery_powered(0) and game.battery_powered(1),"relay destruction independently disables real emitter")
+	game.walls[game.relays[1]].alive=false
+	game.update_missile_corridor(3.0)
+	machine_check(game.battery_windup==0.0 and game.bullets.size()==1,"power cut stops late battery without removing projectile")
+	var before: Vector2=game.pos
+	for i in range(12): game.landmark_event(before,"victory")
+	machine_check(game.landmark_events.size()==6 and game.pos==before,"bounded cinematic events preserve control and position")
+	game.restore_checkpoint()
+	machine_check(game.landmark_events.is_empty() and game.battery_side==0 and game.battery_powered(0),"checkpoint restores battery and clears presentation")
+	for voice in game.audio: voice.stop()
+	for voice in game.power_loops: voice.stop()
 	await create_timer(0.1).timeout
 	game.queue_free()
 	await process_frame

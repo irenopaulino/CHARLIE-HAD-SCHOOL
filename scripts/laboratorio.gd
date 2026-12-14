@@ -1253,7 +1253,9 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 		for index in range(walls.size()):
 			var w: Dictionary = walls[index]
 			if not w.alive or w.flying: continue
-			var hit: Vector3 = player_wall_hit(pos, remaining, w.rect.grow(PLAYER_R))
+			var bounds: Rect2=w.rect.grow(PLAYER_R)
+			if not swept_wall_candidate(pos,remaining,bounds): continue
+			var hit: Vector3 = player_wall_hit(pos, remaining, bounds)
 			if hit.x > 1.0 or hit.x >= fraction: continue
 			fraction = hit.x
 			normal = Vector2(hit.y, hit.z)
@@ -2085,6 +2087,18 @@ func draw_dash_visuals() -> void:
 func draw_environment_feedback() -> void:
 	pass
 
+func draw_environment_backdrop(_visible: Rect2) -> void:
+	pass
+
+func render_world_bounds() -> Rect2:
+	var scale: float=maxf(sd_draw_scale(),0.01)
+	return Rect2(-sd_draw_offset()/scale,screen_size()/scale).grow(160.0)
+
+func swept_wall_candidate(start: Vector2,motion: Vector2,bounds: Rect2) -> bool:
+	var end: Vector2=start+motion
+	# Tolerance covers the solver's accepted boundary epsilon and overlaps.
+	return maxf(start.x,end.x)>=bounds.position.x-0.001 and minf(start.x,end.x)<=bounds.end.x+0.001 and maxf(start.y,end.y)>=bounds.position.y-0.001 and minf(start.y,end.y)<=bounds.end.y+0.001
+
 func _draw() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
@@ -2094,16 +2108,19 @@ func _draw() -> void:
 		var h: float = 140 + (i * 93 % 190)
 		draw_rect(Rect2(x, s.y - h - 40 + cam.y * 0.10, 120, h + 100), Color("19232d"))
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
-	for x in range(0, int(world_size.x) + 1, 100):
-		draw_line(Vector2(x, 0), Vector2(x, world_floor), Color(0.5, 0.6, 0.7, 0.045))
-	for y in range(0, int(world_floor), 100):
-		draw_line(Vector2(0, y), Vector2(world_size.x, y), Color(0.5, 0.6, 0.7, 0.045))
+	var visible: Rect2=render_world_bounds()
+	draw_environment_backdrop(visible)
+	for x in range(maxi(0,floori(visible.position.x/100)*100),mini(int(world_size.x)+1,ceili(visible.end.x/100)*100+1),100):
+		draw_line(Vector2(x, maxf(0,visible.position.y)), Vector2(x, minf(world_floor,visible.end.y)), Color(0.5, 0.6, 0.7, 0.045))
+	for y in range(maxi(0,floori(visible.position.y/100)*100),mini(int(world_floor),ceili(visible.end.y/100)*100+1),100):
+		draw_line(Vector2(maxf(0,visible.position.x), y), Vector2(minf(world_size.x,visible.end.x), y), Color(0.5, 0.6, 0.7, 0.045))
 	draw_rect(Rect2(0, world_floor, world_size.x, world_size.y - world_floor), Color("242b30"))
 	draw_line(Vector2(0, world_floor), Vector2(world_size.x, world_floor), Color("65747c"), 3)
 	draw_rect(Rect2(Vector2.ZERO, Vector2(world_size.x, world_floor)), Color("4b5d67"), false, 2)
 	for w in walls:
 		if not w.alive: continue
 		var r: Rect2 = w.rect
+		if not visible.intersects(r): continue
 		var colors: Array[Color] = [Color("846f58"), Color("596775"), Color("42515e")]
 		draw_rect(r, Color("303943") if w.fixed else colors[w.material])
 		draw_rect(r, Color("596776") if w.fixed else Color("9aabb7"), false, 1)
