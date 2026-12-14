@@ -4,6 +4,7 @@ extends "res://tests/phase_integration.gd"
 func run() -> void:
 	await verify_machine_rules()
 	await verify_discoveries()
+	await verify_discovery_inputs()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -455,3 +456,46 @@ func verify_discoveries() -> void:
 	game.queue_free()
 	await process_frame
 	scene=null
+
+# Isolated starting poses are fixtures; opening, entering and collecting
+# use actual touch events and the physics process, not direct mutation.
+func verify_discovery_inputs() -> void:
+	for speed in [0.0,4500.0,18000.0]:
+		var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+		var game=scene.instantiate()
+		game.instant_dash=speed>0.0
+		if speed>0.0: game.instant_dash_speed=speed
+		root.add_child(game)
+		game.set_physics_process(false)
+		game.continuous_audio=false
+		game.enemies.clear()
+		var secret: Dictionary=game.secrets[0]
+		game.pos=Vector2(secret.point.x,1780)
+		game.vel=Vector2.ZERO
+		for tick in range(180):
+			if game.discovered.has(secret.id): break
+			var delta: Vector2=secret.point-game.pos
+			var boost_now: bool=game.walls[secret.wall].alive
+			drive(game,Vector2.DOWN if boost_now else (delta/80.0).limit_length(1.0),delta,boost_now,false)
+			game._physics_process(DT)
+		machine_check(game.discovered.has(secret.id),"real dash and flight collect buried secret speed=%d"%speed)
+		var top: Dictionary=game.secrets[1]
+		var door: Vector2=game.walls[top.wall].rect.get_center()
+		game.pos=door-Vector2(220,0)
+		game.vel=Vector2.ZERO
+		for tick in range(240):
+			if game.discovered.has(top.id): break
+			if game.walls[top.wall].alive:
+				machine_fire(game,door,true)
+			else:
+				var delta: Vector2=top.point-game.pos
+				drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+			game._physics_process(DT)
+		machine_check(game.discovered.has(top.id),"real laser and flight collect sealed secret speed=%d"%speed)
+		machine_check(game.feedback_sounds.size()==5 and game.feedback_sounds[0].data.size()>0,"bounded material and discovery sound layers generated")
+		for p in game.audio: p.stop()
+		for p in game.power_loops: p.stop()
+		await create_timer(0.10).timeout
+		game.queue_free()
+		await process_frame
+		scene=null

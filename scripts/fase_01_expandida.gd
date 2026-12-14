@@ -53,6 +53,8 @@ const TURBINE_ID: int=4
 var secrets: Array[Dictionary]=[]
 var discovered: Dictionary={}
 var secret_flash: float=0.0
+var feedback_sounds: Array[AudioStreamWAV]=[]
+var last_material_fx: float=-100.0
 const TURBINE_TOP: float=420.0
 const TURBINE_Y: float=900.0
 const TURBINE_WINDOW: float=1.25
@@ -100,7 +102,12 @@ func missile_start_x() -> float:
 func exit_marker() -> Vector2:
 	return Vector2(room_end(ROOMS.size()-1)-170.0,TRAVEL_Y) if room_starts.size()==ROOMS.size() else super.exit_marker()
 
+func _ready() -> void:
+	super._ready()
+	for kind in range(5): feedback_sounds.append(make_feedback_sound(kind))
+
 func reset() -> void:
+	last_material_fx=-100.0
 	secrets.clear()
 	discovered.clear()
 	secret_flash=0.0
@@ -320,6 +327,7 @@ func finish_room() -> void:
 	ring(exit_point,130.0,Color("8ce4bb"))
 	burst(exit_point,Vector2.UP*110.0,Color("a6d8ba"),10)
 	sound(zap_sound,-12.0,0.84)
+	play_feedback(4,-17.0)
 	save_checkpoint()
 	announce("PASSAGEM LIBERADA")
 
@@ -1088,7 +1096,7 @@ func update_discoveries(dt: float) -> void:
 		secret_flash=0.65
 		ring(point,110,Color("ffe19a"))
 		burst(point,Vector2.UP*140.0,Color("ffe19a"),20)
-		sound(zap_sound,-8.0,1.45)
+		play_feedback(3,-10.0)
 		sound(impact_sound,-17.0,1.25)
 
 func draw_discoveries() -> void:
@@ -1118,6 +1126,9 @@ func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: b
 	super.break_wall(w,direction,force,kinetic_contact)
 	if not was_alive or w.alive: return
 	var at: Vector2=w.rect.get_center()
+	if time-last_material_fx>=0.075:
+		last_material_fx=time
+		play_feedback(2 if w.get("laser_only",false) else int(w.material),-19.0)
 	if w.get("laser_only",false):
 		burst(at,direction*85.0,Color("ffb16d"),8)
 		sound(zap_sound,-15.0,0.76)
@@ -1175,3 +1186,43 @@ func draw_missile_network() -> void:
 
 func discovery_count() -> int:
 	return discovered.size()
+
+# Local map never shows optional discoveries or gives the next solution.
+func map_region() -> Rect2:
+	var top: float=TURBINE_TOP if ROOMS[room].mode in ["machine","turbine"] else HALL_TOP
+	return Rect2(room_start(room),top,float(ROOMS[room].width),LEVEL_FLOOR-top)
+
+# Short deterministic layers complement the existing approved impact recording.
+# No new assets, runtime RNG, gameplay timing changes or unbounded voices.
+func make_feedback_sound(kind: int) -> AudioStreamWAV:
+	var rate: int=22050
+	var duration: float=0.27 if kind>=3 else 0.16
+	var count: int=roundi(rate*duration)
+	var bytes:=PackedByteArray()
+	bytes.resize(count*2)
+	for i in range(count):
+		var seconds: float=float(i)/rate
+		var u: float=seconds/duration
+		var attack: float=minf(1.0,seconds/0.005)
+		var envelope: float=attack*pow(1.0-u,2.4)
+		var sample: float=0.0
+		var noise: float=sin(float(i)*12.9898)*sin(float(i)*78.233)
+		match kind:
+			0: sample=(noise*0.58+sin(TAU*73.0*seconds)*0.42)*envelope
+			1: sample=(sin(TAU*287.0*seconds)*0.38+sin(TAU*613.0*seconds)*0.26+noise*0.25)*envelope
+			2: sample=(sin(TAU*(154.0+160.0*u)*seconds)*0.38+sin(TAU*419.0*seconds)*0.23+noise*0.28)*envelope
+			3:
+				var freq: float=523.25 if u<0.46 else 783.99
+				var local: float=u if u<0.46 else u-0.46
+				sample=(sin(TAU*freq*seconds)+0.24*sin(TAU*freq*2.0*seconds))*minf(1.0,local*40.0)*envelope*0.68
+			_: sample=(sin(TAU*196.0*seconds)*0.42+sin(TAU*293.66*seconds)*0.34+sin(TAU*392.0*seconds)*0.18)*envelope
+		bytes.encode_s16(i*2,roundi(clampf(sample,-1,1)*26000.0))
+	var stream:=AudioStreamWAV.new()
+	stream.format=AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate=rate
+	stream.data=bytes
+	return stream
+
+func play_feedback(kind: int,db: float) -> void:
+	if kind>=0 and kind<feedback_sounds.size():
+		sound(feedback_sounds[kind],db,1.0)

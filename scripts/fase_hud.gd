@@ -22,12 +22,19 @@ func _draw() -> void:
 	var map := Rect2(s.x - 252, 66, 240, 59)
 	draw_rect(map, Color(0.04, 0.06, 0.09, 0.9))
 	draw_rect(map, Color("52616e"), false, 1)
-	draw_circle(map.position + game.pos / game.world_size * map.size, 3.0, Color.WHITE)
+	var region: Rect2=game.map_region() if game.has_method("map_region") else Rect2(Vector2.ZERO,game.world_size)
+	if game.has_method("map_region"):
+		for w in game.walls:
+			if not w.alive or not w.fixed or not region.intersects(w.rect): continue
+			var part: Rect2=region.intersection(w.rect)
+			draw_rect(Rect2(map.position+(part.position-region.position)/region.size*map.size,part.size/region.size*map.size),Color("485764"))
+	var player_uv: Vector2=((game.pos-region.position)/region.size).clamp(Vector2.ZERO,Vector2.ONE)
+	draw_circle(map.position+player_uv*map.size,3.0,Color.WHITE)
 	for e in game.enemies:
-		if e.alive: draw_circle(map.position + e.pos / game.world_size * map.size, 2.0, Color("ff7569"))
+		if e.alive and e.encounter<1000 and region.has_point(e.pos): draw_circle(map.position+(e.pos-region.position)/region.size*map.size,2.0,Color("ff7569"))
 	var objective: Vector2=game.objective_target()
-	if objective.x>=0.0:
-		var map_target: Vector2=map.position+objective/game.world_size*map.size
+	if region.has_point(objective):
+		var map_target: Vector2=map.position+(objective-region.position)/region.size*map.size
 		draw_arc(map_target,5.0,0.0,TAU,16,Color("ffc079"),2.0)
 	if game.touch_mode:
 		draw_joystick(game.left_center(), game.left_id, "LEVITAR", Color("b7d9e6"))
