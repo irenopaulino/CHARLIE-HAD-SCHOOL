@@ -257,7 +257,8 @@ func enter_room(index: int) -> void:
 	stage=1
 	var mode: String=ROOMS[room].mode
 	match mode:
-		"precision","scan": stage=2
+		"precision","scan":
+			stage=2
 			if mode=="precision":
 				for id in precision_wall_ids: walls[id].alive=true
 		"machine":
