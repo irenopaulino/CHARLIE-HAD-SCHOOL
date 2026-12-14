@@ -2069,18 +2069,9 @@ func swept_wall_candidate(start: Vector2,motion: Vector2,bounds: Rect2) -> bool:
 func _draw() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
-	draw_circle(Vector2(s.x * 0.83, 110), 48, Color("293745"))
-	for i in range(15):
-		var x: float = float(i) * 150.0 - fmod(cam.x * 0.22, 150.0)
-		var h: float = 140 + (i * 93 % 190)
-		draw_rect(Rect2(x, s.y - h - 40 + cam.y * 0.10, 120, h + 100), Color("19232d"))
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 	var visible: Rect2=render_world_bounds()
 	draw_environment_backdrop(visible)
-	for x in range(maxi(0,floori(visible.position.x/100)*100),mini(int(world_size.x)+1,ceili(visible.end.x/100)*100+1),100):
-		draw_line(Vector2(x, maxf(0,visible.position.y)), Vector2(x, minf(world_floor,visible.end.y)), Color(0.5, 0.6, 0.7, 0.045))
-	for y in range(maxi(0,floori(visible.position.y/100)*100),mini(int(world_floor),ceili(visible.end.y/100)*100+1),100):
-		draw_line(Vector2(maxf(0,visible.position.x), y), Vector2(minf(world_size.x,visible.end.x), y), Color(0.5, 0.6, 0.7, 0.045))
 	draw_rect(Rect2(0, world_floor, world_size.x, world_size.y - world_floor), Color("242b30"))
 	draw_line(Vector2(0, world_floor), Vector2(world_size.x, world_floor), Color("65747c"), 3)
 	draw_rect(Rect2(Vector2.ZERO, Vector2(world_size.x, world_floor)), Color("4b5d67"), false, 2)
