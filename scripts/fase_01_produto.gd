@@ -255,6 +255,10 @@ func advance_stage(dt: float) -> void:
 			siege_state="saved"
 			signal_event(RELAY,"PONTE AEREA PRESERVADA",Color("83dab4"))
 			save_checkpoint()
+	# A delayed closure must actually happen once the player clears its volume.
+	if siege_state=="lost" and not gate_closed("shortcut") and not walls[gates["shortcut"]].rect.grow(PLAYER_R+10).has_point(pos):
+		set_gate("shortcut",true)
+		save_checkpoint()
 	# If Charlie leaves, the result persists. No mandatory extermination.
 	if pos.x>=7900: phase_mark(3)
 	if not logic_solved:
@@ -325,7 +329,7 @@ func update_bullets(dt: float) -> void:
 		var next: Vector2=prior+s.vel*dt
 		if line_blocked(prior,next):
 			siege_shots.remove_at(i)
-		elif laser and segment_distance(prior,next,beam_end)<30.0:
+		elif laser and (Geometry2D.segment_intersects_segment(laser_eye(),beam_end,prior,next)!=null or segment_distance(laser_eye(),beam_end,prior)<13.0):
 			siege_shots.remove_at(i)
 		elif segment_distance(prior,next,RELAY)<34.0:
 			relay_health=maxf(0,relay_health-9)

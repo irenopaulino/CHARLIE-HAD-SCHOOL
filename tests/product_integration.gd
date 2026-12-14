@@ -70,4 +70,43 @@ func run() -> void:
 	await create_timer(0.15).timeout
 	game.queue_free()
 	await process_frame
+	await full_route(false)
+	await full_route(true)
 	call_deferred("finish")
+
+# End-to-end traversal from initial spawn, with actual touch input only.
+func full_route(instant: bool) -> void:
+	seed(42)
+	var scene: PackedScene=load("res://scenes/fase_01_produto.tscn")
+	var game=scene.instantiate()
+	game.instant_dash=instant
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	for p in [Vector2(1500,1820),Vector2(4100,1800),Vector2(6500,1820),Vector2(8200,1820),Vector2(8500,1100),Vector2(8800,1100),Vector2(9190,1100)]:
+		await travel(game,p,900)
+		if game.pos.distance_to(p)>80: print("PRODUCT route blocked at ",game.pos," target ",p)
+	check_product(game.logic_solved,"full route solved logic with input mode=%s"%instant)
+	await travel(game,Vector2(10800,1820),900)
+	await travel(game,Vector2(11500,1820),900)
+	check_product(game.boss_started,"full route reached boss mode=%s"%instant)
+	for tick in range(60*160):
+		if game.boss_won: break
+		var boss=game.boss_actor()
+		if boss!=null:
+			boss_combat(game,boss)
+		else:
+			fly_to(game,Vector2(12000,1820))
+		game._physics_process(DT)
+		if tick%120==0: await process_frame
+	check_product(game.boss_won,"full route defeated Colossus mode=%s"%instant)
+	if game.boss_won:
+		await travel(game,Vector2(14700,1830),1200)
+		await travel(game,Vector2(16070,1660),1200)
+	check_product(game.finished,"full route finished mode=%s pos=%s deaths=%s"%[instant,game.pos,game.deaths])
+	print("PRODUCT full mode=",instant," simulated seconds=",game.level_seconds," deaths=",game.deaths," boss_layer=",game.last_layer)
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.15).timeout
+	game.queue_free()
+	await process_frame
