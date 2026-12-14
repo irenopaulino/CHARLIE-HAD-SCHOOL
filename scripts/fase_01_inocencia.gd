@@ -75,6 +75,8 @@ var factory_clock: float = 0.0
 var factory_produced: int = 0
 var flood_height: float = 0.0
 var flood_active: bool = false
+var flood_origin: float = 473650.0
+var flood_depth: float = 0.0
 var boss_won: bool = false
 var record_read: bool = false
 var progress_saved: bool = false
@@ -349,6 +351,8 @@ func reset() -> void:
 	factory_produced=0
 	flood_height=0.0
 	flood_active=false
+	flood_origin=473650.0
+	flood_depth=0.0
 	boss_won=false
 	record_read=false
 	progress_saved=false
@@ -448,7 +452,8 @@ func activate(i: int) -> void:
 		"truth":
 			pass
 		"watch":
-			watch_phase=1
+			watch_phase=maxi(watch_phase,1)
+			sound(zap_sound,-16.0,1.3)
 			say("Charlie: O que era aquilo?",3.0)
 		"network":
 			for j in range(3): add_actor(p+Vector2(float(j)*200,-float(j%2)*250),0,"relay_%d"%j,85)
@@ -502,7 +507,9 @@ func activate(i: int) -> void:
 			for j in range(4): add_actor(p+Vector2(float(j)*230,-float(j%2)*200),3,"old_%d"%j,100)
 		"inundation":
 			flood_active=true
-			flood_height=terrain_y(p.x)-120.0
+			flood_origin=p.x
+			flood_depth=120.0
+			flood_height=terrain_y(p.x)-flood_depth
 		"capture","contain":
 			add_actor(p+Vector2(200,0),3,"captor_%d"%i,240,42)
 			add_actor(p+Vector2(500,-180),3,"shield_%d"%i,220,48)
@@ -642,6 +649,7 @@ func enemy_motion_goal(e) -> Vector2:
 		if watch_phase==0 and pos.distance_to(e.pos)>1100.0: return Vector2.ZERO
 		if watch_phase==0:
 			watch_phase=1
+			sound(zap_sound,-16.0,1.3)
 			say("Charlie: O que e aquilo?",3.0)
 		var target: Vector2=watch_route[mini(watch_phase-1,watch_route.size()-1)]
 		if e.pos.distance_to(target)<200.0 and watch_phase<watch_route.size(): watch_phase+=1
@@ -914,7 +922,7 @@ func update_power_grid(m: Dictionary) -> void:
 	for j in range(3): m.on[j]=not disconnected("power_%d"%j)
 	# Supply 6; assembly 4, cooling 3, lift 3. Shed production, keep cooling and lift.
 	var demand: int=(4 if m.on[0] else 0)+(3 if m.on[1] else 0)+(3 if m.on[2] else 0)
-	if demand<=6 and m.on[1] and m.on[2] and not m.done:
+	if demand<=6 and m.on[1] and m.on[2] and not m.get("stable",false):
 		m.done=true
 		m["stable"]=true
 		marks["power_door"].alive=false
@@ -922,6 +930,8 @@ func update_power_grid(m: Dictionary) -> void:
 	elif not m.done and not m.on[1]:
 		m.done=true
 		flood_active=true
+		flood_origin=473650.0
+		flood_depth=120.0
 		marks["power_door"].alive=false
 		say("Refrigeracao perdida. A rota tecnica foi liberada em emergencia.")
 	elif not m.done and not m.on[2]:
@@ -953,7 +963,9 @@ func update_records(m: Dictionary) -> void:
 			m.read.append(contact)
 			say(["Arquivo B: o relatorio de chegada ja foi aberto; a residencia ainda esta vazia.","Arquivo C: a vigilancia da residencia foi instalada depois da transferencia.","Arquivo A: a transferencia ainda nao aconteceu."][contact],4.0)
 		elif m.read.size()==3:
-			if not m.order.has(contact): m.order.append(contact)
+			if not m.order.has(contact):
+				m.order.append(contact)
+				say("Sequencia reconstruida: %d de 3 registros"%m.order.size(),2.5)
 			if m.order.size()==3:
 				if m.order==[2,0,1]:
 					m.done=true
@@ -1004,8 +1016,9 @@ func update_story(dt: float) -> void:
 			discovered["secret_%d"%i]=true
 			say(SECRET_TEXT[i],5.0)
 			ring(p,120.0,GOLD)
-	if flood_active and act==5:
-		flood_height=maxf(ceiling_y(pos.x)+180.0,minf(flood_height,terrain_y(pos.x)-200.0)-130.0*dt)
+	if flood_active and act==5 and absf(pos.x-flood_origin)<6500.0:
+		flood_depth=minf(terrain_y(pos.x)-ceiling_y(pos.x)-420.0,flood_depth+130.0*dt)
+		flood_height=terrain_y(pos.x)-flood_depth
 		if pos.y>flood_height and not dash_travel_protected and fmod(time,1.5)<dt:
 			damage_player(7.0,"hazard",Vector2(pos.x,flood_height),pos)
 
@@ -1099,13 +1112,14 @@ func actor_snapshot(e) -> Dictionary:
 
 func save_checkpoint() -> void:
 	if not product_ready: return
+	stream(chunk_index(pos.x),true)
 	super.save_checkpoint()
 	var all_actors: Dictionary={}
 	for c in chunk_actors:
 		var a: Array=[]
 		for e in chunk_actors[c]: a.append(actor_snapshot(e))
 		all_actors[c]=a
-	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter,"watch_phase":watch_phase,"factory_clock":factory_clock}
+	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"flood_origin":flood_origin,"flood_depth":flood_depth,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter,"watch_phase":watch_phase,"factory_clock":factory_clock}
 
 func restore_checkpoint() -> void:
 	if saved_state.is_empty(): reset(); return
@@ -1130,6 +1144,7 @@ func restore_checkpoint() -> void:
 	train_parts.assign(s.train.duplicate(true))
 	train_x=s.train_x; train_started=s.train_started; train_speed=s.train_speed
 	alert_level=s.alert; factory_produced=s.produced; flood_active=s.flood; flood_height=s.height
+	flood_origin=float(s.get("flood_origin",473650.0)); flood_depth=float(s.get("flood_depth",0.0))
 	boss_won=s.won; record_read=s.record; act=s.act; max_act=s.max_act; actor_counter=s.counter
 	watch_phase=int(s.get("watch_phase",0)); factory_clock=float(s.get("factory_clock",0.0))
 	marks.clear()
@@ -1186,12 +1201,14 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 				for j in range(3):
 					var q: Vector2=record_point(m,j)
 					draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("23333d"))
+				if m.read.has(j): draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("9ab5b1"),false,3)
+				if m.order.has(j): draw_string(ThemeDB.fallback_font,q+Vector2(-20,55),str(m.order.find(j)+1),HORIZONTAL_ALIGNMENT_LEFT,-1,24,GOLD)
 					draw_string(ThemeDB.fallback_font,q+Vector2(-85,8),["REG. 17 / 08","REG. ?? / 11","REG. ?? / ??"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("c5dad9"))
 			"assembly":
 				var q: Vector2=p+Vector2(400,-260)
 				draw_line(q,q+Vector2(sin(time*2.0)*190,420),Color("c2a47c"),32)
 				draw_line(q+Vector2(0,580),q+Vector2(850,580),Color("819099"),35)
-	if flood_active and act==5:
+	if flood_active and act==5 and absf(pos.x-flood_origin)<6500.0:
 		draw_rect(Rect2(visible.position.x,flood_height,visible.size.x,maxf(0.0,visible.end.y-flood_height)),Color(0.18,0.42,0.56,0.35))
 
 func draw_enemy(e) -> void:
