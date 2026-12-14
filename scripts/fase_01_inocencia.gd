@@ -93,10 +93,19 @@ const ROUTE_OPERATIONS = [
 	[647000,"fall","Uma estrutura cede durante o confronto"],
 	[661000,"capture","A ultima unidade tenta proteger os registros"]
 ]
+# A sector is not completed merely by crossing its coordinates.
+const MISSION_NAMES = ["RASTREADOR NA JANELA","REDE DE VIGILANCIA","SENTINELA ARACNIDEA","INTERCEPTOR FERROVIARIO","REDE DE ENERGIA","RESERVATORIOS","ARQUIVOS E CARCEREIRO","COLOSSO E REGISTRO"]
+const MISSION_X = [1430.0,76050.0,192650.0,287650.0,374650.0,453650.0,533650.0,630650.0]
+const MISSION_RESULTS = ["Sinal do rastreador descoberto","Origem do sinal localizada","Sentinela neutralizada","Protecao ferroviaria neutralizada","Rota subterranea liberada","Reservatorios estabilizados","Arquivos recuperados e Carcereiro derrotado","Registro recuperado do Colosso"]
 const PHYSICAL_BEATS = [12,13,15,16,17,18,19,20,22,23,24,25,27,28,30,31,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
 var product_ready: bool = false
+var completed_missions: Dictionary = {}
+var home_scan: float=0.0
+var home_trace: bool=false
+var factory_access: bool=false
+var sector_warning: int=-1
 var act: int = 0
 var max_act: int = 0
 var chunk_walls: Dictionary = {}
@@ -369,6 +378,11 @@ func stream(center: int, force: bool=false) -> void:
 
 func reset() -> void:
 	product_ready=false
+	completed_missions.clear()
+	home_scan=0.0
+	home_trace=false
+	factory_access=false
+	sector_warning=-1
 	super.reset()
 	world_size=Vector2(LENGTH,HEIGHT)
 	world_floor=FLOOR_Y
@@ -854,6 +868,8 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 		if core!=null: core.hp=maxf(1.0,core.hp-95.0)
 		say("Componente destruido: "+str(e.role).replace("part_",""),2.0)
 	if was and not e.alive and family(e,"watcher"):
+		home_trace=true
+		complete_mission(0)
 		say("O aparelho aponta para o bairro. Charlie continua a investigar.",5.0)
 	if was and not e.alive and family(e,"relay_"):
 		alert_level=maxi(0,alert_level-1)
@@ -1077,7 +1093,7 @@ func signal_point(m: Dictionary,j: int) -> Vector2:
 func update_signal(m: Dictionary) -> void:
 	for j in range(3):
 		if pos.distance_to(signal_point(m,j))<380.0: m.observed[j]=true
-	if not m.done and pos.distance_to(Vector2(m.target))<140.0 and (m.observed.count(true)>=2 or seen_events.has(9)):
+	if not m.done and pos.distance_to(Vector2(m.target))<140.0 and m.observed.count(true)>=2:
 		m.done=true
 		alert_level=maxi(0,alert_level-1)
 		say("O sinal converge para a estrada da floresta.")
@@ -1281,6 +1297,104 @@ func _physics_process(dt: float) -> void:
 		update_train(sd_world_dt(dt))
 	super._physics_process(dt)
 
+func complete_mission(id: int) -> void:
+	if completed_missions.has(id): return
+	completed_missions[id]=true
+	say("OPERACAO CONCLUIDA | "+str(MISSION_RESULTS[id]),4.5)
+
+func home_trace_point() -> Vector2:
+	return Vector2(1430.0,terrain_y(1430.0)-875.0)
+
+func machine_defeated(id: String) -> bool:
+	return boss_state.has(id) and bool(boss_state[id].dead)
+
+func mechanism_done(id: String) -> bool:
+	return mechanisms.has(id) and bool(mechanisms[id].get("done",false))
+
+func update_missions(dt: float) -> void:
+	# The scout is a genuine observation target. Its signal remains on the
+	# window frame if it flees, so exploration never loses the only clue.
+	if not completed_missions.has(0):
+		var watcher=get_actor("watcher")
+		if watch_phase>0: home_trace=true
+		if watcher!=null and watcher.pos.distance_to(pos)<200.0:
+			home_trace=true
+			home_scan+=dt
+		elif pos.distance_to(home_trace_point())<145.0:
+			home_trace=true
+			home_scan+=dt
+		else:
+			home_scan=maxf(0.0,home_scan-dt*2.0)
+		if home_trace and home_scan>=0.45: complete_mission(0)
+	if mechanism_done("signal"): complete_mission(1)
+	if machine_defeated("spider"): complete_mission(2)
+	if machine_defeated("rail"): complete_mission(3)
+	if mechanism_done("power"):
+		var m: Dictionary=mechanisms["power"]
+		# Correct load shedding or a genuine emergency service exit.
+		# No credit for blindly cutting a circuit and leaving the area.
+		var access: Vector2=Vector2(m.p)+Vector2(1400,0)
+		if pos.distance_to(access)<220.0 and not mark_alive("power_door"):
+			factory_access=true
+		if factory_access: complete_mission(4)
+	if mechanism_done("water2"): complete_mission(5)
+	if mechanism_done("records") and machine_defeated("jailer"): complete_mission(6)
+	if boss_won and record_read: complete_mission(7)
+
+func next_mission() -> int:
+	if not completed_missions.has(act): return act
+	for i in range(act):
+		if not completed_missions.has(i): return i
+	if act<7: return act+1
+	return -1
+
+func mission_target(id: int) -> Vector2:
+	match id:
+		0: return home_trace_point()
+		1: return event_at(8)
+		2,3:
+			var machine: String="spider" if id==2 else "rail"
+			if boss_state.has(machine):
+				var b: Dictionary=boss_state[machine]
+				var e=get_actor(str(b.role))
+				if e!=null: return e.pos
+				return Vector2(b.last)
+			return event_at(14 if id==2 else 19)
+		4:
+			if mechanism_done("power"):
+				return Vector2(mechanisms["power"].p)+Vector2(1400,0)
+			return event_at(23)
+		5: return event_at(27)
+		6:
+			if not mechanism_done("records"): return event_at(31)
+			if boss_state.has("jailer"):
+				var b: Dictionary=boss_state["jailer"]
+				var e=get_actor(str(b.role))
+				if e!=null: return e.pos
+				return Vector2(b.last)
+			return event_at(34)
+		7:
+			if boss_won: return point(669650.0) if not record_read else exit_marker()
+			if boss_state.has("colossus"):
+				var b: Dictionary=boss_state["colossus"]
+				var e=get_actor(str(b.role))
+				if e!=null: return e.pos
+				return Vector2(b.last)
+			return event_at(36)
+	return exit_marker()
+
+func mission_instruction(id: int) -> String:
+	match id:
+		0: return "INVESTIGUE O RASTREADOR NA JANELA"
+		1: return "LOCALIZE A ORIGEM DOS SINAIS"
+		2: return "ENFRENTE A SENTINELA ARACNIDEA"
+		3: return "INTERCEPTE A PROTECAO FERROVIARIA"
+		4: return "ALCANCE A SAIDA TECNICA" if mechanism_done("power") else "DISTRIBUA A ENERGIA DA FABRICA"
+		5: return "ESTABILIZE OS TRES RESERVATORIOS"
+		6: return "ENFRENTE O CARCEREIRO" if mechanism_done("records") else "RECONSTRUA OS REGISTROS"
+		7: return "INVESTIGUE O TERMINAL" if boss_won else "NEUTRALIZE O COLOSSO"
+	return "ALCANCE A SUPERFICIE"
+
 func advance_stage(dt: float) -> void:
 	if not product_ready: return
 	act=zone(pos.x)
@@ -1298,11 +1412,16 @@ func advance_stage(dt: float) -> void:
 	update_mechanisms(dt)
 	update_machines(dt)
 	update_story(dt)
+	update_missions(dt)
 	if act>max_act:
 		max_act=act
 		save_checkpoint()
+	if act>0 and not completed_missions.has(act-1) and sector_warning!=act:
+		sector_warning=act
+		say("A operacao de "+str(NAMES[act-1])+" ainda esta aberta.",4.0)
 	if boss_won and pos.distance_to(point(669650.0))<200.0 and not record_read:
 		record_read=true
+		complete_mission(7)
 		say("Charlie: Mas eu nem tinha nascido...",5.0)
 		operations["ending"]={"time":7.0}
 		save_checkpoint()
@@ -1311,7 +1430,7 @@ func advance_stage(dt: float) -> void:
 		op.time=float(op.time)-dt
 		if float(op.time)<=3.5 and float(op.time)>3.5-dt:
 			say("Transferencia concluida. Contencao malsucedida. Coordenadas: 02.",4.0)
-	if record_read and pos.distance_to(exit_marker())<650.0:
+	if record_read and completed_missions.size()==8 and pos.distance_to(exit_marker())<650.0:
 		finished=true
 		announce("FASE 02 | A INVESTIGACAO")
 		save_campaign_progress()
@@ -1332,35 +1451,25 @@ func save_campaign_progress() -> void:
 
 func objective_text() -> String:
 	if finished: return "FASE 02 | A INVESTIGACAO"
-	if boss_won: return "ALCANCE A SUPERFICIE" if record_read else "INVESTIGUE O TERMINAL DO COLOSSO"
-	if act==0: return "INVESTIGUE O RUIDO NA JANELA"
-	if act==1: return "SIGA A REDE DE VIGILANCIA"
-	if act==2: return "DESCUBRA A ORIGEM DAS MAQUINAS"
-	if act==3: return "ACOMPANHE A COMPOSICAO"
-	if act==4: return "PROCURE A ROTA SUBTERRANEA"
-	if act==5: return "SIGA A INSTALACAO ATIVA"
-	if act==6: return "INVESTIGUE OS ARQUIVOS"
-	return "NEUTRALIZE O COLOSSO"
+	var id: int=next_mission()
+	return mission_instruction(id)
 
 func objective_detail() -> String:
-	return "%s | %d%% DA JORNADA | %d/8 SEGREDOS"%[NAMES[act],roundi(pos.x/LENGTH*100.0),known_secrets.size()]
+	return "%s | OPERACOES %d/8 | SEGREDOS %d/8"%[NAMES[act],completed_missions.size(),known_secrets.size()]
 
 func objective_hint() -> String:
 	if story_left>0.0: return story_text
+	var id: int=next_mission()
+	if id>=0 and id<act: return "PENDENCIA: "+str(NAMES[id])
+	if id==0: return "Observe a maquina ou examine o sinal na janela."
+	if id==1: return "Compare as direcoes de pelo menos dois transmissores."
+	if id==4: return "Fonte 6: producao 4, refrigeracao 3, elevador 3."
+	if id==5: return "Observe os niveis e a saida de drenagem."
+	if id==6 and not mechanism_done("records"): return "Leia os registros; depois reconstrua a ordem."
 	return ""
 
 func objective_target() -> Vector2:
-	if act==0:
-		var watcher=get_actor("watcher")
-		if watcher!=null and watcher.pos.x>pos.x-400.0 and absf(watcher.pos.x-pos.x)<4500.0: return watcher.pos
-	if act==3 and train_started and absf(train_x-pos.x)<8500.0 and not seen_events.has(19): return Vector2(train_x,train_y(train_x)-220.0)
-	if boss_won: return exit_marker() if record_read else point(669650.0)
-	if act==7 and not boss_won:
-		var b: Dictionary=boss_state.get("colossus",{})
-		if not b.is_empty(): return Vector2(b.last)
-	for i in range(CUES.size()):
-		if not seen_events.has(i) and float(CUES[i][0])>=pos.x-900.0: return event_at(i)
-	return point(674200.0)
+	return mission_target(next_mission())
 
 func exit_marker() -> Vector2:
 	return point(674200.0,-450.0)
@@ -1383,7 +1492,7 @@ func save_checkpoint() -> void:
 		var a: Array=[]
 		for e in chunk_actors[c]: a.append(actor_snapshot(e))
 		all_actors[c]=a
-	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"flood_origin":flood_origin,"flood_depth":flood_depth,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter,"watch_phase":watch_phase,"factory_clock":factory_clock}
+	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"flood_origin":flood_origin,"flood_depth":flood_depth,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter,"watch_phase":watch_phase,"factory_clock":factory_clock,"missions":completed_missions.duplicate(true),"home_scan":home_scan,"home_trace":home_trace,"factory_access":factory_access,"sector_warning":sector_warning}
 
 func restore_checkpoint() -> void:
 	if saved_state.is_empty(): reset(); return
@@ -1403,6 +1512,11 @@ func restore_checkpoint() -> void:
 	discovered.clear()
 	for i in known_secrets: discovered["secret_%d"%i]=true
 	operations=s.ops.duplicate(true)
+	completed_missions=s.get("missions",{}).duplicate(true)
+	home_scan=float(s.get("home_scan",0.0))
+	home_trace=bool(s.get("home_trace",false))
+	factory_access=bool(s.get("factory_access",false))
+	sector_warning=int(s.get("sector_warning",-1))
 	components=s.components.duplicate(true)
 	boss_state=s.boss.duplicate(true)
 	train_parts.assign(s.train.duplicate(true))
@@ -1513,6 +1627,17 @@ func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	if act==0 and not completed_missions.has(0):
+		var trace: Vector2=home_trace_point()
+		if render_world_bounds().grow(120.0).has_point(trace):
+			draw_circle(trace,16,Color("91cbd6"))
+			draw_arc(trace,35.0+sin(time*5.0)*8.0,0,TAU,32,Color("bce3e7"),3)
+			draw_string(ThemeDB.fallback_font,trace+Vector2(-45,60),"SINAL",HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("bce3e7"))
+	if act==4 and mechanism_done("power") and not factory_access:
+		var access: Vector2=Vector2(mechanisms["power"].p)+Vector2(1400,0)
+		if render_world_bounds().grow(100.0).has_point(access):
+			draw_arc(access,90.0,0,TAU,40,Color("8bc8a6"),5)
+			draw_string(ThemeDB.fallback_font,access+Vector2(-100,-105),"SAIDA TECNICA",HORIZONTAL_ALIGNMENT_LEFT,-1,22,Color("b5d8c3"))
 	if act==7 and boss_won:
 		var terminal: Vector2=point(669650.0)
 		if render_world_bounds().grow(200).has_point(terminal):
