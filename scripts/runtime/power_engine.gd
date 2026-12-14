@@ -2023,7 +2023,8 @@ func draw_dash_visuals() -> void:
 		var at: Vector2 = ghost.pos
 		var d: Vector2 = ghost.dir
 		draw_line(at - d * 42.0, at + d * 11.0, Color(1.0, 0.22, 0.12, fade * 0.36), 4.0 + fade * 10.0)
-		draw_set_transform(sd_world_to_screen(at), float(ghost.angle), Vector2(0.72, 1.45) * sd_draw_scale())
+		var echo_side: float = CharlieArt.direction_mirror(d,facing)
+		draw_set_transform(sd_world_to_screen(at),CharlieArt.direction_rotation(d,echo_side),Vector2(echo_side,1.0)*sd_draw_scale())
 		draw_charlie_body(self, Color(1.0, 0.68, 0.50, fade * 0.38), Color(0.55, 0.08, 0.10, fade * 0.46), Color(0.95, 0.22, 0.17, fade * 0.44), Color(0.65, 0.10, 0.12, fade * 0.42), Color(1.0, 0.92, 0.78, fade * 0.75))
 		draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 	for fx in dash_fx:
@@ -2230,19 +2231,25 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
 
 func draw_player() -> void:
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and not laser else 0.0
-	# Use one uniform scale. Never squash the director-reviewed artwork.
-	# When the beam is active the visible eye must stay on its existing world anchor.
-	var angle: float = 0.0 if laser else visual_angle
-	var mirror: float = -1.0 if facing < 0.0 else 1.0
-	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), angle, Vector2(mirror, 1.0) * sd_draw_scale())
-	var flight: float = clampf(vel.length() / maxf(hover_speed, 1.0), 0.0, 1.0)
-	charlie_visual.draw_pose(self, time, flight, laser, boost or dash_travel_protected or sd_state == 3, lightning, held != null or held_wall >= 0, clampf(vel.y / maxf(hover_speed,1.0),-1.0,1.0))
-	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+	var dashing: bool = boost or dash_travel_protected or sd_state == 3
+	var direction: Vector2 = vel.normalized() if vel.length_squared()>4.0 else aim.normalized()
+	if sd_state == 1:
+		direction = Vector2.DOWN
+	var normal_angle: float = 0.0 if laser else visual_angle
+	charlie_visual.prepare(time,dashing,direction,facing,normal_angle,laser,lightning,held != null or held_wall >= 0)
+	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and not laser and not dashing else 0.0
+	var visual_pos: Vector2 = pos + Vector2(0,hover)
+	# Laser mechanics retain the existing world anchor; align only the art.
+	if laser:
+		var eye: Vector2 = charlie_visual.current_eye * Vector2(charlie_visual.mirror,1.0)
+		visual_pos = laser_eye() - eye.rotated(charlie_visual.angle)
+	draw_set_transform(sd_world_to_screen(visual_pos),charlie_visual.angle,Vector2(charlie_visual.mirror,1.0)*sd_draw_scale())
+	charlie_visual.draw_prepared(self,laser)
+	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
 
-# Keep the original method signature for dash echoes and projection callers.
+# Same approved Superman pose for sampled dash afterimages.
 func draw_charlie_body(canvas: CanvasItem, skin: Color, _hair: Color, _shirt: Color, _pants: Color, _eyes: Color) -> void:
-	CharlieArt.draw_echo(canvas, skin)
+	charlie_visual.draw_echo(canvas,skin)
 
 func sd_clear_ghost() -> void:
 	sd_ghost_frames.clear()

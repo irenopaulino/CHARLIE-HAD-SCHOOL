@@ -1,154 +1,257 @@
 extends RefCounted
-# Articulated visual rig. All textures are the exact original vector groups,
-# not approximations, and all coordinates refer to the approved source SVG.
+# Port of the approved charlie_dash_inclinacao.py / charlie_dash_vento.py /
+# charlie_dash_superman.py / charlie_rig_quadril_corrigido.py pose geometry.
+# Evaluate Bezier controls, not cropped limb textures or stretched sprites.
+const GEO = preload("res://scripts/runtime/charlie_vector_geometry.gd")
 const ART_SCALE: float = 0.055
 const ANCHOR := Vector2(242.272727,443.636364)
-const VIEW_ORIGIN := Vector2(0,35)
-const VIEW_SIZE := Vector2(424,830)
-const SCARF_FAR = preload("res://art/charlie/rig/scarf_far.svg")
-const SCARF_NEAR = preload("res://art/charlie/rig/scarf_near.svg")
-const LEG_FAR = preload("res://art/charlie/rig/leg_far.svg")
-const LEG_NEAR = preload("res://art/charlie/rig/leg_near.svg")
-const BOOT = preload("res://art/charlie/rig/boot.svg")
-const BODY = preload("res://art/charlie/rig/body.svg")
-const ARM = preload("res://art/charlie/rig/arm.svg")
-const SLEEVE = preload("res://art/charlie/rig/sleeve.svg")
-const COLLAR = preload("res://art/charlie/rig/collar.svg")
-const HEAD = preload("res://art/charlie/rig/head.svg")
-const SHOULDER := Vector2(218,450)
-const ELBOW := Vector2(220,550)
-const WRIST := Vector2(236,602)
-const HIP_NEAR := Vector2(222,660)
-const KNEE_NEAR := Vector2(221,700)
-const ANKLE_NEAR := Vector2(219,744)
-const HIP_FAR := Vector2(235,660)
-const KNEE_FAR := Vector2(232,700)
-const ANKLE_FAR := Vector2(230,744)
-const NECK := Vector2(226,372)
-const SCARF_ROOT := Vector2(174,409)
-const ARM_ROWS := [475.0, 510.0, 530.0, 540.0, 550.0, 560.0, 570.0, 588.0, 595.0, 602.0, 609.0, 618.0, 654.0]
-const LEG_ROWS := [650.0, 670.0, 682.0, 691.0, 700.0, 709.0, 718.0, 738.0, 754.0]
-const SCARF_COLS := [12.0, 32.0, 55.0, 75.0, 95.0, 115.0, 135.0, 150.0, 164.0, 184.0, 190.0]
-var angles := PackedFloat32Array()
+const VIEW_ORIGIN := Vector2(-350,-120)
+const VIEW_SIZE := Vector2(1200,1160)
+const HEAD_PIVOT := Vector2(228,373)
+const BODY_PIVOT := Vector2(227,510)
+const SHOULDER := Vector2(221,439)
+const ELBOW := Vector2(220,545)
+const HIP := Vector2(227,589)
+const KNEE := Vector2(226,650)
+const ANKLE := Vector2(219,755)
+const EYE := Vector2(315,280)
+const INK := "#261c18"
+const CLOSED := "M 203,483 C 212,480 229,481 238,484 C 237,514 236,541 242,569 L 248,591 C 254,597 258,603 258,611 Q 257,617 251,615 L 246,610 C 250,616 251,620 247,623 Q 243,626 240,622 Q 236,628 231,624 Q 225,628 222,622 Q 217,625 215,619 C 215,614 213,610 216,607 C 216,599 211,592 209,584 C 204,563 203,543 202,524 Z"
+const TINTS := {"#ffd1a1":"#d99a79","#e9a17b":"#b87962","#e7a17c":"#bf8068","#efb550":"#d29a47","#f8c76a":"#e4ad59","#344d80":"#2c406b","#f33439":"#c92d34","#ffe09a":"#e1be7d"}
+const PHASES: int = 12
+const BLENDS: int = 6
+const CACHE_LIMIT: int = 96
+var pair_regex := RegEx.new()
+var parsed: Dictionary = {}
+var cache: Dictionary = {}
+var cache_order: Array[String] = []
+var amount: float = 0.0
 var last_clock: float = -1.0
+var heading := Vector2.RIGHT
+var mirror: float = 1.0
+var angle: float = 0.0
+var current_texture: Texture2D
+var current_eye := Vector2(4,-9)
 
-# Pose channels in degrees: shoulder/elbow/wrist, opposite arm, hip/knee/ankle,
-# opposite leg, head, then the two scarf roots and their free ends.
-static func target_pose(clock: float, flight: float, laser: bool, dash: bool, electric: bool, grabbing: bool, vertical: float) -> PackedFloat32Array:
-	var w: float = sin(clock * 3.4)
-	var v: float = sin(clock * 3.4 + 1.1)
-	var flutter: float = sin(clock * 7.0)
-	var p := PackedFloat32Array([5.0+5.0*w, -8.0+5.0*v, 3.0*w, -5.0-5.0*w, -8.0-5.0*v, -3.0*w,
-		4.0+6.0*v, -10.0+4.0*w, 5.0, -5.0-6.0*v, -8.0-4.0*w, 5.0, 2.0*w, 3.0+4.0*flutter, 4.0*v, -2.0-4.0*flutter, 5.0*w])
-	var fly := PackedFloat32Array([25.0+7.0*w, -23.0, 6.0, 38.0-7.0*w, -19.0, -5.0,
-		18.0+9.0*v+vertical*8.0, -23.0, 7.0, 29.0-9.0*v, -34.0, 9.0, -4.0, -12.0+3.0*flutter, -12.0+6.0*v, -16.0-3.0*flutter, -15.0+5.0*w])
-	for i in range(p.size()):
-		p[i] = lerpf(p[i], fly[i], flight)
-	if dash:
-		p = PackedFloat32Array([42.0, -15.0, 4.0, 53.0, -22.0, -4.0, 10.0, -12.0, 4.0, 24.0, -26.0, 8.0, -5.0, -23.0, -11.0+3.0*flutter, -28.0, -13.0-3.0*flutter])
-	elif grabbing:
-		p = PackedFloat32Array([-40.0, -35.0, 8.0, -25.0, -30.0, -6.0, 10.0, -20.0, 6.0, -8.0, -18.0, 6.0, 0.0, 4.0+flutter*3.0, 5.0*v, -4.0, 5.0*w])
-	elif electric:
-		p = PackedFloat32Array([-37.0, -24.0, 9.0, 32.0, -30.0, -6.0, -8.0, -20.0, 6.0, 18.0, -29.0, 9.0, -2.0, 6.0+3.0*flutter, 6.0*v, -5.0-3.0*flutter, 6.0*w])
-	elif laser:
-		p = PackedFloat32Array([17.0, -20.0, 4.0, -12.0, -17.0, -3.0, 9.0, -16.0, 5.0, -8.0, -21.0, 7.0, 0.0, 4.0+3.0*flutter, 5.0*v, -4.0-3.0*flutter, 5.0*w])
-	if laser:
-		p[12] = 0.0
-	return p
+func _init() -> void:
+	pair_regex.compile("(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)")
 
-static func pivot(point: Vector2, degrees: float) -> Transform2D:
-	var a: float = deg_to_rad(degrees)
-	return Transform2D(a, point - point.rotated(a))
+static func R(v: Vector2, center: Vector2, degrees: float) -> Vector2:
+	return center + (v-center).rotated(deg_to_rad(degrees))
 
-static func world_point(source: Vector2) -> Vector2:
-	return (source-ANCHOR)*ART_SCALE
+static func smooth_unit(x: float) -> float:
+	x = clampf(x,0.0,1.0)
+	return x*x*(3.0-2.0*x)
 
-static func weight(value: float, center: float, half_span: float) -> float:
-	return smoothstep(center-half_span, center+half_span, value)
+static func art_rect() -> Rect2:
+	return Rect2((VIEW_ORIGIN-ANCHOR)*ART_SCALE,VIEW_SIZE*ART_SCALE)
 
-# Indexed mesh: adjacent strips literally share vertices. No disconnected
-# rectangular cutouts, no outline duplication, and no world-space tessellation.
-static func mesh_strip(canvas: CanvasItem, texture: Texture2D, bounds: Rect2, cuts: Array, transforms: Array[Transform2D], horizontal: bool, tint: Color) -> void:
-	var pts := PackedVector2Array()
-	var uv := PackedVector2Array()
-	var ids := PackedInt32Array()
-	var colors := PackedColorArray()
-	for i in range(cuts.size()):
-		var cut: float = float(cuts[i])
-		for side in range(2):
-			var src := Vector2(cut, bounds.position.y + bounds.size.y*side) if horizontal else Vector2(bounds.position.x + bounds.size.x*side, cut)
-			pts.append(world_point(transforms[i]*src))
-			uv.append((src-VIEW_ORIGIN)/VIEW_SIZE)
-			colors.append(tint)
-		if i > 0:
-			var a: int = (i-1)*2
-			ids.append_array(PackedInt32Array([a,a+1,a+2,a+1,a+3,a+2]))
-	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),ids,pts,colors,uv,PackedInt32Array(),PackedFloat32Array(),texture.get_rid())
+static func direction_mirror(d: Vector2, previous: float) -> float:
+	return signf(d.x) if absf(d.x) > 0.001 else (-1.0 if previous < 0.0 else 1.0)
 
-static func rigid(canvas: CanvasItem, texture: Texture2D, bounds: Rect2, transform: Transform2D, tint: Color) -> void:
-	var rows: Array = [bounds.position.y, bounds.end.y]
-	var ts: Array[Transform2D] = [transform,transform]
-	mesh_strip(canvas,texture,bounds,rows,ts,false,tint)
+# In the approved right-facing pose the torso rotates +82 degrees. After
+# reflection, its forward axis is -8 degrees (right) or -172 degrees (left).
+static func direction_rotation(d: Vector2, side: float) -> float:
+	var base: float = -deg_to_rad(8.0) if side > 0.0 else PI+deg_to_rad(8.0)
+	return wrapf(d.angle()-base,-PI,PI)
 
-static func arm(canvas: CanvasItem, a: float, b: float, c: float, rear: bool, tint: Color) -> void:
-	var shoulder: Transform2D = pivot(SHOULDER,a)
-	var rows: Array[Transform2D] = []
-	for y in ARM_ROWS:
-		rows.append(shoulder*pivot(ELBOW,b*weight(y,ELBOW.y,22.0))*pivot(WRIST,c*weight(y,WRIST.y,14.0)))
-	var color: Color = tint*Color(0.78,0.76,0.74,1.0) if rear else tint
-	mesh_strip(canvas,ARM,Rect2(188,475,88,179),ARM_ROWS,rows,false,color)
-	rigid(canvas,SLEEVE,Rect2(185,408,72,96),shoulder,color)
+func path_points(d: String) -> Array:
+	if parsed.has(d):
+		return parsed[d]
+	var out: Array = []
+	var last: int = 0
+	for m in pair_regex.search_all(d):
+		out.append(d.substr(last,m.get_start()-last))
+		out.append(Vector2(float(m.get_string(1)),float(m.get_string(2))))
+		last=m.get_end()
+	out.append(d.substr(last))
+	# Cache only source paths (including a few variants of finger creases).
+	if parsed.size() < 256:
+		parsed[d]=out
+	return out
 
-static func leg(canvas: CanvasItem, a: float, b: float, c: float, rear: bool, tint: Color) -> void:
-	var h: Vector2 = HIP_FAR if rear else HIP_NEAR
-	var k: Vector2 = KNEE_FAR if rear else KNEE_NEAR
-	var ankle: Vector2 = ANKLE_FAR if rear else ANKLE_NEAR
-	var hip: Transform2D = pivot(h,a)
-	var rows: Array[Transform2D] = []
-	for y in LEG_ROWS:
-		rows.append(hip*pivot(k,b*weight(y,k.y,18.0)))
-	mesh_strip(canvas,LEG_FAR if rear else LEG_NEAR,Rect2(190,650,76,104),LEG_ROWS,rows,false,tint)
-	var boot_transform: Transform2D = hip*pivot(k,b)*pivot(ankle,c)
-	var boot_color: Color = tint*Color(0.75,0.74,0.72,1.0) if rear else tint
-	rigid(canvas,BOOT,Rect2(174,727,149,132),boot_transform,boot_color)
+func map_path(d: String, fn: Callable) -> String:
+	var parts := PackedStringArray()
+	for token in path_points(d):
+		if token is Vector2:
+			var v: Vector2 = fn.call(token)
+			parts.append("%.3f,%.3f" % [v.x,v.y])
+		else:
+			parts.append(str(token))
+	return "".join(parts)
 
-static func scarf(canvas: CanvasItem, texture: Texture2D, a: float, b: float, far: bool, tint: Color) -> void:
-	var root: Transform2D = pivot(SCARF_ROOT,a)
-	var bend: Vector2 = Vector2(108,455) if far else Vector2(113,484)
-	var rows: Array[Transform2D] = []
-	for x in SCARF_COLS:
-		rows.append(root*pivot(bend,b*(1.0-weight(x,bend.x,32.0))))
-	mesh_strip(canvas,texture,Rect2(12,391,178,182),SCARF_COLS,rows,true,tint)
+func make_path(d: String, fill: String, ink: bool, far: bool=false, tf: String="") -> String:
+	if far:
+		fill = TINTS.get(fill,fill)
+		if fill == "#2c406b":
+			fill = "#293b60"
+	var stroke: String = INK if ink else "none"
+	return '<path d="%s" fill="%s" stroke="%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="%s"/>' % [d,fill,stroke,tf]
 
-static func render_pose(canvas: CanvasItem, p: PackedFloat32Array, powered: bool, tint: Color) -> void:
-	scarf(canvas,SCARF_FAR,p[13],p[14],true,tint)
-	scarf(canvas,SCARF_NEAR,p[15],p[16],false,tint)
-	arm(canvas,p[3],p[4],p[5],true,tint)
-	leg(canvas,p[9],p[10],p[11],true,tint)
-	leg(canvas,p[6],p[7],p[8],false,tint)
-	rigid(canvas,BODY,Rect2(159,401,136,284),Transform2D.IDENTITY,tint)
-	arm(canvas,p[0],p[1],p[2],false,tint)
-	rigid(canvas,COLLAR,Rect2(155,345,130,93),Transform2D.IDENTITY,tint)
-	rigid(canvas,HEAD,Rect2(15,35,365,432),pivot(NECK,p[12]),tint)
-	if powered:
-		canvas.draw_circle(Vector2(4,-9),1.15,Color(1,0.15,0.13,0.40))
-		canvas.draw_circle(Vector2(4,-9),0.62,Color("ff4b35"))
-		canvas.draw_circle(Vector2(4,-9),0.23,Color("fff1cf"))
+func group_paths(name: String, fn: Callable=Callable(), tf: String="", far: bool=false) -> String:
+	var result := PackedStringArray()
+	for path in GEO.GROUPS[name]:
+		var d: String = path[0]
+		if fn.is_valid():
+			d = map_path(d,fn)
+		result.append(make_path(d,path[1],path[2],far,tf))
+	return "".join(result)
 
-func draw_pose(canvas: CanvasItem, clock: float, flight: float, powered: bool, dash: bool, electric: bool, grabbing: bool, vertical: float) -> void:
-	var goal: PackedFloat32Array = target_pose(clock,flight,powered,dash,electric,grabbing,vertical)
-	if last_clock < 0.0 or clock < last_clock or angles.size() != goal.size():
-		angles = goal.duplicate()
+func rot(a: float, v: Vector2) -> String:
+	return "rotate(%.4f %.3f %.3f)" % [a,v.x,v.y]
+
+func arm(sa: float, ea: float, p: float, far: bool) -> String:
+	var offset := Vector2(10,-2) if far else Vector2.ZERO
+	var bend: Callable = func(v: Vector2) -> Vector2:
+		return R(R(v,ELBOW,ea*smooth_unit((v.y-ELBOW.y+12.0)/24.0)),SHOULDER,sa)+offset
+	var arr: Array = GEO.GROUPS["arm"]
+	var closed_tokens: Array = path_points(CLOSED)
+	var tokens: Array = path_points(arr[0][0])
+	var hand := PackedStringArray()
+	for i in range(tokens.size()):
+		if tokens[i] is Vector2:
+			var v: Vector2 = tokens[i]
+			var c: Vector2 = closed_tokens[i]
+			v = bend.call(v.lerp(c,p))
+			hand.append("%.3f,%.3f" % [v.x,v.y])
+		else:
+			hand.append(str(tokens[i]))
+	var result: String = make_path("".join(hand),arr[0][1],true,far)
+	var fingers: String = "M 224,%.3f Q 225,%.3f 222,%.3f M 234,%.3f Q 235,%.3f 231,%.3f M 243,%.3f Q 244,%.3f 240,%.3f" % [624.0-10.0*p,633.0-15.0*p,640.0-18.0*p,625.0-10.0*p,634.0-15.0*p,642.0-18.0*p,623.0-10.0*p,632.0-15.0*p,638.0-16.0*p]
+	result += make_path(map_path(fingers,bend),"none",true,far)
+	result += group_paths("sleeve",Callable(),"translate(%.3f %.3f) " % [offset.x,offset.y]+rot(sa,SHOULDER),far)
+	return result
+
+func leg(ha: float, ka: float, ba: float, p: float, far: bool) -> String:
+	var offset := Vector2(8,-3) if far else Vector2.ZERO
+	var shin: Callable = func(v: Vector2) -> Vector2:
+		return R(R(v,KNEE,ka*smooth_unit((v.y-639.0)/24.0)),HIP,ha)+offset
+	var cloth: Callable = func(v: Vector2) -> Vector2:
+		var w: float = smooth_unit((v.y-585.0)/38.0)
+		return R(v,HIP,ha*w)+offset*w
+	var boot_tf: String = "translate(%.3f %.3f) " % [offset.x,offset.y]+rot(ha,HIP)+" "+rot(ka,KNEE)+" "+rot(ba-27.0*p,ANKLE)+" translate(0 %.3f)" % (-5.0*p)
+	return group_paths("leg_near",shin,"",far)+group_paths("boot",Callable(),boot_tf,far)+group_paths("shorts",cloth,"",far)
+
+func scarf(name: String,t: float,p: float) -> String:
+	var far: bool = name == "scarf_far"
+	var warp: Callable = func(v: Vector2) -> Vector2:
+		var w: float = clampf((174.0-v.x)/145.0,0.0,1.0)
+		return v+Vector2(0,12.0*pow(w,1.7)*sin(TAU*t-v.x/65.0))
+	var a: float = (-72.0 if far else -68.0)*p+4.0*p*sin(t*TAU*5.0+(0.0 if far else 1.7))
+	return group_paths(name,warp,rot(a,Vector2(174,404)))
+
+func head(t: float,p: float) -> String:
+	var tf: String = "translate(%.3f %.3f) " % [12.0*p,30.0*p]+rot(-74.0*p,HEAD_PIVOT)
+	var result: String = ""
+	for name in ["hair_back","face","expression","hair","hat_crown","hat_band","hat_fur","hat_flap","hat_lining"]:
+		if name == "hat_flap":
+			var theta: float = deg_to_rad((105.0+7.0*sin(t*TAU*5.0+1.0))*p)
+			var warp: Callable = func(v: Vector2) -> Vector2:
+				var s: float = v.y-351.0
+				if s <= 0.0 or absf(theta)<0.000001:
+					return v
+				var k: float = theta/40.0
+				var a: float = k*minf(s,40.0)
+				var x: float = 190.0+(cos(a)-1.0)/k
+				var y: float = 351.0+sin(a)/k
+				if s>40.0:
+					x-=sin(a)*(s-40.0)
+					y+=cos(a)*(s-40.0)
+				return Vector2(x+(v.x-190.0)*cos(a),y+(v.x-190.0)*sin(a))
+			result+=group_paths(name,warp,tf)
+		else:
+			result+=group_paths(name,Callable(),tf)
+	return result
+
+func svg_pose(t: float,p: float,mode: int) -> String:
+	var a: float = TAU*t
+	var sa: float = -3.0+2.0*sin(a)
+	var ea: float = -11.0-5.0*sin(a-0.5)
+	var sf: float = 4.0
+	var ef: float = -9.0
+	var ha: float = -5.0-4.0*sin(a)
+	var ka: float = 12.0+5.0*sin(a-0.5)
+	var ba: float = 19.0+3.0*sin(a)
+	var hf: float = 3.0+3.0*sin(a+0.6)
+	var kf: float = 17.0+5.0*sin(a+1.0)
+	var bf: float = 18.0+3.0*sin(a+1.0)
+	# Retain separate non-dash power poses; these are not new mechanics.
+	if mode == 1:
+		sa=17.0; ea=-20.0; sf=-12.0; ef=-17.0
+	elif mode == 2:
+		sa=-37.0; ea=-24.0; sf=32.0; ef=-30.0
+	elif mode == 3:
+		sa=-40.0; ea=-35.0; sf=-25.0; ef=-30.0
+	sa=lerpf(sa,-165.0,p); ea=lerpf(ea,-7.0,p)
+	sf=lerpf(sf,28.0,p); ef=lerpf(ef,-100.0,p)
+	ha=lerpf(ha,-1.0,p); ka=lerpf(ka,2.0,p); ba=lerpf(ba,61.0,p)
+	hf=lerpf(hf,6.0,p); kf=lerpf(kf,7.0,p); bf=lerpf(bf,57.0,p)
+	var tails: String = scarf("scarf_far",t,p)+scarf("scarf_near",t,p)
+	var body: String = ""
+	if p<=0.35:
+		body+=tails
+	body+=arm(sf,ef,p,true)+leg(hf,kf,bf,p,true)+leg(ha,ka,ba,p,false)
+	body+=group_paths("shirt")+arm(sa,ea,p,false)
+	if p>0.35:
+		body+=tails
+	var neck_tf: String = "translate(%.3f 0) translate(228 373) scale(1 %.4f) translate(-228 -373)" % [5.0*p,1.0-0.32*p]
+	body+=group_paths("neck",Callable(),neck_tf)+group_paths("scarf_collar")+head(t,p)
+	return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1160" viewBox="-350 -120 1200 1160"><g transform="%s">%s</g></svg>' % [rot(82.0*p,BODY_PIVOT),body]
+
+func texture_for(t: float,p: float,mode: int) -> Texture2D:
+	var pi: int = clampi(roundi(p*float(BLENDS)),0,BLENDS)
+	var ti: int = posmod(roundi(t*float(PHASES)),PHASES)
+	# During a complete dash the approved silhouette is independent of power mode.
+	if pi==BLENDS:
+		mode=0
+	var key: String = "%d:%d:%d" % [pi,ti,mode]
+	if cache.has(key):
+		return cache[key]
+	var image := Image.new()
+	var err: Error = image.load_svg_from_string(svg_pose(float(ti)/float(PHASES),float(pi)/float(BLENDS),mode),0.32)
+	if err != OK or image.is_empty():
+		push_error("Charlie procedural vector rasterization failed: %s" % str(err))
+		return null
+	var tex := ImageTexture.create_from_image(image)
+	cache[key]=tex
+	cache_order.append(key)
+	if cache_order.size()>CACHE_LIMIT:
+		cache.erase(cache_order.pop_front())
+	return tex
+
+func prepare(clock: float,dashing: bool,direction: Vector2,previous_facing: float,ordinary_angle: float,powered: bool,electric: bool,grabbing: bool) -> void:
+	var dt: float = clampf(clock-last_clock,0.0,0.1) if last_clock>=0.0 and clock>=last_clock else 0.0
+	if last_clock<0.0 or clock<last_clock:
+		amount=0.0
+	last_clock=clock
+	# The first dash tick is already recognizably Superman, even at instant speed.
+	if dashing:
+		amount=maxf(amount,0.5)
+		amount=move_toward(amount,1.0,maxf(dt,1.0/60.0)*18.0)
+		if direction.length_squared()>0.0001:
+			heading=direction.normalized()
+		mirror=direction_mirror(heading,previous_facing)
 	else:
-		var dt: float = clampf(clock-last_clock,0.0,0.1)
-		var alpha: float = 1.0-exp(-dt*(30.0 if dash else 15.0))
-		for i in range(goal.size()):
-			angles[i] = lerpf(angles[i],goal[i],alpha)
-	last_clock = clock
-	# The existing laser origin stays fixed, including on the first active frame.
-	if powered:
-		angles[12] = 0.0
-	render_pose(canvas,angles,powered,Color.WHITE)
+		amount=move_toward(amount,0.0,dt*8.0)
+		if amount<=0.0:
+			mirror=-1.0 if previous_facing<0.0 else 1.0
+	var p: float = float(roundi(amount*float(BLENDS)))/float(BLENDS)
+	angle=lerp_angle(ordinary_angle,direction_rotation(heading,mirror),p)
+	var mode: int = 3 if grabbing else (2 if electric else (1 if powered else 0))
+	current_texture=texture_for(fposmod(clock/2.08,1.0),p,mode)
+	# Match the eye to the same sampled geometry used to rasterize the body.
+	var eye: Vector2 = R(R(EYE,HEAD_PIVOT,-74.0*p)+Vector2(12.0*p,30.0*p),BODY_PIVOT,82.0*p)
+	current_eye=(eye-ANCHOR)*ART_SCALE
 
-static func draw_echo(canvas: CanvasItem, tint: Color) -> void:
-	render_pose(canvas,target_pose(0.0,1.0,false,true,false,false,0.0),false,tint)
+func draw_prepared(canvas: CanvasItem,powered: bool,tint: Color=Color.WHITE) -> void:
+	if current_texture!=null:
+		canvas.draw_texture_rect(current_texture,art_rect(),false,tint)
+		if powered:
+			canvas.draw_circle(current_eye,1.15,Color(1,0.15,0.13,0.40))
+			canvas.draw_circle(current_eye,0.62,Color("ff4b35"))
+			canvas.draw_circle(current_eye,0.23,Color("fff1cf"))
+
+func draw_echo(canvas: CanvasItem,tint: Color) -> void:
+	var tex: Texture2D = texture_for(0.0,1.0,0)
+	if tex!=null:
+		canvas.draw_texture_rect(tex,art_rect(),false,tint)
