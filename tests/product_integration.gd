@@ -21,7 +21,7 @@ func run() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio=false
-	check_product(game.product_ready and game.gates.size()==5,"new adventure not 25 sequential gates")
+	check_product(game.product_ready and game.gates.size()==8,"new adventure not 25 sequential gates")
 	# Verify real actors, falling structure and checkpoint restoration.
 	game.pos=Vector2(1900,1600)
 	game.advance_stage(0.016)
@@ -116,6 +116,20 @@ func run() -> void:
 	await full_route(true)
 	call_deferred("finish")
 
+# Real touch input: close on the threat, aim and move instead of writing actor HP.
+func fight_role(game,role: String,limit: int) -> void:
+	for tick in range(limit):
+		var e=game.world_actor(role)
+		if e==null: break
+		var delta: Vector2=e.pos-game.pos
+		var aim: Vector2=e.pos-game.laser_eye()
+		var move: Vector2=delta.normalized()*clampf((delta.length()-250.0)/160.0,-0.4,0.95)+delta.normalized().orthogonal()*0.45
+		if game.line_blocked(game.pos,e.pos): move=delta.normalized().orthogonal()*0.9+delta.normalized()*0.25
+		drive(game,move.limit_length(1.0),aim,false,true)
+		game._physics_process(DT)
+		if tick%120==0: await process_frame
+	drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+
 # End-to-end traversal from initial spawn, with actual touch input only.
 func full_route(instant: bool) -> void:
 	seed(42)
@@ -125,7 +139,14 @@ func full_route(instant: bool) -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio=false
-	for p in [Vector2(1500,1820),Vector2(4100,1800),Vector2(6500,1820),Vector2(8200,1820),Vector2(8500,1100),Vector2(8800,1100),Vector2(9190,1100)]:
+	await travel(game,Vector2(2600,1800),900)
+	await fight_role(game,"security_commander",2400)
+	check_product(game.lockdown_cleared and not game.gate_closed("lockdown"),"mandatory security battle crossed by real input")
+	for p in [Vector2(4100,1800),Vector2(6500,1820),Vector2(8100,1820)]:
+		await travel(game,p,900)
+	await fight_role(game,"artillery",2400)
+	check_product(game.battery_cleared and not game.gate_closed("battery_lower"),"battery lower route earned by real combat")
+	for p in [Vector2(8500,1100),Vector2(8800,1100),Vector2(9190,1100)]:
 		await travel(game,p,900)
 		if game.pos.distance_to(p)>80: print("PRODUCT route blocked at ",game.pos," target ",p)
 	check_product(game.logic_solved,"full route solved logic with input mode=%s"%instant)
@@ -167,6 +188,7 @@ func full_route(instant: bool) -> void:
 	if game.boss_won:
 		await travel(game,Vector2(14700,1830),1200)
 		await travel(game,Vector2(16070,1660),1200)
+		await travel(game,Vector2(17790,1540),1200)
 	check_product(game.finished,"full route finished mode=%s pos=%s deaths=%s"%[instant,game.pos,game.deaths])
 	check_product(game.evacuation_step==3,"evacuation changes three real structures")
 	print("PRODUCT full mode=",instant," simulated seconds=",game.level_seconds," deaths=",game.deaths," boss_layer=",game.last_layer)
