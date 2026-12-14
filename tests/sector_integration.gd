@@ -5,6 +5,7 @@ func run() -> void:
 	await verify_machine_rules()
 	await verify_discoveries()
 	await verify_discovery_inputs()
+	await verify_extra_discoveries()
 	await verify_physical_hazards()
 	await verify_boss_cues()
 	await run_expanded(false)
@@ -453,7 +454,7 @@ func verify_discoveries() -> void:
 	game.set_physics_process(false)
 	game.continuous_audio=false
 	machine_check(game.room_index(7)<game.room_index(4) and game.room_index(10)<game.room_index(6) and game.room_index(13)<game.room_index(9),"single-power introductions precede combinations")
-	machine_check(game.secrets.size()==2 and game.discovered.is_empty(),"two optional discoveries start concealed")
+	machine_check(game.secrets.size()==6 and game.discovered.is_empty(),"six optional discoveries start uncollected")
 	var floor_secret: Dictionary=game.secrets[0]
 	var thermal: Dictionary=game.secrets[1]
 	var w: Dictionary=game.walls[floor_secret.wall]
@@ -683,3 +684,93 @@ func physical_weight_route(game,n: Dictionary) -> void:
 	var goal: Vector2=target+Vector2(0,-100)
 	var delta: Vector2=goal-game.pos
 	drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+
+func verify_extra_discoveries() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	game.enter_room(game.room_index(10))
+	game.enemies.clear()
+	var circuit: Dictionary=game.secrets[2]
+	var terminal: Vector2=circuit.terminal
+	game.pos=terminal+Vector2(220,0)
+	game.break_wall(game.walls[circuit.wall],Vector2.LEFT,4500,true)
+	machine_check(game.walls[circuit.wall].alive,"auxiliary door cannot be opened by kinetic impact")
+	for tick in range(120):
+		if not game.walls[circuit.wall].alive: break
+		var left: Vector2=game.left_center()
+		if game.left_id<0: press(game,1,left)
+		drag(game,1,left)
+		if game.lightning_id<0: press(game,4,game.button_center(1))
+		drag(game,4,game.button_center(1)+(terminal-game.laser_eye()).normalized()*58)
+		game._physics_process(DT)
+	machine_check(not game.walls[circuit.wall].alive,"real electric input opens auxiliary door")
+	if game.lightning_id>=0: release(game,4,game.button_center(1))
+	for tick in range(150):
+		if game.discovered.has(circuit.id): break
+		var delta: Vector2=circuit.point-game.pos
+		drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+		game._physics_process(DT)
+	machine_check(game.discovered.has(circuit.id),"electric secret collected by flight through actual opening")
+	game.enter_room(game.room_index(13))
+	game.enemies.clear()
+	var cache: Dictionary=game.secrets[3]
+	var cover: Dictionary=game.walls[cache.wall]
+	machine_check(not game.discovery_open(cache),"movable cover conceals cache")
+	game.pos=cache.point-Vector2(145,0)
+	for tick in range(150):
+		if game.held_wall==cache.wall: break
+		var delta: Vector2=cover.rect.get_center()-game.pos
+		drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
+		if delta.length()<95:
+			var grip: Vector2=game.button_center(2)
+			press(game,9,grip)
+			release(game,9,grip)
+		game._physics_process(DT)
+	for tick in range(50):
+		drive(game,Vector2.UP,Vector2.UP,false,false)
+		game._physics_process(DT)
+	machine_check(game.discovery_open(cache) and cover.alive,"moving real held cargo reveals cache without destroying it")
+	if game.sf.holding():
+		var grip: Vector2=game.button_center(2)
+		press(game,9,grip)
+		release(game,9,grip)
+	for tick in range(150):
+		if game.discovered.has(cache.id): break
+		var delta: Vector2=cache.point-game.pos
+		drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+		game._physics_process(DT)
+	machine_check(game.discovered.has(cache.id),"revealed cache can be collected")
+	game.enter_room(game.room_index(15))
+	var overlook: Dictionary=game.secrets[4]
+	game.pos=overlook.point+Vector2(0,340)
+	for tick in range(120):
+		if game.discovered.has(overlook.id): break
+		var delta: Vector2=overlook.point-game.pos
+		drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+		game._physics_process(DT)
+	machine_check(game.discovered.has(overlook.id),"upper alcove accessible by normal levitation")
+	var chain: Dictionary=game.secrets[5]
+	var support: Dictionary=game.walls[game.demolition_chain.support]
+	var load_body: Dictionary=game.walls[game.demolition_chain.load]
+	machine_check(support.alive and load_body.fixed and not game.discovery_open(chain),"chain starts supported with intact panels")
+	game.break_wall(support,Vector2.RIGHT,0,false)
+	game.update_demolition_chain()
+	machine_check(load_body.flying and not load_body.fixed,"cut releases actual gravity-driven load")
+	for tick in range(240):
+		if game.discovery_open(chain): break
+		game.sf.flights(DT)
+	machine_check(game.discovery_open(chain),"falling load physically destroys both weak panels")
+	game.pos=chain.point
+	game.update_discoveries(DT)
+	machine_check(game.discovered.has(chain.id),"opened demolition compartment yields reward")
+	game.restore_checkpoint()
+	machine_check(game.discovered.has(chain.id) and game.discovered.has(overlook.id),"optional discoveries persist across checkpoint")
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.1).timeout
+	game.queue_free()
+	await process_frame
+	scene=null

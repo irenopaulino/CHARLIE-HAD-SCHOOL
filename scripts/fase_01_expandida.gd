@@ -52,6 +52,8 @@ var machinery=preload("res://scripts/environment_machinery.gd").new()
 const TURBINE_ID: int=4
 var secrets: Array[Dictionary]=[]
 var discovered: Dictionary={}
+var discovery_circuits: Dictionary={}
+var demolition_chain: Dictionary={}
 var secret_flash: float=0.0
 var feedback_sounds: Array[AudioStreamWAV]=[]
 var last_material_fx: float=-100.0
@@ -123,6 +125,8 @@ func reset() -> void:
 	hazard_stopped=false
 	secrets.clear()
 	discovered.clear()
+	discovery_circuits.clear()
+	demolition_chain.clear()
 	secret_flash=0.0
 	machinery.game=self
 	machinery.rooms.clear()
@@ -166,6 +170,7 @@ func reset() -> void:
 	machinery.build()
 	build_discoveries()
 	build_demolition_gallery()
+	build_extra_discoveries()
 	build_security_networks()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
@@ -328,8 +333,10 @@ func restore_checkpoint() -> void:
 		reset_security_attack()
 		sync_security_core(false)
 	for secret in secrets:
-		if discovered.has(secret.id): walls[secret.wall].alive=false
+		if discovered.has(secret.id) and secret.wall>=0 and secret.kind not in ["move","chain"]:
+			walls[secret.wall].alive=false
 	secret_flash=0.0
+	discovery_circuits["charge"]=0.0
 	if ROOMS[room].mode=="machine": machinery.restore(room,checkpoint.get("machine",[]))
 	if ROOMS[room].mode=="turbine" and not room_done:
 		turbine_previous_gap=turbine_gap()
@@ -542,7 +549,8 @@ func _draw() -> void:
 	var c: Color=Color("75d9a6") if room_done or ROOMS[room].mode=="exit" else Color("ffc079")
 	if room_done or ROOMS[room].mode=="exit":
 		draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
-	if room_id()==0: draw_discoveries()
+	draw_discoveries()
+	if room_id()==15: draw_demolition_chain()
 	if stage==4: draw_missile_network()
 	if room_id() in [19,21]: draw_security()
 	if ROOMS[room].mode=="boss" and not room_done: draw_boss_cue()
@@ -1162,6 +1170,7 @@ func update_weapons(dt: float) -> void:
 	super.update_weapons(dt)
 	if room_starts.size()==ROOMS.size() and ROOMS[room].mode=="machine" and not room_done:
 		machinery.energy(dt)
+	update_discovery_circuit(dt)
 
 # Optional secrets are actual enclosed spaces within the physics world's floor.
 # They never control required progression. Collection survives room checkpoint restores.
@@ -1170,14 +1179,14 @@ func build_discoveries() -> void:
 	structure(Rect2(x+445,1990,110,LEVEL_FLOOR-1990))
 	structure(Rect2(x+745,1990,110,LEVEL_FLOOR-1990))
 	add_wall(Rect2(x+555,1990,190,34),1)
-	secrets.append({"id":"buried","wall":walls.size()-1,"point":Vector2(x+650,2110),"kind":"floor","chamber":Rect2(x+555,2024,190,LEVEL_FLOOR-2024)})
+	secrets.append({"id":"buried","room":0,"wall":walls.size()-1,"point":Vector2(x+650,2110),"kind":"floor","chamber":Rect2(x+555,2024,190,LEVEL_FLOOR-2024)})
 	# A sealed niche in the upper wall, outside the main flight line.
 	structure(Rect2(x+1280,HALL_TOP,200,38))
 	structure(Rect2(x+1440,HALL_TOP+38,40,180))
 	structure(Rect2(x+1280,HALL_TOP+178,160,40))
 	add_wall(Rect2(x+1280,HALL_TOP+38,32,140),2)
 	walls[-1].laser_only=true
-	secrets.append({"id":"thermal","wall":walls.size()-1,"point":Vector2(x+1374,HALL_TOP+105),"kind":"thermal","chamber":Rect2(x+1312,HALL_TOP+38,128,140)})
+	secrets.append({"id":"thermal","room":0,"wall":walls.size()-1,"point":Vector2(x+1374,HALL_TOP+105),"kind":"thermal","chamber":Rect2(x+1312,HALL_TOP+38,128,140)})
 	# Breakables are optional toys, not a count requirement.
 	for i in range(3):
 		add_wall(Rect2(x+900+i*54,LEVEL_FLOOR-48,46,46),i%3,true)
@@ -1185,6 +1194,7 @@ func build_discoveries() -> void:
 func build_demolition_gallery() -> void:
 	var x: float=room_start(room_index(15))
 	for i in range(6):
+		if i==1: continue # dedicated falling-load bay
 		var y: float=1650.0 if i%2==0 else 2000.0
 		for j in range(3):
 			add_wall(Rect2(x+340+i*235,y+j*42,40,40),j%3,j==0)
@@ -1192,12 +1202,12 @@ func build_demolition_gallery() -> void:
 
 func update_discoveries(dt: float) -> void:
 	secret_flash=maxf(0.0,secret_flash-dt)
+	if room_id()==15: update_demolition_chain()
 	collect_along(pos,pos)
 
 func collect_along(from: Vector2,to: Vector2) -> void:
-	if room_id()!=0: return
 	for secret in secrets:
-		if discovered.has(secret.id) or walls[secret.wall].alive: continue
+		if int(secret.room)!=room_id() or discovered.has(secret.id) or not discovery_open(secret): continue
 		var point: Vector2=secret.point
 		var movement: Vector2=to-from
 		var fraction: float=clampf((point-from).dot(movement)/movement.length_squared(),0.0,1.0) if movement.length_squared()>0.00001 else 0.0
@@ -1212,25 +1222,34 @@ func collect_along(from: Vector2,to: Vector2) -> void:
 
 func draw_discoveries() -> void:
 	for secret in secrets:
-		var w: Dictionary=walls[secret.wall]
-		var r: Rect2=w.rect
+		if int(secret.room)!=room_id(): continue
+		var w: Dictionary=walls[secret.wall] if secret.wall>=0 else {}
+		var r: Rect2=w.get("rect",Rect2())
 		var chamber: Rect2=secret.chamber
 		draw_rect(chamber,Color(0.10,0.16,0.20,0.30))
-		if w.alive:
+		if not discovery_open(secret):
 			if secret.kind=="floor":
 				var p: Vector2=r.get_center()
 				draw_polyline(PackedVector2Array([p+Vector2(-42,-17),p+Vector2(-12,-3),p+Vector2(-22,9),p+Vector2(9,17)]),Color("312e2d"),4)
 				draw_line(p+Vector2(-12,-3),p+Vector2(32,-17),Color("b79d78"),3)
-			else:
+			elif secret.kind=="thermal":
 				for y in range(int(r.position.y)+8,int(r.end.y)-6,21):
 					draw_line(Vector2(r.position.x+4,y),Vector2(r.end.x-4,y+6),Color("f6b46e"),4)
 				draw_line(r.position+Vector2(3,3),Vector2(r.position.x+3,r.end.y-3),Color("ffe1a2"),2)
+			elif secret.kind=="electric":
+				var terminal: Vector2=secret.terminal
+				draw_line(r.get_center(),terminal,Color("739aae"),5)
+				draw_circle(terminal,14,Color("405c6b"))
+				draw_arc(terminal,17,-PI/2,-PI/2+TAU*float(discovery_circuits.get("charge",0.0)),24,Color("a1edff"),5)
+				for side in [-1,1]: draw_line(terminal+Vector2(side*6,-10),terminal+Vector2(side*6,10),Color("a1edff"),4)
+			elif secret.kind=="move":
+				draw_rect(r.grow(-5),Color("c1a87f"),false,3)
+				for side in [-1,1]: draw_line(r.get_center()+Vector2(side*31,-14),r.get_center()+Vector2(side*31,14),Color("c1a87f"),6)
 		elif not discovered.has(secret.id):
 			var p: Vector2=secret.point
 			var glow: float=0.5+0.2*sin(time*4.5)
 			draw_circle(p,29,Color(1.0,0.80,0.38,glow*0.28))
-			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),Color("ffda84"))
-			draw_line(p+Vector2(0,-17),p+Vector2(0,17),Color("fff3c8"),3)
+			draw_discovery_artifact(p,str(secret.kind))
 
 func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: bool=true) -> void:
 	var was_alive: bool=w.alive
@@ -1244,7 +1263,7 @@ func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: b
 		burst(at,direction*85.0,Color("ffb16d"),8)
 		sound(zap_sound,-15.0,0.76)
 	for secret in secrets:
-		if is_same(w,walls[secret.wall]):
+		if secret.wall>=0 and is_same(w,walls[secret.wall]):
 			ring(at,95.0,Color("ffe19a"))
 			sound(impact_sound,-10.0,0.64)
 			break
@@ -1395,8 +1414,8 @@ func player_frame_interrupted() -> bool:
 	return death_timer>=0.0
 
 func player_motion_segment(from: Vector2,to: Vector2) -> void:
-	if room_id()==0: collect_along(from,to)
-	elif room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)
+	collect_along(from,to)
+	if room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)
 	elif room_id() in [14,17] and not room_done: machinery.observe_balance_crossing(from,to)
 
 # The actual gameplay state drives every instruction, icon, and target.
@@ -1563,3 +1582,121 @@ func draw_security_launcher(core: Vector2,hue: Color) -> void:
 		draw_circle(p+security_aim*24,9+5*progress,Color("fff0bc"))
 	elif not powered:
 		draw_line(p-Vector2(15,15),p+Vector2(15,15),Color("84dbb4"),4)
+
+# Extra discoveries use isolated pockets, outside the mandatory flight lane.
+func build_extra_discoveries() -> void:
+	var x: float=room_start(room_index(10))
+	structure(Rect2(x+100,HALL_TOP,36,190))
+	structure(Rect2(x+100,HALL_TOP+154,190,36))
+	add_wall(Rect2(x+254,HALL_TOP,36,154),2)
+	var door: int=walls.size()-1
+	walls[door].fixed=true
+	var terminal: Vector2=Vector2(x+342,HALL_TOP+76)
+	discovery_circuits={"door":door,"terminal":terminal,"charge":0.0}
+	secrets.append({"id":"auxiliary","room":10,"wall":door,"point":Vector2(x+195,HALL_TOP+78),"kind":"electric","terminal":terminal,"chamber":Rect2(x+136,HALL_TOP,118,154)})
+	x=room_start(room_index(13))
+	add_wall(Rect2(x+205,2050,100,100),2,true)
+	secrets.append({"id":"cache","room":13,"wall":walls.size()-1,"point":Vector2(x+255,2100),"kind":"move","chamber":Rect2(x+205,2050,100,100)})
+	x=room_start(room_index(15))
+	structure(Rect2(x+1640,HALL_TOP,36,178))
+	structure(Rect2(x+1810,HALL_TOP,36,178))
+	secrets.append({"id":"overlook","room":15,"wall":-1,"point":Vector2(x+1743,1510),"kind":"flight","chamber":Rect2(x+1676,HALL_TOP,134,178)})
+	# Cut an actual load-bearing strap. Gravity and the ballistic solver
+	# decide whether the weak panels below are destroyed.
+	var cx: float=x+595
+	add_wall(Rect2(cx-14,1460,28,60),2)
+	var support: int=walls.size()-1
+	walls[support].laser_only=true
+	add_wall(Rect2(cx-46,1520,92,68),2)
+	var load_id: int=walls.size()-1
+	walls[load_id].fixed=true
+	var panels: Array[int]=[]
+	for y in [1995,2090]:
+		add_wall(Rect2(cx-80,y,160,20),0)
+		panels.append(walls.size()-1)
+	structure(Rect2(cx-116,1995,36,LEVEL_FLOOR-1995))
+	structure(Rect2(cx+80,1995,36,LEVEL_FLOOR-1995))
+	demolition_chain={"support":support,"load":load_id,"panels":panels}
+	secrets.append({"id":"under_press","room":15,"wall":panels[1],"point":Vector2(cx,2150),"kind":"chain","chamber":Rect2(cx-80,2110,160,90)})
+
+func discovery_open(secret: Dictionary) -> bool:
+	match str(secret.kind):
+		"flight": return true
+		"move":
+			var w: Dictionary=walls[secret.wall]
+			return not w.alive or not w.rect.grow(PLAYER_R+5).has_point(secret.point)
+		"chain":
+			for id in demolition_chain.panels:
+				if walls[id].alive: return false
+			return true
+	return not walls[secret.wall].alive
+
+func update_discovery_circuit(dt: float) -> void:
+	if room_id()!=10 or discovery_circuits.is_empty(): return
+	var door: Dictionary=walls[discovery_circuits.door]
+	if not door.alive: return
+	var origin: Vector2=laser_eye()
+	var terminal: Vector2=discovery_circuits.terminal
+	var offset: Vector2=terminal-origin
+	var contact: bool=lightning and electric_chain.is_empty() and offset.length()>0.01 and offset.length()<=ELECTRIC_RANGE and offset.normalized().dot(electric_direction(origin))>=ELECTRIC_CONE_DOT and not line_blocked(origin,terminal)
+	var charge: float=float(discovery_circuits.charge)
+	charge=clampf(charge+dt*1.6 if contact else charge-dt*0.8,0,1)
+	discovery_circuits.charge=charge
+	if contact: arcs.assign([origin,terminal])
+	if charge>=1:
+		door.alive=false
+		ring(terminal,70,Color("a1edff"))
+		burst(door.rect.get_center(),Vector2.UP*100,Color("a1edff"),12)
+		play_feedback(4,-13)
+
+func update_demolition_chain() -> void:
+	if demolition_chain.is_empty(): return
+	var support: Dictionary=walls[demolition_chain.support]
+	var load: Dictionary=walls[demolition_chain.load]
+	if not support.alive and load.alive and load.fixed:
+		load.fixed=false
+		load.movable=true
+		load.flying=true
+		load.vel=Vector2.ZERO
+		load.throw_hits={}
+		ring(load.rect.get_center(),78,Color("ffba82"))
+		sound(impact_sound,-12,0.72)
+
+func draw_demolition_chain() -> void:
+	if demolition_chain.is_empty(): return
+	var support: Dictionary=walls[demolition_chain.support]
+	var load: Dictionary=walls[demolition_chain.load]
+	if support.alive:
+		var r: Rect2=support.rect
+		draw_line(r.position+Vector2(5,3),r.end-Vector2(5,3),Color("ffbc82"),5)
+	if load.alive:
+		var r: Rect2=load.rect
+		for x in range(int(r.position.x)+8,int(r.end.x)-6,20):
+			draw_line(Vector2(x,r.position.y+5),Vector2(x+8,r.position.y+15),Color("e0b37b"),4)
+	for id in demolition_chain.panels:
+		var w: Dictionary=walls[id]
+		if w.alive:
+			var p: Vector2=w.rect.get_center()
+			draw_polyline(PackedVector2Array([p+Vector2(-29,-9),p+Vector2(-9,3),p+Vector2(6,-4),p+Vector2(25,9)]),Color("463d36"),3)
+
+func draw_discovery_artifact(p: Vector2,kind: String) -> void:
+	var c: Color=Color("ffda84")
+	match kind:
+		"electric":
+			draw_rect(Rect2(p-Vector2(16,12),Vector2(32,24)),Color("547b88"))
+			draw_rect(Rect2(p-Vector2(10,7),Vector2(20,14)),Color("a1edff"))
+			for side in [-1,1]: draw_line(p+Vector2(side*20,-7),p+Vector2(side*20,7),c,4)
+		"move":
+			draw_rect(Rect2(p-Vector2(16,18),Vector2(32,36)),c)
+			draw_rect(Rect2(p-Vector2(10,12),Vector2(20,15)),Color("394d59"))
+			draw_line(p+Vector2(-8,9),p+Vector2(8,9),Color("f9efd2"),3)
+		"flight":
+			draw_circle(p,15,Color("bce4ed"))
+			draw_arc(p,22,0,TAU,28,c,3)
+			draw_line(p-Vector2(28,0),p+Vector2(28,0),c,3)
+		"chain":
+			draw_colored_polygon(PackedVector2Array([p+Vector2(-16,-9),p+Vector2(0,-20),p+Vector2(16,-9),p+Vector2(10,15),p+Vector2(-10,15)]),Color("ffa978"))
+			draw_line(p+Vector2(-6,-10),p+Vector2(7,10),Color("fff1cc"),4)
+		_:
+			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),c)
+			draw_line(p+Vector2(0,-17),p+Vector2(0,17),Color("fff3c8"),3)
