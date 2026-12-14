@@ -164,7 +164,7 @@ func draw_colossus(e) -> void:
 		draw_arc(p,r+19,-PI/2,-PI/2+TAU*ready_ratio,44,Color("ffb477"),5)
 		if e.boss_attack_mode=="missile":
 			draw_line(p,muzzle,Color("ffb25c"),12)
-			draw_colored_polygon(PackedVector2Array([muzzle+e.attack_aim*18,muzzle-e.attack_aim*12+e.attack_aim.orthogonal()*10,muzzle-e.attack_aim*12-e.attack_aim.orthogonal()*10]),Color("fff1c6"))
+			draw_world_polygon(PackedVector2Array([muzzle+e.attack_aim*18,muzzle-e.attack_aim*12+e.attack_aim.orthogonal()*10,muzzle-e.attack_aim*12-e.attack_aim.orthogonal()*10]),Color("fff1c6"))
 		elif e.boss_attack_mode=="spread":
 			for angle in [-0.30,-0.15,0.0,0.15,0.30]:
 				draw_line(muzzle,muzzle+e.attack_aim.rotated(angle)*220,Color(1.0,0.35,0.2,0.65),3)
@@ -295,10 +295,10 @@ func draw_discovery_artifact(p: Vector2,kind: String) -> void:
 			draw_arc(p,22,0,TAU,28,c,3)
 			draw_line(p-Vector2(28,0),p+Vector2(28,0),c,3)
 		"chain":
-			draw_colored_polygon(PackedVector2Array([p+Vector2(-16,-9),p+Vector2(0,-20),p+Vector2(16,-9),p+Vector2(10,15),p+Vector2(-10,15)]),Color("ffa978"))
+			draw_world_polygon(PackedVector2Array([p+Vector2(-16,-9),p+Vector2(0,-20),p+Vector2(16,-9),p+Vector2(10,15),p+Vector2(-10,15)]),Color("ffa978"))
 			draw_line(p+Vector2(-6,-10),p+Vector2(7,10),Color("fff1cc"),4)
 		_:
-			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),c)
+			draw_world_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),c)
 			draw_line(p+Vector2(0,-17),p+Vector2(0,17),Color("fff3c8"),3)
 
 func reset_juice() -> void:
@@ -421,7 +421,7 @@ func draw_juice_event(event: Dictionary) -> void:
 			var a: Vector2=p+axis*r*(0.18+u*0.82)
 			var tail: Vector2=a-axis*(10+23*fade)
 			var wedge: PackedVector2Array=juice_wedge(a,tail,axis,fade)
-			if not wedge.is_empty(): draw_colored_polygon(wedge,c)
+			if not wedge.is_empty(): draw_world_polygon(wedge,c)
 		draw_arc(p,r*(0.16+u*0.95),d.angle()-1.15,d.angle()+1.15,24,c,2+2*fade)
 	if tier>=2:
 		var wave: Color=c
@@ -552,7 +552,7 @@ func draw_enemy(e) -> void:
 	match e.role:
 		"kinetic":
 			# Angular fracture seams invite physical impact.
-			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-r),p+Vector2(r,-r*0.12),p+Vector2(r*0.70,r*0.75),p+Vector2(0,r),p+Vector2(-r*0.70,r*0.75),p+Vector2(-r,-r*0.12)]),body)
+			draw_world_polygon(PackedVector2Array([p+Vector2(0,-r),p+Vector2(r,-r*0.12),p+Vector2(r*0.70,r*0.75),p+Vector2(0,r),p+Vector2(-r*0.70,r*0.75),p+Vector2(-r,-r*0.12)]),body)
 			draw_polyline(PackedVector2Array([p+Vector2(-r*0.5,-r*0.6),p+Vector2(-r*0.18,-r*0.08),p+Vector2(r*0.12,-r*0.16),p+Vector2(-r*0.05,r*0.48),p+Vector2(r*0.45,r*0.75)]),Color("3b2426"),4)
 			draw_circle(p,r*0.23,core)
 		"magnetic":
@@ -588,7 +588,7 @@ func draw_enemy(e) -> void:
 			# Forward nose and rear exhaust indicate direction of motion.
 			var v: Vector2=e.vel.normalized() if e.vel.length()>15 else (pos-p).normalized()
 			var n: Vector2=v.orthogonal()
-			draw_colored_polygon(PackedVector2Array([p+v*r,p-v*r*0.72+n*r*0.77,p-v*r*0.34,p-v*r*0.72-n*r*0.77]),body)
+			draw_world_polygon(PackedVector2Array([p+v*r,p-v*r*0.72+n*r*0.77,p-v*r*0.34,p-v*r*0.72-n*r*0.77]),body)
 			draw_line(p-v*r*0.65,p-v*r*1.25,Color("ffab67"),5)
 			draw_circle(p+v*r*0.28,r*0.18,core)
 		_:
