@@ -95,13 +95,13 @@ const ROUTE_OPERATIONS = [
 ]
 # A sector is not completed merely by crossing its coordinates.
 const MISSION_NAMES = ["RASTREADOR NA JANELA","REDE DE VIGILANCIA","SENTINELA ARACNIDEA","INTERCEPTOR FERROVIARIO","REDE DE ENERGIA","RESERVATORIOS","ARQUIVOS E CARCEREIRO","COLOSSO E REGISTRO"]
-const MISSION_X = [1430.0,76050.0,192650.0,287650.0,374650.0,453650.0,533650.0,630650.0]
 const MISSION_RESULTS = ["Sinal do rastreador descoberto","Origem do sinal localizada","Sentinela neutralizada","Protecao ferroviaria neutralizada","Rota subterranea liberada","Reservatorios estabilizados","Arquivos recuperados e Carcereiro derrotado","Registro recuperado do Colosso"]
-const PHYSICAL_BEATS = [12,13,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
+const PHYSICAL_BEATS = [12,13,14,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
 var product_ready: bool = false
 var completed_missions: Dictionary = {}
+var mission_checkpoint_pending: bool=false
 var home_scan: float=0.0
 var home_trace: bool=false
 var factory_access: bool=false
@@ -379,6 +379,7 @@ func stream(center: int, force: bool=false) -> void:
 func reset() -> void:
 	product_ready=false
 	completed_missions.clear()
+	mission_checkpoint_pending=false
 	home_scan=0.0
 	home_trace=false
 	factory_access=false
@@ -1300,6 +1301,7 @@ func _physics_process(dt: float) -> void:
 func complete_mission(id: int) -> void:
 	if completed_missions.has(id): return
 	completed_missions[id]=true
+	mission_checkpoint_pending=true
 	say("OPERACAO CONCLUIDA | "+str(MISSION_RESULTS[id]),4.5)
 
 func home_trace_point() -> Vector2:
@@ -1342,10 +1344,7 @@ func update_missions(dt: float) -> void:
 	if boss_won and record_read: complete_mission(7)
 
 func next_mission() -> int:
-	if not completed_missions.has(act): return act
-	for i in range(act):
-		if not completed_missions.has(i): return i
-	for i in range(act+1,8):
+	for i in range(8):
 		if not completed_missions.has(i): return i
 	return -1
 
@@ -1431,6 +1430,7 @@ func advance_stage(dt: float) -> void:
 		op.time=float(op.time)-dt
 		if float(op.time)<=3.5 and float(op.time)>3.5-dt:
 			say("Transferencia concluida. Contencao malsucedida. Coordenadas: 02.",4.0)
+	if mission_checkpoint_pending: save_checkpoint()
 	if record_read and completed_missions.size()==8 and pos.distance_to(exit_marker())<650.0:
 		finished=true
 		announce("FASE 02 | A INVESTIGACAO")
@@ -1486,6 +1486,7 @@ func actor_snapshot(e) -> Dictionary:
 
 func save_checkpoint() -> void:
 	if not product_ready: return
+	mission_checkpoint_pending=false
 	stream(chunk_index(pos.x),true)
 	super.save_checkpoint()
 	var all_actors: Dictionary={}
@@ -1514,6 +1515,7 @@ func restore_checkpoint() -> void:
 	for i in known_secrets: discovered["secret_%d"%i]=true
 	operations=s.ops.duplicate(true)
 	completed_missions=s.get("missions",{}).duplicate(true)
+	mission_checkpoint_pending=false
 	home_scan=float(s.get("home_scan",0.0))
 	home_trace=bool(s.get("home_trace",false))
 	factory_access=bool(s.get("factory_access",false))
