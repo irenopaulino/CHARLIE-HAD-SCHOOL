@@ -39,6 +39,16 @@ var projector_spawned: bool=false
 var boss_reinforcements: int=0
 var reinforcement_clock: float=0.0
 var cover_lost: bool=false
+var ambush_started: bool=false
+var giant_state: String="waiting"
+var bridge_support: int=-1
+var bridge_deck: int=-1
+var press_id: int=-1
+var press_clock: float=0.0
+var press_contact_wait: float=0.0
+var demolition_support: int=-1
+var demolition_load: int=-1
+var demolition_panel: int=-1
 
 func reset() -> void:
 	product_ready=false
@@ -65,6 +75,10 @@ func reset() -> void:
 	boss_reinforcements=0
 	reinforcement_clock=0
 	cover_lost=false
+	ambush_started=false
+	giant_state="waiting"
+	press_clock=0.0
+	press_contact_wait=0.0
 	super.reset()
 	# Retain original simulation/FX objects, not the room layout.
 	walls.clear()
@@ -88,6 +102,28 @@ func reset() -> void:
 		add_wall(Rect2(570+i*116,1950+float(i%3)*54,52,50),i%3,true)
 	for x in [1150,2300,3350]:
 		structure(Rect2(x,TOP,95,400))
+	# Opening: vertical cover and a suspended passarela.
+	structure(Rect2(1450,1260,220,58))
+	structure(Rect2(1900,500,200,65))
+	add_wall(Rect2(2180,700,42,380),1)
+	bridge_support=walls.size()-1
+	add_wall(Rect2(2110,1080,370,62),2)
+	bridge_deck=walls.size()-1
+	walls[bridge_deck].fixed=true
+	# Industrial press: the visible piston and physical collider share one rect.
+	structure(Rect2(4430,TOP,260,150))
+	press_id=structure(Rect2(4470,470,180,350))
+	# Optional demolition chamber, not a gate on the main route.
+	structure(Rect2(4910,1940,50,260))
+	structure(Rect2(5220,1940,50,260))
+	add_wall(Rect2(4960,1940,260,38),1)
+	demolition_panel=walls.size()-1
+	add_wall(Rect2(5080,850,35,400),1)
+	demolition_support=walls.size()-1
+	add_wall(Rect2(5000,1250,220,84),2)
+	demolition_load=walls.size()-1
+	walls[demolition_load].fixed=true
+	secrets.append({"id":"industrial_archive","room":0,"wall":demolition_panel,"point":Vector2(5090,2075),"kind":"floor","chamber":Rect2(4960,1978,260,222)})
 	# A real suspended load: cutting/breaking the support releases it.
 	add_wall(Rect2(4850,TOP,45,420),1)
 	support_id=walls.size()-1
@@ -157,12 +193,12 @@ func static_environment_actor(e) -> bool:
 	return super.static_environment_actor(e)
 
 func can_grab_target(target) -> bool:
-	if product_ready and target.role in ["fabricator","field_projector"]: return false
+	if product_ready and target.role in ["fabricator","field_projector","maintenance_giant"]: return false
 	return super.can_grab_target(target)
 
 func enemy_profile(e) -> Dictionary:
 	var profile: Dictionary=super.enemy_profile(e)
-	if product_ready and e.role in ["courier","saboteur","carrier"]:
+	if product_ready and e.role in ["courier","saboteur","carrier","maintenance_giant"]:
 		profile=profile.duplicate()
 		profile["range"]=0.0
 	return profile
@@ -171,6 +207,11 @@ func enemy_motion_goal(e) -> Vector2:
 	if product_ready:
 		if e.role=="courier": return (DOCK-e.pos).limit_length(580.0)
 		if e.role=="carrier": return (CARRIER_DOCK-e.pos).limit_length(460.0)
+		if e.role=="maintenance_giant": return (Vector2(3220,920)-e.pos).limit_length(250.0)
+		if e.role=="ambush":
+			var anchor:=Vector2(2450,clampf(e.pos.y,760.0,1800.0))
+			if pos.x>2800: return (anchor-e.pos).limit_length(240.0)
+			return (pos+Vector2(70,sin(time+e.phase)*160)-e.pos).limit_length(310.0)
 		if e.role=="saboteur" and siege_state=="active":
 			var delta: Vector2=RELAY-e.pos
 			return delta.normalized()*clampf((delta.length()-150.0)*2.0,0,300)
@@ -243,6 +284,34 @@ func advance_stage(dt: float) -> void:
 			courier_state="sent"
 			drone.alive=false
 			signal_event(DOCK,"REFORCOS ACIONADOS",Color("ff805f"))
+	if not ambush_started and pos.x>=1700:
+		ambush_started=true
+		var count: int=5 if courier_state=="sent" else 3
+		for i in range(count):
+			actor(Vector2(2500+float(i%2)*110,760+float(i%3)*430),3,"ambush",Rect2(1700,TOP+40,1450,LEVEL_FLOOR-TOP-40))
+		signal_event(Vector2(2500,1190),"A SEGURANCA BLOQUEIA A FUGA",Color("ffb372"))
+	if giant_state=="waiting" and pos.x>=1850:
+		giant_state="crossing"
+		var machine=actor(Vector2(1900,920),3,"maintenance_giant",Rect2(1650,740,1800,380))
+		machine.radius=125.0
+		machine.mass=24.0
+		machine.hp=900.0
+		machine.max_hp=900.0
+		signal_event(machine.pos,"MAQUINA DE MANUTENCAO EM MOVIMENTO",Color("e2bb87"))
+	if giant_state=="crossing":
+		var machine=world_actor("maintenance_giant")
+		if machine==null:
+			giant_state="destroyed"
+		elif machine.pos.x>=2080 and walls[bridge_support].alive:
+			break_wall(walls[bridge_support],Vector2.RIGHT,800.0,false)
+		if machine!=null and machine.pos.x>=3190:
+			giant_state="passed"
+	if not walls[bridge_support].alive and walls[bridge_deck].alive and walls[bridge_deck].fixed:
+		release_product_load(bridge_deck)
+		signal_event(walls[bridge_deck].rect.get_center(),"PASSARELA ROMPIDA",Color("e2bb87"))
+	update_industrial_press(dt)
+	if not walls[demolition_support].alive and walls[demolition_load].alive and walls[demolition_load].fixed:
+		release_product_load(demolition_load)
 	if factory_state=="waiting" and pos.x>=2700:
 		factory_state="active"
 		var f=actor(FACTORY,2,"fabricator",Rect2(3500,TOP+50,1600,LEVEL_FLOOR-TOP-50))
@@ -363,6 +432,42 @@ func advance_stage(dt: float) -> void:
 		vel=Vector2.ZERO
 		announce("FASE CONCLUIDA")
 
+func release_product_load(index: int) -> void:
+	var w: Dictionary=walls[index]
+	w.fixed=false
+	w.movable=true
+	w.flying=true
+	w.vel=Vector2.ZERO
+	w.throw_hits={}
+	juice_event(w.rect.get_center(),Vector2.DOWN,"monument",0.85,100,2,false)
+	landmark_event(w.rect.get_center(),"collapse")
+	sound(impact_sound,-8,0.7)
+
+func update_industrial_press(dt: float) -> void:
+	if absf(pos.x-4560.0)>1400.0: return
+	press_clock=fposmod(press_clock+dt,4.8)
+	press_contact_wait=maxf(0.0,press_contact_wait-dt)
+	var target_y: float=470.0
+	if press_clock>=1.2 and press_clock<2.6: target_y=1080.0
+	var w: Dictionary=walls[press_id]
+	var before: Rect2=w.rect
+	var after: Rect2=before
+	after.position.y=move_toward(before.position.y,target_y,440.0*minf(dt,0.05))
+	if is_equal_approx(after.position.y,before.position.y): return
+	var sweep: Rect2=before.merge(after)
+	if sweep.grow(PLAYER_R+1.0).has_point(pos):
+		if after.position.y>before.position.y and press_contact_wait<=0.0:
+			press_contact_wait=0.7
+			damage_player(14.0,"hazard",before.get_center(),pos)
+		return
+	for e in enemies:
+		if e.alive and sweep.grow(float(e.radius)).has_point(e.pos): return
+	for i in range(walls.size()):
+		if i==press_id: continue
+		var other: Dictionary=walls[i]
+		if other.alive and other.movable and sweep.intersects(other.rect): return
+	w.rect=after
+
 func update_logic() -> void:
 	var contact: int=-1
 	for i in range(PADS.size()):
@@ -372,14 +477,18 @@ func update_logic() -> void:
 	if contact>=0 and contact!=pad_contact:
 		pad_mask=pad_mask^(1<<contact)
 		var count: int=0
+		var demand: int=0
+		var loads: Array[int]=[2,3,4,1]
 		for i in range(4):
-			if pad_mask&(1<<i): count+=1
-		if pad_mask==3:
+			if pad_mask&(1<<i):
+				count+=1
+				demand+=loads[i]
+		if (pad_mask&3)==3 and demand<=5:
 			logic_solved=true
 			set_gate("logic",false)
 			signal_event(PADS[contact],"REDE ESTAVEL - ACESSO LIBERADO",Color("83dab4"))
 			save_checkpoint()
-		elif count>=2:
+		elif demand>5 or count>=2:
 			logic_errors+=1
 			signal_event(PADS[contact],"CONFIGURACAO INSTAVEL",Color("ff805f"))
 		else:
@@ -410,7 +519,7 @@ func update_bullets(dt: float) -> void:
 func save_checkpoint() -> void:
 	super.save_checkpoint()
 	if not product_ready: return
-	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events,"carrier":carrier_state,"projector":projector_spawned,"reinforcements":boss_reinforcements,"reinforcement_clock":reinforcement_clock,"cover_lost":cover_lost}
+	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events,"carrier":carrier_state,"projector":projector_spawned,"reinforcements":boss_reinforcements,"reinforcement_clock":reinforcement_clock,"cover_lost":cover_lost,"ambush":ambush_started,"giant":giant_state,"press_clock":press_clock,"press_wait":press_contact_wait}
 
 func restore_checkpoint() -> void:
 	if product_ready and checkpoint.has("product"):
@@ -434,6 +543,10 @@ func restore_checkpoint() -> void:
 		boss_reinforcements=d.get("reinforcements",0)
 		reinforcement_clock=d.get("reinforcement_clock",0.0)
 		cover_lost=d.get("cover_lost",false)
+		ambush_started=d.get("ambush",false)
+		giant_state=d.get("giant","waiting")
+		press_clock=float(d.get("press_clock",0.0))
+		press_contact_wait=float(d.get("press_wait",0.0))
 		pad_contact=-1
 		siege_shots.clear()
 	super.restore_checkpoint()
@@ -504,6 +617,13 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 			draw_rect(Rect2(x+55,TOP+80,240,18),tint.lightened(0.25))
 			draw_rect(Rect2(x+80,TOP+160,190,250),tint.darkened(0.2),false,5)
 		draw_label(Vector2(float(z.x)+110,TOP+70),str(z.name),tint.lightened(0.65),38)
+	if visible.intersects(Rect2(4350,TOP,450,1450)):
+		var warning: bool=press_clock>=0.65 and press_clock<1.2
+		var live: Color=Color("ffb372") if warning else Color("77868c")
+		draw_rect(Rect2(4390,TOP+120,340,75),Color("353b40"))
+		for i in range(6): draw_rect(Rect2(4400+i*54,TOP+137,25,22),live)
+		draw_line(Vector2(4560,TOP+170),walls[press_id].rect.get_center(),Color("768189"),24)
+		draw_label(Vector2(4380,TOP+235),"PRENSA",live)
 	if visible.grow(200).has_point(FACTORY):
 		draw_rect(Rect2(FACTORY-Vector2(170,180),Vector2(340,360)),Color("4f443d"))
 		draw_rect(Rect2(FACTORY-Vector2(145,155),Vector2(290,310)),Color("ab8a6b"),false,10)
@@ -519,11 +639,15 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 	if visible.intersects(Rect2(8070,500,1900,1600)):
 		var at:=Vector2(8100,650)
 		draw_rect(Rect2(at-Vector2(20,55),Vector2(665,240)),Color("202c3a"))
-		draw_label(at,"REDE: DOIS CIRCUITOS ATIVOS",Color("e5d8b6"),29)
-		draw_label(at+Vector2(0,45),"A / C: exatamente um ativo",Color("d3e5f2"),27)
-		draw_label(at+Vector2(0,85),"B / D: exatamente um ativo",Color("d3e5f2"),27)
-		draw_label(at+Vector2(0,125),"A e B: mesmo estado",Color("d3e5f2"),27)
-		draw_label(at+Vector2(0,165),"C e D: nao juntos",Color("d3e5f2"),27)
+		draw_label(at,"GERADOR | CAPACIDADE: 5",Color("e5d8b6"),29)
+		draw_label(at+Vector2(0,45),"A: ventilacao 2   B: comporta 3",Color("d3e5f2"),26)
+		draw_label(at+Vector2(0,85),"C: guindaste 4   D: luz 1",Color("d3e5f2"),26)
+		draw_label(at+Vector2(0,125),"Ventilacao e acesso precisam de energia.",Color("d3e5f2"),24)
+		var total: int=0
+		var loads: Array[int]=[2,3,4,1]
+		for i in range(4):
+			if pad_mask&(1<<i): total+=loads[i]
+		draw_label(at+Vector2(0,165),"CONSUMO: %d / 5"%total,Color("ff805f") if total>5 else Color("83dab4"),27)
 		for i in range(PADS.size()):
 			var p: Vector2=PADS[i]
 			var on: bool=(pad_mask&(1<<i))!=0
@@ -555,6 +679,19 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func draw_enemy(e) -> void:
+	if product_ready and e.role=="maintenance_giant":
+		var p: Vector2=e.pos
+		var r: float=e.radius
+		draw_circle(p,r,Color("39474d"))
+		draw_rect(Rect2(p-Vector2(105,67),Vector2(210,134)),Color("839397"))
+		draw_rect(Rect2(p-Vector2(75,49),Vector2(150,98)),Color("303f46"))
+		for i in range(4):
+			var x: float=-84.0+float(i)*56.0
+			draw_rect(Rect2(p+Vector2(x,53),Vector2(34,48)),Color("586971"))
+			draw_rect(Rect2(p+Vector2(x,78),Vector2(34,14)),Color("efb06d"))
+		draw_circle(p+Vector2(65,-13),22,Color("ffcb8e"))
+		draw_arc(p,r+8,0,TAU*clampf(e.hp/e.max_hp,0,1),42,Color("ffb372"),4)
+		return
 	if product_ready and e.role in ["fabricator","field_projector"]:
 		var p: Vector2=e.pos
 		draw_rect(Rect2(p-Vector2(65,65),Vector2(130,130)),Color("6c7980"))

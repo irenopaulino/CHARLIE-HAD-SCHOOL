@@ -1,7 +1,7 @@
 name: Godot 4.5 smoke tests
 on:
   push:
-    branches: [main, test]
+    branches: [main, test, game-development]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           set -o pipefail
           Godot_v4.5-stable_linux.x86_64 --headless --path . --editor --import 2>&1 | tee import.log
           if grep -E 'ERROR:|Parse Error:' import.log; then exit 1; fi
-      - name: Run approved lab regression and campaign smoke test
+      - name: Validate campaign and technical regressions
         shell: bash
         run: |
           set -o pipefail

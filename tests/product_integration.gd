@@ -22,6 +22,29 @@ func run() -> void:
 	game.set_physics_process(false)
 	game.continuous_audio=false
 	check_product(game.product_ready and game.gates.size()==4,"new adventure not 25 sequential gates")
+	# Verify real actors, falling structure and checkpoint restoration.
+	game.pos=Vector2(1900,1600)
+	game.advance_stage(0.016)
+	check_product(game.ambush_started and game.world_actor("ambush")!=null,"opening ambush has real actors")
+	var giant=game.world_actor("maintenance_giant")
+	check_product(giant!=null and game.giant_state=="crossing","maintenance giant enters opening")
+	if giant!=null:
+		giant.pos=Vector2(2090,920)
+		game.advance_stage(0.016)
+		check_product(not game.walls[game.bridge_support].alive and game.walls[game.bridge_deck].flying,"giant releases physical passarela")
+	game.save_checkpoint()
+	game.restore_checkpoint()
+	check_product(game.ambush_started and game.giant_state=="crossing" and game.walls[game.bridge_deck].flying,"opening consequences survive checkpoint")
+	game.reset()
+	game.pos=Vector2(4560,1820)
+	var before_press: float=game.walls[game.press_id].rect.position.y
+	game.press_clock=1.3
+	game.update_industrial_press(0.05)
+	check_product(game.walls[game.press_id].rect.position.y>before_press,"press moves real collider")
+	game.break_wall(game.walls[game.demolition_support],Vector2.DOWN,600.0,false)
+	game.advance_stage(0.016)
+	check_product(game.walls[game.demolition_load].flying,"industrial demolition releases real load")
+	game.reset()
 	# Test movement to the actual puzzle, not writing completion directly.
 	# Fixture positions isolate rule checks from the original room traversal.
 	game.pos=Vector2(8400,1700)
