@@ -13,6 +13,7 @@ func check(ok: bool, label: String) -> void:
 func fixture(game,x: float) -> void:
 	game.pos=game.point(x)
 	game.vel=Vector2.ZERO
+	game.cam=(game.pos-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
 	game.stream(game.chunk_index(x))
 	game.act=game.zone(x)
 
