@@ -1612,12 +1612,12 @@ func build_extra_discoveries() -> void:
 	walls[load_id].fixed=true
 	var panels: Array[int]=[]
 	for y in [1995,2090]:
-		add_wall(Rect2(cx-80,y,160,20),0)
+		add_wall(Rect2(cx-112,y,224,20),0)
 		panels.append(walls.size()-1)
-	structure(Rect2(cx-116,1995,36,LEVEL_FLOOR-1995))
-	structure(Rect2(cx+80,1995,36,LEVEL_FLOOR-1995))
+	structure(Rect2(cx-148,1995,36,LEVEL_FLOOR-1995))
+	structure(Rect2(cx+112,1995,36,LEVEL_FLOOR-1995))
 	demolition_chain={"support":support,"load":load_id,"panels":panels}
-	secrets.append({"id":"under_press","room":15,"wall":panels[1],"point":Vector2(cx,2150),"kind":"chain","chamber":Rect2(cx-80,2110,160,90)})
+	secrets.append({"id":"under_press","room":15,"wall":panels[1],"point":Vector2(cx+82,2150),"kind":"chain","chamber":Rect2(cx-112,2110,224,90)})
 
 func discovery_open(secret: Dictionary) -> bool:
 	match str(secret.kind):

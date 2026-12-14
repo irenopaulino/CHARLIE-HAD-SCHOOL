@@ -756,16 +756,26 @@ func verify_extra_discoveries() -> void:
 	var support: Dictionary=game.walls[game.demolition_chain.support]
 	var load_body: Dictionary=game.walls[game.demolition_chain.load]
 	machine_check(support.alive and load_body.fixed and not game.discovery_open(chain),"chain starts supported with intact panels")
-	game.break_wall(support,Vector2.RIGHT,0,false)
-	game.update_demolition_chain()
-	machine_check(load_body.flying and not load_body.fixed,"cut releases actual gravity-driven load")
+	var support_point: Vector2=support.rect.get_center()
+	game.pos=support_point-Vector2(220,0)
+	game.vel=Vector2.ZERO
+	for tick in range(180):
+		if not support.alive: break
+		machine_fire(game,support_point,true)
+		game._physics_process(DT)
+	machine_check(not support.alive and load_body.flying and not load_body.fixed,"real laser cut releases gravity-driven load")
 	for tick in range(240):
 		if game.discovery_open(chain): break
-		game.sf.flights(DT)
+		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		game._physics_process(DT)
 	machine_check(game.discovery_open(chain),"falling load physically destroys both weak panels")
-	game.pos=chain.point
-	game.update_discoveries(DT)
-	machine_check(game.discovered.has(chain.id),"opened demolition compartment yields reward")
+	for waypoint in [Vector2(chain.point.x,1850),Vector2(chain.point.x,chain.point.y)]:
+		for tick in range(240):
+			if game.pos.distance_to(waypoint)<20.0 or game.discovered.has(chain.id): break
+			var delta: Vector2=waypoint-game.pos
+			drive(game,(delta/80.0).limit_length(1.0),delta,false,false)
+			game._physics_process(DT)
+	machine_check(game.discovered.has(chain.id),"opened demolition compartment yields reward through actual flight")
 	game.restore_checkpoint()
 	machine_check(game.discovered.has(chain.id) and game.discovered.has(overlook.id),"optional discoveries persist across checkpoint")
 	for p in game.audio: p.stop()
