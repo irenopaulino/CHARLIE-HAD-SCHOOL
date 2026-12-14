@@ -7,6 +7,9 @@ const TOP: float=300.0
 const DOCK:=Vector2(2800,1450)
 const FACTORY:=Vector2(4200,1370)
 const RELAY:=Vector2(6350,1110)
+const CARRIER_DOCK:=Vector2(9700,1440)
+const PROJECTOR:=Vector2(13750,900)
+const BOSS_HATCH:=Vector2(13920,1160)
 const PADS: Array[Vector2]=[Vector2(8800,1100),Vector2(9190,1100),Vector2(8800,1700),Vector2(9190,1700)]
 const BOSS_AREA:=Rect2(11200,600,3000,1600)
 var product_ready: bool=false
@@ -31,6 +34,11 @@ var shelter_id: int=-1
 var siege_shots: Array[Dictionary]=[]
 var world_notice: String=""
 var checkpoint_events: int=0
+var carrier_state: String="waiting"
+var projector_spawned: bool=false
+var boss_reinforcements: int=0
+var reinforcement_clock: float=0.0
+var cover_lost: bool=false
 
 func reset() -> void:
 	product_ready=false
@@ -52,6 +60,11 @@ func reset() -> void:
 	siege_shots.clear()
 	world_notice=""
 	checkpoint_events=0
+	carrier_state="waiting"
+	projector_spawned=false
+	boss_reinforcements=0
+	reinforcement_clock=0
+	cover_lost=false
 	super.reset()
 	# Retain original simulation/FX objects, not the room layout.
 	walls.clear()
@@ -140,16 +153,16 @@ func exit_marker() -> Vector2:
 	return Vector2(16020,1660) if product_ready else super.exit_marker()
 
 func static_environment_actor(e) -> bool:
-	if product_ready and e.role=="fabricator": return true
+	if product_ready and e.role in ["fabricator","field_projector"]: return true
 	return super.static_environment_actor(e)
 
 func can_grab_target(target) -> bool:
-	if product_ready and target.role=="fabricator": return false
+	if product_ready and target.role in ["fabricator","field_projector"]: return false
 	return super.can_grab_target(target)
 
 func enemy_profile(e) -> Dictionary:
 	var profile: Dictionary=super.enemy_profile(e)
-	if product_ready and e.role in ["courier","saboteur"]:
+	if product_ready and e.role in ["courier","saboteur","carrier"]:
 		profile=profile.duplicate()
 		profile["range"]=0.0
 	return profile
@@ -157,6 +170,7 @@ func enemy_profile(e) -> Dictionary:
 func enemy_motion_goal(e) -> Vector2:
 	if product_ready:
 		if e.role=="courier": return (DOCK-e.pos).limit_length(580.0)
+		if e.role=="carrier": return (CARRIER_DOCK-e.pos).limit_length(460.0)
 		if e.role=="saboteur" and siege_state=="active":
 			var delta: Vector2=RELAY-e.pos
 			return delta.normalized()*clampf((delta.length()-150.0)*2.0,0,300)
@@ -164,6 +178,39 @@ func enemy_motion_goal(e) -> Vector2:
 			var target: Vector2=FACTORY+(pos-FACTORY).normalized()*180.0
 			return (target-e.pos).limit_length(300.0)
 	return super.enemy_motion_goal(e)
+
+# The projector is a real destructible support, not another damage-type lock.
+func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
+	if product_ready and e.role=="colossus" and world_actor("field_projector")!=null:
+		amount*=0.45
+	super.hurt(e,amount,impulse,from_laser,source)
+
+func update_boss_context(dt: float) -> void:
+	if carrier_state=="delivered" and not projector_spawned:
+		projector_spawned=true
+		var p=actor(PROJECTOR,2,"field_projector",BOSS_AREA)
+		p.hp=220
+		p.max_hp=220
+		p.radius=48
+		p.mass=8
+		signal_event(PROJECTOR,"O TRANSPORTE ALIMENTOU O ESCUDO AUXILIAR",Color("8fe9f1"))
+	if siege_state=="lost" and not cover_lost:
+		cover_lost=true
+		var w: Dictionary=walls[cover_ids[0]]
+		w.alive=false
+		burst(w.rect.get_center(),Vector2.DOWN*180,Color("dfaf78"),15)
+		signal_event(w.rect.get_center(),"A PONTE PERDIDA CORTOU A COBERTURA",Color("ffb372"))
+	if factory_state=="active" and boss_reinforcements<8:
+		reinforcement_clock+=dt
+		var active: int=0
+		for e in enemies:
+			if e.alive and e.role=="factory_reinforcement": active+=1
+		if reinforcement_clock>=2.8 and active<3:
+			reinforcement_clock=0
+			boss_reinforcements+=1
+			var kind: int=3 if boss_reinforcements%2==0 else 0
+			actor(BOSS_HATCH+Vector2(0,float(boss_reinforcements%3-1)*100),kind,"factory_reinforcement",BOSS_AREA)
+			ring(BOSS_HATCH,80,Color("ffb372"))
 
 func signal_event(at: Vector2,message: String,hue: Color) -> void:
 	world_notice=message
@@ -259,6 +306,25 @@ func advance_stage(dt: float) -> void:
 	if siege_state=="lost" and not gate_closed("shortcut") and not walls[gates["shortcut"]].rect.grow(PLAYER_R+10).has_point(pos):
 		set_gate("shortcut",true)
 		save_checkpoint()
+	# The moving supply transport is an optional interception with a consequence
+	# at the final encounter, unlike a checkmark that opens a door.
+	if carrier_state=="waiting" and pos.x>=6250:
+		carrier_state="moving"
+		var carrier=actor(Vector2(7350,900),3,"carrier",Rect2(7000,TOP+50,3000,LEVEL_FLOOR-TOP-50))
+		carrier.hp=180
+		carrier.max_hp=180
+		carrier.radius=31
+		carrier.mass=2.4
+		signal_event(carrier.pos,"TRANSPORTE DE ESCUDO EM FUGA",Color("ffb372"))
+	if carrier_state=="moving":
+		var carrier=world_actor("carrier")
+		if carrier==null:
+			carrier_state="intercepted"
+			signal_event(pos,"SUPRIMENTO INIMIGO INTERROMPIDO",Color("83dab4"))
+		elif carrier!=held and carrier.pos.distance_to(CARRIER_DOCK)<40:
+			carrier_state="delivered"
+			carrier.alive=false
+			signal_event(CARRIER_DOCK,"SUPRIMENTO ENTREGUE AO COLOSSO",Color("ff805f"))
 	# If Charlie leaves, the result persists. No mandatory extermination.
 	if pos.x>=7900: phase_mark(3)
 	if not logic_solved:
@@ -269,6 +335,7 @@ func advance_stage(dt: float) -> void:
 		act=4
 		start_boss()
 	if boss_started and not boss_won:
+		update_boss_context(dt)
 		var boss=boss_actor()
 		if boss==null:
 			boss_won=true
@@ -343,7 +410,7 @@ func update_bullets(dt: float) -> void:
 func save_checkpoint() -> void:
 	super.save_checkpoint()
 	if not product_ready: return
-	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events}
+	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events,"carrier":carrier_state,"projector":projector_spawned,"reinforcements":boss_reinforcements,"reinforcement_clock":reinforcement_clock,"cover_lost":cover_lost}
 
 func restore_checkpoint() -> void:
 	if product_ready and checkpoint.has("product"):
@@ -362,6 +429,11 @@ func restore_checkpoint() -> void:
 		last_layer=d.layer
 		boss_won=d.won
 		checkpoint_events=d.marks
+		carrier_state=d.get("carrier","waiting")
+		projector_spawned=d.get("projector",false)
+		boss_reinforcements=d.get("reinforcements",0)
+		reinforcement_clock=d.get("reinforcement_clock",0.0)
+		cover_lost=d.get("cover_lost",false)
 		pad_contact=-1
 		siege_shots.clear()
 	super.restore_checkpoint()
@@ -470,18 +542,29 @@ func _draw() -> void:
 		var p: Vector2=shot.pos
 		draw_line(p-shot.vel.normalized()*23,p,Color("ffb66f"),5)
 		draw_circle(p,6,Color("ffe0a3"))
-	if boss_started and not boss_won: draw_boss_cue()
+	if boss_started and not boss_won:
+		draw_boss_cue()
+		var projector=world_actor("field_projector")
+		var boss=boss_actor()
+		if projector!=null and boss!=null:
+			draw_line(projector.pos,boss.pos,Color(0.45,0.92,1.0,0.55),10)
+			draw_arc(boss.pos,boss.radius+25,0,TAU,48,Color("8fe9f1"),4)
+		if factory_state=="active":
+			draw_rect(Rect2(BOSS_HATCH-Vector2(38,140),Vector2(76,280)),Color("7a604a"),false,6)
+			draw_label(BOSS_HATCH+Vector2(-140,-160),"REFORCOS DA FABRICA",Color("ffb372"),24)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_enemy(e) -> void:
-	if product_ready and e.role=="fabricator":
+	if product_ready and e.role in ["fabricator","field_projector"]:
 		var p: Vector2=e.pos
 		draw_rect(Rect2(p-Vector2(65,65),Vector2(130,130)),Color("6c7980"))
-		draw_circle(p,40,Color("df9a58"))
+		var hue: Color=Color("8fe9f1") if e.role=="field_projector" else Color("df9a58")
+		draw_circle(p,40,hue)
 		draw_arc(p,48,0,TAU*clampf(e.hp/e.max_hp,0,1),36,Color("ffe6a5"),6)
 		return
 	super.draw_enemy(e)
-	if product_ready and e.role=="courier":
+	if product_ready and e.role in ["courier","carrier"]:
 		draw_arc(e.pos,e.radius+12,0,TAU,24,Color("ffbc70"),3)
+		if e.role=="carrier": draw_rect(Rect2(e.pos-Vector2(18,18),Vector2(36,36)),Color("8fe9f1"))
 	elif product_ready and e.role=="saboteur" and siege_state=="active":
 		draw_line(e.pos,RELAY,Color(1.0,0.5,0.2,0.15),2)

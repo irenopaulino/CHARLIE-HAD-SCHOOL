@@ -65,6 +65,14 @@ func run() -> void:
 	check_product(game.siege_state=="lost" and game.gate_closed("shortcut"),"relay loss closes only upper route")
 	game.restore_checkpoint()
 	check_product(game.siege_state=="lost" and game.gate_closed("shortcut"),"relay outcome persists")
+	game.carrier_state="delivered"
+	game.update_boss_context(3.0)
+	check_product(game.world_actor("field_projector")!=null,"delivered transport powers physical boss support")
+	check_product(game.boss_reinforcements==1,"active factory reaches boss encounter")
+	check_product(game.cover_lost,"lost relay changes final cover")
+	var projector=game.world_actor("field_projector")
+	if projector!=null: game.hurt(projector,1000,Vector2.ZERO,true,"laser")
+	check_product(game.world_actor("field_projector")==null,"auxiliary support destructible independently")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout
@@ -93,7 +101,11 @@ func full_route(instant: bool) -> void:
 	for tick in range(60*160):
 		if game.boss_won: break
 		var boss=game.boss_actor()
-		if boss!=null:
+		var projector=game.world_actor("field_projector")
+		if projector!=null:
+			var delta: Vector2=projector.pos-game.pos
+			drive(game,(delta/300.0).limit_length(1.0),delta,false,true)
+		elif boss!=null:
 			boss_combat(game,boss)
 		else:
 			fly_to(game,Vector2(12000,1820))
