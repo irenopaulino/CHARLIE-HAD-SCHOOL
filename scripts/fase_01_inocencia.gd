@@ -142,12 +142,52 @@ const FIELD_SITES = [
 	[615500,"fall","Estrutura deslocada pelo Colosso","A estrutura deixou de bloquear a passagem."],
 	[625000,"swarm","Defesa aerea da torre","A formacao de apoio foi neutralizada."],
 	[640000,"crossfire","Maquinas de suporte do Colosso","As unidades de apoio foram neutralizadas."],
-	[656000,"cache","Registro entre os destrocos","O Colosso nao foi a primeira tentativa de contencao."]
+	[656000,"cache","Registro entre os destrocos","O Colosso nao foi a primeira tentativa de contencao."],
+	[4600,"balance","Portao do jardim","O portao cedeu e revelou o caminho do vigia."],
+	[17500,"circuit","Antena de emergencia","A antena deixou de transmitir imagens."],
+	[39000,"horde","Cerco entre as casas","A primeira unidade de captura perdeu seus reforcos."],
+	[64000,"horde","Ataque aos interceptadores","A rede perdeu sua defesa aerea."],
+	[96000,"horde","Perseguicao na avenida","A coluna de vigilancia foi destruida."],
+	[46600,"balance","Garagem de manutencao","A abertura revelou uma garagem clandestina."],
+	[83800,"circuit","Distribuidor dos telhados","O retransmissor perdeu o circuito de vigilancia."],
+	[115500,"horde","Emboscada sob as copas","A horda da floresta foi neutralizada."],
+	[150000,"horde","Cerco do desfiladeiro","O desfiladeiro ficou livre."],
+	[185500,"horde","Defesa do ninho aracnideo","A sentinela perdeu a escolta."],
+	[130000,"balance","Ponte de manutencao","O contrapeso abriu a ponte."],
+	[168000,"flow","Desvio do riacho","A agua voltou ao leito inferior."],
+	[216500,"horde","Ataque sobre a composicao","Os reforcos ferroviarios foram neutralizados."],
+	[251000,"horde","Batalha sobre a ponte","A ponte ficou sem cobertura aerea inimiga."],
+	[290500,"horde","Defesa da locomotiva","A ultima escolta do trem foi derrotada."],
+	[237000,"balance","Guincho ferroviario","O guincho abriu a passagem de carga."],
+	[270000,"circuit","Distribuicao do desvio","O sinal ferroviario perdeu energia."],
+	[307500,"horde","Defesa da linha de montagem","As unidades de producao perderam a defesa."],
+	[343000,"horde","Batalha das prensas","Os robos de assalto foram neutralizados."],
+	[391000,"horde","Emergencia na fabrica","A ultima horda industrial caiu."],
+	[319500,"balance","Elevador de componentes","O elevador abriu uma rota de manutencao."],
+	[358000,"circuit","Conversor industrial","A alimentacao de apoio foi redirecionada."],
+	[386500,"flow","Refrigeracao das fornalhas","O fluxo de refrigeracao foi estabilizado."],
+	[425000,"horde","Emboscada nos niveis inferiores","A horda subterranea foi neutralizada."],
+	[468000,"horde","Defesa dos reservatorios","A escolta dos reservatorios caiu."],
+	[489000,"horde","Cerco na tubulacao","As unidades de captura foram derrotadas."],
+	[446000,"flow","Camara de compensacao","O fluxo entre as camaras foi equilibrado."],
+	[480500,"balance","Comporta de emergencia","O contrapeso levantou a comporta."],
+	[522000,"horde","Defesa dos arquivos","A defesa dos registros foi derrotada."],
+	[560000,"horde","Protocolo de captura","A coluna de captura perdeu seus reforcos."],
+	[599000,"horde","Ultima defesa do complexo","A ultima horda antes do Colosso caiu."],
+	[536500,"circuit","Rede do arquivo secundario","O circuito dos arquivos foi aberto."],
+	[579000,"flow","Refrigeracao do campo de contencao","A pressao do campo foi reduzida."],
+	[610500,"horde","Guarnicao da torre","O Colosso perdeu a guarnicao."],
+	[623000,"horde","Reforcos do Colosso","A horda de apoio foi derrotada."],
+	[650000,"horde","Batalha entre os destrocos","A ultima formacao de apoio caiu."],
+	[618000,"balance","Plataforma deslocada","A plataforma revelou uma abertura."],
+	[663000,"circuit","Alimentacao do terminal final","O terminal auxiliar recuperou energia."]
 ]
-const FIELD_FIXED = ["trace","cache","junction","press","fall"]
+const FIELD_FIXED = ["trace","cache","junction","press","fall","balance","flow","circuit"]
 const PHYSICAL_BEATS = [12,13,14,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
+const HORDE_MAX_ALIVE: int=14
+const HORDE_NEAR_LIMIT: int=28
 var product_ready: bool = false
 var completed_missions: Dictionary = {}
 var mission_checkpoint_pending: bool=false
@@ -347,6 +387,54 @@ func build_field_site(a: Array,i: int) -> void:
 	var op: Dictionary=new_field(i,p)
 	operations[key]=op
 	match str(op.kind):
+		"balance":
+			# Two loads on one mechanism: the right-hand carriage must
+			# outweigh the left. Remove a load or use the alternate service latch.
+			var left: Vector2=p+Vector2(-250,-160)
+			var right: Vector2=p+Vector2(250,-160)
+			for j in range(3):
+				var q: Vector2=left+Vector2(float(j-1)*90,0)
+				var weight: Dictionary=field_prop(a,key,"weight%d"%j,Rect2(q-Vector2(40,40),Vector2(80,80)),2,false,true)
+				weight["home"]=q
+			for j in range(2):
+				var q: Vector2=right+Vector2(float(j)*90-45,0)
+				var weight: Dictionary=field_prop(a,key,"counter%d"%j,Rect2(q-Vector2(40,40),Vector2(80,80)),2,false,true)
+				weight["home"]=q
+			field_prop(a,key,"gate",Rect2(p+Vector2(470,-300),Vector2(80,570)),2,true)
+			field_prop(a,key,"latch",Rect2(p+Vector2(-50,-330),Vector2(100,65)),1)
+			op["height"]=0.0
+			op["left"]=3
+			op["right"]=2
+		"flow":
+			# The feed continuously fills A; transfer moves A into B, and the
+			# outlet drains B. Blocking a feed and releasing transfer/outlet
+			# produces a stable low-water state, not a proximity completion.
+			for j in range(2):
+				var q: Vector2=p+Vector2(-205.0 if j==0 else 205.0,230.0)
+				field_prop(a,key,"tankfloor%d"%j,Rect2(q+Vector2(-155,100),Vector2(310,55)),2,true)
+				field_prop(a,key,"tankwall%d"%j,Rect2(q+Vector2(-180,-280),Vector2(30,435)),2,true)
+				field_prop(a,key,"tankend%d"%j,Rect2(q+Vector2(155,-280),Vector2(30,435)),2,true)
+			for j in range(3):
+				var q: Vector2=p+Vector2(float(j-1)*210,-330)
+				var valve: Dictionary=field_prop(a,key,"valve%d"%j,Rect2(q-Vector2(40,40),Vector2(80,80)),1,false,true)
+				valve["home"]=q
+			field_prop(a,key,"gate",Rect2(p+Vector2(475,-260),Vector2(80,500)),2,true)
+			op["levels"]=[0.85,0.45]
+			op["open"]=[false,false,false]
+		"circuit":
+			# Three consumers, two must remain on; exact supply is the
+			# sum of access and cooling. Wrong disconnection is recoverable
+			# through a separate breakable emergency release.
+			var costs: Array=[4,2+int(i%3),3]
+			op["costs"]=costs
+			op["supply"]=int(costs[1])+int(costs[2])
+			op["on"]=[true,true,true]
+			for j in range(3):
+				var q: Vector2=p+Vector2(float(j-1)*220,-190)
+				var fuse: Dictionary=field_prop(a,key,"link%d"%j,Rect2(q-Vector2(42,42),Vector2(84,84)),1,false,true)
+				fuse["home"]=q
+			field_prop(a,key,"gate",Rect2(p+Vector2(460,-280),Vector2(80,540)),2,true)
+			field_prop(a,key,"emergency",Rect2(p+Vector2(-50,200),Vector2(100,65)),2)
 		"trace":
 			# Two distinct pieces of physical evidence, read in either order.
 			for j in range(2):
@@ -835,6 +923,13 @@ func enemy_profile(e) -> Dictionary:
 	if not op.is_empty():
 		if e.role.ends_with("_cargo") or op.result=="resolved":
 			p.range=0.0
+		elif op.kind=="horde":
+			# Large groups, not large projectile counts. Light bodies rush
+			# into close-range combos; only heavies use ranged fire.
+			p.range=690.0 if e.role.contains("_heavy_") else 135.0
+			p.windup=0.9 if e.role.contains("_heavy_") else 0.52
+			p.recovery=3.1 if e.role.contains("_heavy_") else 1.75
+			p.damage=5.0
 		elif op.kind=="duel":
 			p.range=760.0
 			p.windup=0.7
@@ -886,6 +981,14 @@ func enemy_motion_goal(e) -> Vector2:
 		if field.result=="resolved":
 			return Vector2(650.0,-210.0)
 		match str(field.kind):
+			"horde":
+				var radial: Vector2=(pos-e.pos).normalized()
+				var distance: float=260.0 if e.role.contains("_heavy_") else 58.0
+				var offset: Vector2=Vector2.from_angle(e.phase+time*0.55)*distance
+				var speed: float=240.0 if e.role.contains("_heavy_") else (830.0 if e.role.contains("_striker_") else 490.0)
+				if e.attack_windup>0.0: return Vector2.ZERO
+				if e.role.contains("_striker_"): offset+=vel.limit_length(650.0)*0.25
+				return (pos+offset-radial*35.0-e.pos).limit_length(speed)
 			"duel":
 				if float(field.run)>0.0 or e.attack_windup>0.0: return Vector2.ZERO
 				var radial: Vector2=(pos-e.pos).normalized()
@@ -977,6 +1080,13 @@ func enemy_motion_goal(e) -> Vector2:
 
 func enemy_fire_profile(e, profile: Dictionary) -> void:
 	var op: Dictionary=field_active_role(e)
+	if not op.is_empty() and op.kind=="horde" and not e.role.contains("_heavy_"):
+		if e.pos.distance_to(pos)<135.0 and not dash_travel_protected:
+			damage_player(7.0 if e.role.contains("_striker_") else 4.0,"hazard",e.pos,pos)
+		e.attack=1.8
+		e.attack_wait=0.0
+		e.attack_windup=0.0
+		return
 	if not op.is_empty() and op.kind in ["duel","crossfire"]:
 		if op.kind=="duel":
 			op["aim"]=e.attack_aim
@@ -1603,7 +1713,16 @@ func begin_field(i: int) -> void:
 	op.result="active"
 	var p: Vector2=op.origin
 	say(str(FIELD_SITES[i][2]),3.0)
-	if kind=="duel":
+	if kind=="horde":
+		var z: int=zone(float(FIELD_SITES[i][0]))
+		op["wave"]=0
+		op["waves"]=3 if z>=3 else 2
+		op["budget"]=12 if z>=4 else 10
+		op["spawned"]=0
+		op["delay"]=0.0
+		op["cleared"]=0
+		update_horde(op,0.0)
+	elif kind=="duel":
 		field_actor(i,op,"duel",p,320.0,37.0)
 	elif kind=="crossfire":
 		field_actor(i,op,"heavy_a",p,440.0,72.0)
@@ -1639,6 +1758,10 @@ func field_trace_point(op: Dictionary,j: int) -> Vector2:
 
 func field_objective(op: Dictionary) -> String:
 	match str(op.kind):
+		"horde": return "HORDA %d/%d | %d neutralizados"%[int(op.wave)+1,int(op.waves),op.dead.size()]
+		"balance": return "Equilibre as cargas ou libere a trava de emergencia"
+		"flow": return "Isole a entrada; abra a transferencia e a drenagem"
+		"circuit": return "Mantenha acesso e refrigeracao dentro da capacidade"
 		"trace": return "Examine os dois vestigios (%d/2)"%op.observations.count(true)
 		"cache": return "Abra a protecao e examine a memoria"
 		"junction":
@@ -1676,6 +1799,10 @@ func update_fields(dt: float) -> void:
 			continue
 		op.clock=float(op.clock)+dt
 		match str(op.kind):
+			"horde":
+				update_horde(op,dt)
+			"balance","flow","circuit":
+				update_field_puzzle(key,op,dt)
 			"trace":
 				for j in range(2):
 					if pos.distance_to(field_trace_point(op,j))<105.0: op.observations[j]=true
@@ -1747,6 +1874,100 @@ func update_fields(dt: float) -> void:
 			"swarm":
 				if op.dead.has(str(op.get("primary",""))) or op.dead.size()>=op.roles.size(): field_complete(op)
 
+func update_horde(op: Dictionary,dt: float) -> void:
+	if op.result!="active": return
+	var i: int=int(op.index)
+	var local_alive: int=0
+	var all_alive: int=0
+	for e in enemies:
+		if not e.alive: continue
+		if e.pos.distance_to(pos)<1800.0: all_alive+=1
+		if field_actor_index(e.role)==i: local_alive+=1
+	# Each authored wave has a finite roster. No enemy is replaced just
+	# because it moved outside the camera or the loaded sector.
+	if int(op.spawned)>=int(op.budget) and op.dead.size()>=op.roles.size():
+		if int(op.wave)+1>=int(op.waves):
+			field_complete(op)
+			return
+		op.wave=int(op.wave)+1
+		op.spawned=0
+		op.delay=1.4
+		say("REFORCOS | LEVA %d DE %d"%[int(op.wave)+1,int(op.waves)],2.0)
+	op.delay=maxf(0.0,float(op.delay)-dt)
+	if float(op.delay)>0.0 or int(op.spawned)>=int(op.budget): return
+	if local_alive>=HORDE_MAX_ALIVE or all_alive>=HORDE_NEAR_LIMIT: return
+	var count: int=mini(7,mini(int(op.budget)-int(op.spawned),mini(HORDE_MAX_ALIVE-local_alive,HORDE_NEAR_LIMIT-all_alive)))
+	for j in range(count):
+		var slot: int=int(op.spawned)
+		var wave: int=int(op.wave)
+		var side: float=-1.0 if slot%2==0 else 1.0
+		var preferred: Vector2=pos+Vector2(side*(230.0+float(slot%3)*100.0),float(slot%4-2)*120.0)
+		var role: String="grunt"
+		var hp: float=72.0
+		var radius: float=20.0
+		if slot%6==5:
+			role="heavy"
+			hp=260.0
+			radius=48.0
+		elif slot%4==3:
+			role="striker"
+			hp=115.0
+			radius=27.0
+		var q: Vector2=encounter_point(preferred,radius)
+		if not encounter_clear(q,radius): break
+		var e=field_actor(i,op,"%s_%d_%d"%[role,wave,slot],q,hp,radius)
+		e.phase=float(slot)*TAU/float(op.budget)
+		e.attack=1.1+float(slot%5)*0.28
+		op.spawned=int(op.spawned)+1
+	op.delay=0.55
+
+func update_field_puzzle(key: String,op: Dictionary,dt: float) -> void:
+	var p: Vector2=op.origin
+	var gate: Dictionary=marks[key+"_gate"]
+	match str(op.kind):
+		"balance":
+			var left: int=0
+			var right: int=0
+			for j in range(3):
+				if not disconnected(key+"_weight%d"%j): left+=1
+			for j in range(2):
+				if not disconnected(key+"_counter%d"%j): right+=1
+			op.left=left
+			op.right=right
+			var open: bool=right>left or not mark_alive(key+"_latch")
+			op.height=move_toward(float(op.height),650.0 if open else 0.0,380.0*dt)
+			var rect: Rect2=gate.rect
+			rect.position.y=p.y-300.0-float(op.height)
+			gate.rect=rect
+			gate.alive=float(op.height)<540.0
+			if open and not gate.alive and pos.distance_to(p+Vector2(620,0))<150.0:
+				op.last=pos
+				field_complete(op)
+		"flow":
+			for j in range(3): op.open[j]=disconnected(key+"_valve%d"%j)
+			var levels: Array=op.levels
+			if not op.open[0]: levels[0]=minf(1.0,float(levels[0])+0.22*dt)
+			if op.open[1]:
+				var volume: float=(float(levels[0])-float(levels[1]))*dt*0.85
+				levels[0]=float(levels[0])-volume
+				levels[1]=float(levels[1])+volume
+			if op.open[2]: levels[1]=maxf(0.0,float(levels[1])-0.4*dt)
+			var safe: bool=op.open[0] and float(levels[0])<0.35 and float(levels[1])<0.32
+			gate.alive=not safe
+			if safe and pos.distance_to(p+Vector2(625,0))<155.0:
+				op.last=pos
+				field_complete(op)
+		"circuit":
+			var demand: int=0
+			for j in range(3):
+				op.on[j]=not disconnected(key+"_link%d"%j)
+				if op.on[j]: demand+=int(op.costs[j])
+			var safe: bool=demand<=int(op.supply) and op.on[1] and op.on[2]
+			gate.alive=not safe and mark_alive(key+"_emergency")
+			if not gate.alive and pos.distance_to(p+Vector2(610,0))<155.0:
+				op.last=pos
+				field_complete(op)
+
 func field_active_role(e) -> Dictionary:
 	var i: int=field_actor_index(e.role)
 	if i<0: return {}
@@ -1784,6 +2005,7 @@ func field_focus() -> int:
 		if not op.is_empty() and op.result not in ["unvisited","active"]: continue
 		var q: Vector2=Vector2(op.get("origin",field_origin(i)))
 		var d: float=absf(q.x-pos.x)+absf(q.y-pos.y)*0.35
+		if not op.is_empty() and op.result=="active" and op.kind=="horde": d*=0.35
 		if d<best:
 			best=d
 			result=i
@@ -1793,6 +2015,15 @@ func field_focus_point(i: int) -> Vector2:
 	var op: Dictionary=operations.get(field_key(i),{})
 	if op.is_empty():
 		return field_origin(i) if str(FIELD_SITES[i][1]) in FIELD_FIXED else Vector2(float(FIELD_SITES[i][0]),pos.y)
+	if op.kind=="horde":
+		var target=null
+		var distance: float=INF
+		for role in op.roles:
+			var e=get_actor(str(role))
+			if e!=null and e.pos.distance_to(pos)<distance:
+				target=e
+				distance=e.pos.distance_to(pos)
+		if target!=null: return target.pos
 	if op.kind=="trace":
 		for j in range(2):
 			if not op.observations[j]: return field_trace_point(op,j)
@@ -2054,7 +2285,31 @@ func draw_field_sites(visible: Rect2) -> void:
 		var p: Vector2=op.origin
 		if not visible.grow(500.0).has_point(p): continue
 		var tint:=Color("86c4cc")
-		if op.kind=="trace":
+		if op.kind=="balance":
+			var angle: float=clampf((float(op.left)-float(op.right))*0.11,-0.25,0.25)
+			var span: Vector2=Vector2(310,0).rotated(angle)
+			draw_line(p-span,p+span,Color("97a3ac"),12)
+			draw_line(p+Vector2(0,-320),p,Color("9caab1"),9)
+			draw_string(ThemeDB.fallback_font,p+Vector2(-300,-245),"CARGA %d"%int(op.left),HORIZONTAL_ALIGNMENT_LEFT,-1,24,tint)
+			draw_string(ThemeDB.fallback_font,p+Vector2(160,-245),"CONTRAPESO %d"%int(op.right),HORIZONTAL_ALIGNMENT_LEFT,-1,24,tint)
+		elif op.kind=="flow":
+			for j in range(2):
+				var q: Vector2=p+Vector2(-205.0 if j==0 else 205.0,230.0)
+				var level: float=float(op.levels[j])*380.0
+				draw_rect(Rect2(q+Vector2(-155,100-level),Vector2(310,level)),Color(0.2,0.54,0.68,0.75))
+				draw_line(q+Vector2(-155,100-125),q+Vector2(155,100-125),Color("b0d9dc"),3)
+			for j in range(3):
+				var q: Vector2=p+Vector2(float(j-1)*210,-330)
+				draw_line(q,q+Vector2(0,430),BLUE if op.open[j] else Color("647986"),7)
+				draw_string(ThemeDB.fallback_font,q+Vector2(-70,-65),["ENTRADA","TRANSFERENCIA","DRENO"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,20,tint)
+		elif op.kind=="circuit":
+			for j in range(3):
+				var q: Vector2=p+Vector2(float(j-1)*220,-190)
+				var hue: Color=Color("b9da9c") if op.on[j] else Color("697783")
+				draw_line(p+Vector2(0,-390),q,hue,8)
+				draw_string(ThemeDB.fallback_font,q+Vector2(-75,-65),["DEFESA","ACESSO","FRIO"][j]+" "+str(op.costs[j]),HORIZONTAL_ALIGNMENT_LEFT,-1,20,hue)
+			draw_string(ThemeDB.fallback_font,p+Vector2(-80,-420),"FONTE "+str(op.supply),HORIZONTAL_ALIGNMENT_LEFT,-1,25,tint)
+		elif op.kind=="trace":
 			for j in range(2):
 				var q: Vector2=field_trace_point(op,j)
 				var color: Color=Color("6fbb8d") if op.observations[j] else tint
