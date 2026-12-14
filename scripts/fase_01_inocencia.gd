@@ -1201,8 +1201,8 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 				for j in range(3):
 					var q: Vector2=record_point(m,j)
 					draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("23333d"))
-				if m.read.has(j): draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("9ab5b1"),false,3)
-				if m.order.has(j): draw_string(ThemeDB.fallback_font,q+Vector2(-20,55),str(m.order.find(j)+1),HORIZONTAL_ALIGNMENT_LEFT,-1,24,GOLD)
+					if m.read.has(j): draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("9ab5b1"),false,3)
+					if m.order.has(j): draw_string(ThemeDB.fallback_font,q+Vector2(-20,55),str(m.order.find(j)+1),HORIZONTAL_ALIGNMENT_LEFT,-1,24,GOLD)
 					draw_string(ThemeDB.fallback_font,q+Vector2(-85,8),["REG. 17 / 08","REG. ?? / 11","REG. ?? / ??"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("c5dad9"))
 			"assembly":
 				var q: Vector2=p+Vector2(400,-260)
