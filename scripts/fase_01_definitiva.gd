@@ -51,7 +51,6 @@ const EVENTS = [
 var product_ready: bool = false
 var chapter: int = 0
 var seen: Dictionary = {}
-var retired: Dictionary = {}
 var resolved: Dictionary = {}
 var anchors: Dictionary = {}
 var equipment: Dictionary = {}
@@ -67,9 +66,7 @@ var boss_won: bool = false
 var boss_charge_left: float = 0.0
 var boss_charge_target: Vector2 = Vector2.ZERO
 var boss_charge_origin: Vector2 = Vector2.ZERO
-var boss_next_attack: String = ""
 var boss_recovery: float = 0.0
-var boss_victory_clock: float = 0.0
 var music_player: AudioStreamPlayer
 var checkpoint_zone: int = 0
 
@@ -115,7 +112,6 @@ func reset() -> void:
 	chapter=0
 	checkpoint_zone=0
 	seen.clear()
-	retired.clear()
 	resolved.clear()
 	anchors.clear()
 	equipment.clear()
@@ -129,9 +125,7 @@ func reset() -> void:
 	boss_started=false
 	boss_won=false
 	boss_charge_left=0.0
-	boss_next_attack=""
 	boss_recovery=0.0
-	boss_victory_clock=0.0
 	build_map()
 	pos=safe_point(0,420.0)
 	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
@@ -273,9 +267,9 @@ func event_region(cell: int, extended: bool = false) -> Rect2:
 		r.size.y=bottom-top
 	return r
 
-func spawn_flock(cell: int, n: int, at: Vector2, role: String, region: Rect2) -> void:
+func spawn_flock(_cell: int, n: int, at: Vector2, role: String, region: Rect2) -> void:
 	for i in range(n):
-		var d:=Vector2(float(i%3)*128.0-128.0,float(i/3)*135.0-140.0)
+		var d:=Vector2(float(i%3)*128.0-128.0,floorf(float(i)/3.0)*135.0-140.0)
 		actor((at+d).clamp(region.position+Vector2.ONE*70,region.end-Vector2.ONE*70),0 if i%2==0 else 3,role,region)
 
 func activate(cell: int, kind: String, message: String) -> void:
@@ -325,7 +319,7 @@ func activate(cell: int, kind: String, message: String) -> void:
 		"warning":
 			pass
 
-func update_transports(dt: float) -> void:
+func update_transports(_dt: float) -> void:
 	for id in anchors:
 		if resolved.has(id): continue
 		var a: Dictionary=anchors[id]
@@ -393,15 +387,18 @@ func update_machinery(dt: float) -> void:
 					announce("A CARGA PERDEU SUSTENTACAO")
 			"pressure":
 				if m.mode=="":
-					if not intact(int(m.drain)):
-						m.mode="bypass"
-						pressure_safe=true
-						announce("FLUXO DESVIADO | REFRIGERACAO RESTAURADA")
+					if not intact(int(m.drain)) and intact(int(m.feed)):
+						m.mode="drain_ready"
+						announce("DESVIO ABERTO | ISOLE A ALIMENTACAO")
 					elif not intact(int(m.feed)):
 						m.mode="rupture"
 						m.vent=4.0
 						announce("RUPTURA | A PRESSAO VAI PARA O DUTO")
-				if m.mode!="":
+				if m.mode=="drain_ready" and not intact(int(m.feed)):
+					m.mode="bypass"
+					pressure_safe=true
+					announce("FLUXO DESVIADO | REFRIGERACAO RESTAURADA")
+				if m.mode in ["bypass","rupture"]:
 					var w: Dictionary=walls[int(m.shutter)]
 					var rect: Rect2=w.rect
 					rect.position.y=move_toward(rect.position.y,p.y-1700.0,900.0*dt)
@@ -464,8 +461,7 @@ func advance_stage(dt: float) -> void:
 	if boss_started and not boss_won:
 		update_colossus(dt)
 	if boss_won:
-		boss_victory_clock+=dt
-		if pos.x>=MAP_W-1900.0:
+		if pos.distance_to(exit_marker())<850.0 or (pos.x>=MAP_W-1900.0 and absf(pos.y-exit_marker().y)<1600.0):
 			finished=true
 			announce("CHARLIE ESTA LIVRE")
 	if music_player!=null:
@@ -473,7 +469,15 @@ func advance_stage(dt: float) -> void:
 		music_player.volume_db=move_toward(music_player.volume_db,target,dt*4.0)
 
 func static_environment_actor(e) -> bool:
-	return prefix(e,"boss_part_") or absf(e.pos.x-pos.x)>4600.0 and not prefix(e,"transport_") and not prefix(e,"courier_") and e.role!="colossus"
+	return prefix(e,"boss_part_") or (absf(e.pos.x-pos.x)>4600.0 and not prefix(e,"transport_") and not prefix(e,"courier_") and e.role!="colossus")
+
+func update_enemies(dt: float) -> void:
+	# The inherited scheduler counts windups before skipping inactive actors.
+	# Cancel distant telegraphs first, so old encounters never reserve slots.
+	for e in enemies:
+		if e.alive and static_environment_actor(e) and e.attack_windup>0.0:
+			enemy_cancel_attack(e)
+	super.update_enemies(dt)
 
 func combat_accepts(_e,_source: String) -> bool:
 	return true
@@ -509,7 +513,7 @@ func enemy_motion_goal(e) -> Vector2:
 		return (pos+vel.limit_length(650.0)*0.4-e.pos).limit_length(750.0)
 	if e.role=="colossus":
 		if boss_charge_left>0.0: return Vector2.ZERO
-		var forward: float=minf(MAP_W-2400.0,maxf(e.pos.x,pos.x+380.0))
+		var forward: float=clampf(pos.x+420.0,BOSS_START+500.0,MAP_W-2400.0)
 		var target: Vector2=Vector2(forward,mid(cell_at(forward)))
 		if e.pos.distance_to(pos)<1000.0: target=pos+Vector2.from_angle(time*0.5)*420.0
 		var speed: float=760.0 if find_actor("boss_part_drive")!=null else 340.0
@@ -551,7 +555,7 @@ func boss_zone() -> Rect2:
 	return Rect2(BOSS_START,0,MAP_W-BOSS_START,GROUND)
 
 func boss_spawn_position() -> Vector2:
-	return safe_point(56,1450)
+	return safe_point(60,2600)
 
 func exit_marker() -> Vector2:
 	return safe_point(63,4100)
@@ -573,7 +577,7 @@ func start_boss() -> void:
 	var n: int=mini(4,alarms+shipments)
 	if counter_open: n=maxi(0,n-2)
 	if n>0:
-		spawn_flock(56,n,e.pos+Vector2(0,400),"guard_56",event_region(56))
+		spawn_flock(60,n,e.pos+Vector2(0,400),"guard_60",event_region(60))
 	save_checkpoint()
 	announce("COLOSSO | DESTRUA O RASTREADOR")
 
@@ -627,7 +631,7 @@ func update_colossus(dt: float) -> void:
 		boss_won=true
 		boss_charge_left=0.0
 		for e in enemies:
-			if prefix(e,"boss_part_") or e.role=="guard_56": e.alive=false
+			if prefix(e,"boss_part_") or e.role=="guard_60": e.alive=false
 		announce("O RASTREADOR CAIU | A SUPERFICIE ESTA LIVRE")
 		save_checkpoint()
 		return
@@ -669,8 +673,11 @@ func objective_detail() -> String:
 
 func objective_hint() -> String:
 	var c: int=cell_at(pos.x)
-	if c==28: return "O FLUXO TEM DOIS CAMINHOS"
+	if c==28:
+		if machinery["pressure"].mode=="drain_ready": return "DESVIO ABERTO; ISOLE A ALIMENTACAO"
+		return "ABRIR O DESVIO ANTES DE CORTAR O FLUXO"
 	if c==39: return "OBSERVE O PESO E A TRAVA"
+	if boss_started and not boss_won and research_found: return "REGISTRO: DESTRUA OS COMPONENTES EXTERNOS"
 	return ""
 
 func objective_target() -> Vector2:
@@ -733,7 +740,7 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 		var p: Vector2=m.p
 		if not visible.grow(1300.0).has_point(p): continue
 		if m.type=="pressure":
-			var hue: Color=Color("71c9d1") if m.mode=="bypass" else Color("c08a60")
+			var hue: Color=Color("71c9d1") if m.mode in ["drain_ready","bypass"] else Color("c08a60")
 			draw_polyline(PackedVector2Array([p+Vector2(-390,-310),p+Vector2(0,-310),p+Vector2(0,600),p+Vector2(390,600),p+Vector2(1100,600)]),hue,22)
 			draw_line(p+Vector2(0,-310),p+Vector2(950,-310),Color("cc9875"),16)
 			inscription(p+Vector2(-520,-400),"ALIMENTACAO",Color("e6b999"))
