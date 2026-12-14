@@ -121,6 +121,10 @@ func full_route(instant: bool) -> void:
 	await travel(game,Vector2(10800,1820),900)
 	await travel(game,Vector2(11500,1820),900)
 	check_product(game.boss_started,"full route reached boss mode=%s"%instant)
+	var initial_boss=game.boss_actor()
+	if initial_boss!=null:
+		check_product(game.combat_accepts(initial_boss,"laser") and game.combat_accepts(initial_boss,"electric") and game.combat_accepts(initial_boss,"dash") and game.combat_accepts(initial_boss,"throw"),"product boss no exclusive power gates")
+		check_product(initial_boss.kind==3,"Colossus uses aerial movement")
 	for tick in range(60*160):
 		if game.boss_won: break
 		var boss=game.boss_actor()
@@ -129,7 +133,14 @@ func full_route(instant: bool) -> void:
 			var delta: Vector2=projector.pos-game.pos
 			drive(game,(delta/300.0).limit_length(1.0),delta,false,true)
 		elif boss!=null:
-			boss_combat(game,boss)
+			# Product boss accepts any existing attack; fight with real laser input.
+			var delta: Vector2=boss.pos-game.pos
+			var aim: Vector2=boss.pos-game.laser_eye()
+			var move: Vector2=delta.normalized()*clampf((delta.length()-380.0)/150.0,-0.8,0.8)+delta.normalized().orthogonal()*0.55
+			if boss.boss_attack_mode=="lane" and boss.attack_windup>0.0 and absf(game.pos.y-boss.boss_lane_y)<120.0:
+				move=Vector2.UP if game.pos.y>1400.0 else Vector2.DOWN
+			var next: Vector2=(game.pos+move*100.0).clamp(game.boss_zone().position+Vector2(55,55),game.boss_zone().end-Vector2(55,55))
+			drive(game,((next-game.pos)/90.0).limit_length(1.0),aim,false,true)
 		else:
 			fly_to(game,Vector2(12000,1820))
 		game._physics_process(DT)
@@ -139,6 +150,7 @@ func full_route(instant: bool) -> void:
 		await travel(game,Vector2(14700,1830),1200)
 		await travel(game,Vector2(16070,1660),1200)
 	check_product(game.finished,"full route finished mode=%s pos=%s deaths=%s"%[instant,game.pos,game.deaths])
+	check_product(game.evacuation_step==3,"evacuation changes three real structures")
 	print("PRODUCT full mode=",instant," simulated seconds=",game.level_seconds," deaths=",game.deaths," boss_layer=",game.last_layer)
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()

@@ -49,6 +49,13 @@ var press_contact_wait: float=0.0
 var demolition_support: int=-1
 var demolition_load: int=-1
 var demolition_panel: int=-1
+var battery_started: bool=false
+var rupture_started: bool=false
+var evacuation_step: int=0
+var evacuation_supports: Array[int]=[]
+var evacuation_loads: Array[int]=[]
+var escape_barriers: Array[int]=[]
+var descent_hazards: Array[Rect2]=[]
 
 func reset() -> void:
 	product_ready=false
@@ -79,6 +86,13 @@ func reset() -> void:
 	giant_state="waiting"
 	press_clock=0.0
 	press_contact_wait=0.0
+	battery_started=false
+	rupture_started=false
+	evacuation_step=0
+	evacuation_supports.clear()
+	evacuation_loads.clear()
+	escape_barriers.clear()
+	descent_hazards.clear()
 	super.reset()
 	# Retain original simulation/FX objects, not the room layout.
 	walls.clear()
@@ -144,6 +158,13 @@ func reset() -> void:
 	secrets.append({"id":"siege_archive","room":0,"wall":walls.size()-1,"point":Vector2(7525,2060),"kind":"floor","chamber":Rect2(7420,1938,210,262)})
 	# Four physical circuit contacts with a deducible, reversible state.
 	gate("logic",Rect2(10000,TOP,78,LEVEL_FLOOR-TOP),true)
+	# A descending route with alternate vertical gaps and a visible corrosive sump.
+	structure(Rect2(10200,TOP,100,720))
+	structure(Rect2(10620,800,110,650))
+	add_wall(Rect2(10380,1180,190,50),1)
+	add_wall(Rect2(10830,1460,180,55),2)
+	descent_hazards.append(Rect2(10280,2100,310,100))
+	descent_hazards.append(Rect2(10730,2100,270,100))
 	# Boss arena is genuinely open vertically; cover is lost in phases.
 	gate("boss_in",Rect2(11100,TOP,80,LEVEL_FLOOR-TOP),false)
 	gate("boss_out",Rect2(14250,TOP,80,LEVEL_FLOOR-TOP),true)
@@ -154,6 +175,17 @@ func reset() -> void:
 	add_wall(Rect2(15420,1870,120,95),1,true)
 	shelter_id=structure(Rect2(15550,TOP,90,900))
 	walls[shelter_id].alive=false
+	# Real suspended debris for the escape; the center/lower lane remains open.
+	for x in [14550.0,15150.0,15700.0]:
+		add_wall(Rect2(x+85,TOP,32,420),1)
+		evacuation_supports.append(walls.size()-1)
+		add_wall(Rect2(x,720,205,75),2)
+		evacuation_loads.append(walls.size()-1)
+		walls[evacuation_loads[-1]].fixed=true
+	# Breakable barriers give a physical route change without forcing a power.
+	for x in [14790.0,15780.0]:
+		add_wall(Rect2(x,1130,55,410),0)
+		escape_barriers.append(walls.size()-1)
 	pos=Vector2(250,1450)
 	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
 	product_ready=true
@@ -189,11 +221,11 @@ func exit_marker() -> Vector2:
 	return Vector2(16020,1660) if product_ready else super.exit_marker()
 
 func static_environment_actor(e) -> bool:
-	if product_ready and e.role in ["fabricator","field_projector"]: return true
+	if product_ready and e.role in ["fabricator","field_projector","artillery"]: return true
 	return super.static_environment_actor(e)
 
 func can_grab_target(target) -> bool:
-	if product_ready and target.role in ["fabricator","field_projector","maintenance_giant"]: return false
+	if product_ready and target.role in ["fabricator","field_projector","maintenance_giant","artillery"]: return false
 	return super.can_grab_target(target)
 
 func enemy_profile(e) -> Dictionary:
@@ -207,6 +239,9 @@ func enemy_motion_goal(e) -> Vector2:
 	if product_ready:
 		if e.role=="courier": return (DOCK-e.pos).limit_length(580.0)
 		if e.role=="carrier": return (CARRIER_DOCK-e.pos).limit_length(460.0)
+		if e.role=="colossus":
+			var home:=Vector2(12800.0+sin(time*0.47)*700.0,1350.0+sin(time*0.63+float(e.boss_layer))*380.0)
+			return (home-e.pos).limit_length(180.0+float(e.boss_layer)*45.0)
 		if e.role=="maintenance_giant": return (Vector2(3220,920)-e.pos).limit_length(250.0)
 		if e.role=="ambush":
 			var anchor:=Vector2(2450,clampf(e.pos.y,760.0,1800.0))
@@ -219,6 +254,54 @@ func enemy_motion_goal(e) -> Vector2:
 			var target: Vector2=FACTORY+(pos-FACTORY).normalized()*180.0
 			return (target-e.pos).limit_length(300.0)
 	return super.enemy_motion_goal(e)
+
+# All existing attack channels are valid in the product encounter.
+# Layer thresholds now represent armor damage and changes in behavior, not power locks.
+func combat_accepts(e,source: String) -> bool:
+	if product_ready and e.role=="colossus": return true
+	return super.combat_accepts(e,source)
+
+func dash_reflects(e) -> bool:
+	if product_ready and e.role=="colossus": return false
+	return super.dash_reflects(e)
+
+func actor_hit_center(e,source: String) -> Vector2:
+	if product_ready and e.role=="colossus": return e.pos
+	return super.actor_hit_center(e,source)
+
+func actor_hit_radius(e,source: String) -> float:
+	if product_ready and e.role=="colossus": return e.radius
+	return super.actor_hit_radius(e,source)
+
+func start_boss() -> void:
+	super.start_boss()
+	if not product_ready: return
+	var boss=boss_actor()
+	if boss!=null:
+		boss.kind=3
+		boss.pos=Vector2(13300,1450)
+		boss.vel=Vector2.ZERO
+	# The inherited supply is now ordinary cover ammunition, not a mandatory key.
+	var index: int=boss_supply_index()
+	if index>=0: walls[index].alive=true
+	save_checkpoint()
+
+func boss_cue() -> Dictionary:
+	if not product_ready: return super.boss_cue()
+	var e=boss_actor()
+	if e==null: return {}
+	return {"point":e.pos,"radius":e.radius,"title":"COLOSSO","instruction":"DESTRUA O GUARDIAO","timing":""}
+
+func draw_boss_cue() -> void:
+	if not product_ready:
+		super.draw_boss_cue()
+		return
+	var e=boss_actor()
+	if e==null: return
+	var fraction: float=clampf(e.hp/e.max_hp,0,1)
+	var at: Vector2=e.pos+Vector2(-100,-e.radius-30)
+	draw_rect(Rect2(at,Vector2(200,12)),Color("26323d"))
+	draw_rect(Rect2(at,Vector2(200*fraction,12)),Color("ff966d"))
 
 # The projector is a real destructible support, not another damage-type lock.
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
@@ -395,7 +478,28 @@ func advance_stage(dt: float) -> void:
 			carrier.alive=false
 			signal_event(CARRIER_DOCK,"SUPRIMENTO ENTREGUE AO COLOSSO",Color("ff805f"))
 	# If Charlie leaves, the result persists. No mandatory extermination.
+	if not battery_started and pos.x>=6900:
+		battery_started=true
+		for p in [Vector2(7850,780),Vector2(8040,1630)]:
+			var turret=actor(p,2,"artillery",Rect2(7350,TOP+50,1500,LEVEL_FLOOR-TOP-50))
+			turret.radius=48.0
+			turret.hp=220.0
+			turret.max_hp=220.0
+			turret.mass=8.0
+			# Negative phase is a ready-to-acquire marker, saved by existing actor snapshots.
+			turret.phase=-1.0
+	if battery_started: update_artillery(dt)
 	if pos.x>=7900: phase_mark(3)
+	if logic_solved and not rupture_started and pos.x>=10180:
+		rupture_started=true
+		for i in range(3):
+			actor(Vector2(10920-float(i%2)*160,650+float(i)*320),3,"containment_guard",Rect2(10100,TOP+40,1100,LEVEL_FLOOR-TOP-40))
+		signal_event(Vector2(10830,1100),"CONTENCAO EM RUPTURA",Color("ff805f"))
+		save_checkpoint()
+	if logic_solved and not boss_started:
+		for hazard in descent_hazards:
+			if hazard.grow(PLAYER_R).has_point(pos):
+				damage_player(16.0,"hazard",hazard.get_center(),pos)
 	if not logic_solved:
 		update_logic()
 	if logic_solved and not boss_started and pos.x>=11240:
@@ -426,11 +530,49 @@ func advance_stage(dt: float) -> void:
 					landmark_event(w.rect.get_center(),"collapse")
 			last_layer=boss.boss_layer
 			save_checkpoint()
+	if boss_won:
+		update_evacuation()
 	if boss_won and pos.x>=exit_marker().x:
 		finished=true
 		stage=7
 		vel=Vector2.ZERO
 		announce("FASE CONCLUIDA")
+
+func update_artillery(dt: float) -> void:
+	var missiles: int=0
+	for b in bullets:
+		if b.get("missile",false): missiles+=1
+	for e in enemies:
+		if not e.alive or e.role!="artillery": continue
+		var visible: bool=presentation_attack_visible(e.pos) and e.pos.distance_to(pos)<950.0
+		if not visible:
+			e.attack_windup=0.0
+			continue
+		e.attack=maxf(0.0,e.attack-dt)
+		if e.attack_windup>0.0:
+			e.attack_windup=maxf(0.0,e.attack_windup-dt)
+			if e.attack_windup<=0.0:
+				if missiles<2:
+					fire_missile(e.pos+e.attack_aim*(e.radius+8.0),e.attack_aim)
+					missiles+=1
+				e.attack=2.6
+		elif e.attack<=0.0 and not line_blocked(e.pos,pos):
+			e.attack_aim=(pos-e.pos).normalized()
+			e.attack_windup=0.85
+
+func update_evacuation() -> void:
+	# Advance by proximity to a visible failing structure, not elapsed time.
+	for i in range(evacuation_supports.size()):
+		if pos.x<14500.0+float(i)*570.0: continue
+		var support: Dictionary=walls[evacuation_supports[i]]
+		if support.alive: break_wall(support,Vector2.DOWN,700.0,false)
+		if walls[evacuation_loads[i]].alive and walls[evacuation_loads[i]].fixed:
+			release_product_load(evacuation_loads[i])
+			evacuation_step=maxi(evacuation_step,i+1)
+			if i<escape_barriers.size():
+				var barrier: Dictionary=walls[escape_barriers[i]]
+				if barrier.alive: break_wall(barrier,Vector2.DOWN,700.0,false)
+			signal_event(walls[evacuation_loads[i]].rect.get_center(),"ESTRUTURA CEDENDO",Color("ffb372"))
 
 func release_product_load(index: int) -> void:
 	var w: Dictionary=walls[index]
@@ -519,7 +661,7 @@ func update_bullets(dt: float) -> void:
 func save_checkpoint() -> void:
 	super.save_checkpoint()
 	if not product_ready: return
-	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events,"carrier":carrier_state,"projector":projector_spawned,"reinforcements":boss_reinforcements,"reinforcement_clock":reinforcement_clock,"cover_lost":cover_lost,"ambush":ambush_started,"giant":giant_state,"press_clock":press_clock,"press_wait":press_contact_wait}
+	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events,"carrier":carrier_state,"projector":projector_spawned,"reinforcements":boss_reinforcements,"reinforcement_clock":reinforcement_clock,"cover_lost":cover_lost,"ambush":ambush_started,"giant":giant_state,"press_clock":press_clock,"press_wait":press_contact_wait,"battery":battery_started,"rupture":rupture_started,"evacuation":evacuation_step}
 
 func restore_checkpoint() -> void:
 	if product_ready and checkpoint.has("product"):
@@ -547,6 +689,9 @@ func restore_checkpoint() -> void:
 		giant_state=d.get("giant","waiting")
 		press_clock=float(d.get("press_clock",0.0))
 		press_contact_wait=float(d.get("press_wait",0.0))
+		battery_started=d.get("battery",false)
+		rupture_started=d.get("rupture",false)
+		evacuation_step=int(d.get("evacuation",0))
 		pad_contact=-1
 		siege_shots.clear()
 	super.restore_checkpoint()
@@ -630,6 +775,12 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 		var live: Color=Color("ffae68") if factory_state=="active" else Color("677c7d")
 		for i in range(5): draw_circle(FACTORY+Vector2(-130+i*65,-135),12,live)
 		draw_label(FACTORY+Vector2(-120,210),"FABRICA",live)
+	for hazard in descent_hazards:
+		if not visible.intersects(hazard): continue
+		draw_rect(hazard,Color("597f31"))
+		for i in range(8):
+			var at:=hazard.position+Vector2(15.0+float(i)*35.0,12.0+sin(time*2.0+float(i))*5.0)
+			draw_circle(at,7.0,Color("b5e26c"))
 	if visible.grow(160).has_point(RELAY):
 		var tint: Color=Color("81e4b6") if relay_health>0 else Color("ff805f")
 		draw_circle(RELAY,35,tint.darkened(0.3))
@@ -679,6 +830,14 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func draw_enemy(e) -> void:
+	if product_ready and e.role=="artillery":
+		var p: Vector2=e.pos
+		var aim: Vector2=e.attack_aim if e.attack_windup>0.0 else (pos-p).normalized()
+		draw_circle(p,e.radius,Color("57636a"))
+		draw_line(p,p+aim*75.0,Color("a4aeb1"),20.0)
+		draw_circle(p,19.0,Color("ffad73") if e.attack_windup>0.0 else Color("6c838d"))
+		if e.attack_windup>0.0: draw_line(p+aim*78.0,p+aim*320.0,Color(1.0,0.55,0.25,0.45),3.0)
+		return
 	if product_ready and e.role=="maintenance_giant":
 		var p: Vector2=e.pos
 		var r: float=e.radius
