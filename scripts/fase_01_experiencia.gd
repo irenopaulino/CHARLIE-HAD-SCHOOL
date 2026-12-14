@@ -109,7 +109,12 @@ func advance_stage(dt: float) -> void:
 		changed=true
 	if courier_result=="pending":
 		var courier=courier_actor()
-		if courier!=null:
+		if courier==null and opening_beat>=1:
+			# The inherited solver removes defeated actors before advance_stage.
+			courier_result="intercepted"
+			opening_signal(pos,"SINAL INTERROMPIDO",Color("8ee2b4"))
+			changed=true
+		elif courier!=null:
 			if not courier.alive:
 				courier_result="intercepted"
 				opening_signal(courier.pos,"SINAL INTERROMPIDO",Color("8ee2b4"))
