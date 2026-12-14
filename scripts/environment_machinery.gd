@@ -28,10 +28,11 @@ func build() -> void:
 	torque_shutter=-1
 	induction_shutter=-1
 	for key in DEFINITIONS:
+		var index: int=game.room_index(key)
 		var list: Array=[]
 		for original in DEFINITIONS[key]:
 			var n: Dictionary=original.duplicate(true)
-			n.p=Vector2(game.room_start(key)+float(n.x),float(n.y))
+			n.p=Vector2(game.room_start(index)+float(n.x),float(n.y))
 			n.wall=-1
 			n.load=-1
 			n.done=false
@@ -47,7 +48,8 @@ func build() -> void:
 			n.recovered=false
 			n.dynamic_chain=key==6 and n.kind=="chain"
 			n.flywheel=key==3 and n.kind=="dash" and not n.deps.is_empty()
-			n.moving_contact=key==6 and n.kind=="charge" and n.get("pulse",0.0)>0.0
+			n.moving_contact=(key==6 and n.kind=="charge" and n.get("pulse",0.0)>0.0) or (key==8 and n.kind=="beam")
+			n.optical=key==8 and n.kind=="beam"
 			if n.kind=="cut":
 				game.add_wall(Rect2(n.p-Vector2(28,35),Vector2(56,70)),2)
 				n.wall=game.walls.size()-1
@@ -63,13 +65,13 @@ func build() -> void:
 				n.load=game.walls.size()-1
 				game.walls[n.load].alive=false
 			list.append(n)
-		rooms[key]=list
+		rooms[index]=list
 	# Divided spaces, not merely wires drawn across an empty chamber.
-	var x: float=game.room_start(3)+2460.0
+	var x: float=game.room_start(game.room_index(3))+2460.0
 	game.structure(Rect2(x,game.TURBINE_TOP,54,1120.0-game.TURBINE_TOP))
 	game.structure(Rect2(x,1380,54,game.LEVEL_FLOOR-1380))
 	torque_shutter=game.structure(Rect2(x,1120,54,260))
-	x=game.room_start(6)+1900.0
+	x=game.room_start(game.room_index(6))+1900.0
 	game.structure(Rect2(x,game.TURBINE_TOP,54,1330.0-game.TURBINE_TOP))
 	game.structure(Rect2(x,1570,54,game.LEVEL_FLOOR-1570))
 	induction_shutter=game.structure(Rect2(x,1330,54,240))
@@ -81,7 +83,7 @@ func enter(index: int) -> void:
 		if n.wall>=0: game.walls[n.wall].alive=true
 		if n.load>=0:
 			game.walls[n.load].alive=false
-			if index==9 and n.kind=="fall":
+			if game.room_id(index)==9 and n.kind=="fall":
 				# The load is visible and supported BEFORE the cut. Its offset
 				# means an unattended fall cannot hit the remote receiver.
 				var w: Dictionary=game.walls[n.load]
@@ -90,8 +92,8 @@ func enter(index: int) -> void:
 				w.fixed=true
 				w.movable=false
 				w.flying=false
-	if index==3: game.walls[torque_shutter].alive=true
-	if index==6: game.walls[induction_shutter].alive=true
+	if game.room_id(index)==3: game.walls[torque_shutter].alive=true
+	if game.room_id(index)==6: game.walls[induction_shutter].alive=true
 	refresh()
 
 func restore(index: int,state: Array) -> void:
@@ -164,7 +166,7 @@ func objective() -> Vector2:
 
 func reset_load(n: Dictionary) -> void:
 	var w: Dictionary=game.walls[n.load]
-	var falling: bool=current_room==9 and n.kind=="fall"
+	var falling: bool=game.room_id(current_room)==9 and n.kind=="fall"
 	var start: Vector2=load_start(n)
 	if falling and n.released:
 		start=Vector2(n.p)-Vector2(340,0)
@@ -196,8 +198,13 @@ func resolve(n: Dictionary) -> void:
 	if n.get("pulse",0.0)>0.0:
 		n.left=float(n.pulse)
 	else: n.done=true
-	game.ring(n.p,85.0,DONE_COLOR)
-	game.sound(game.zap_sound,-12.0,1.18)
+	var at: Vector2=contact_point(n)
+	game.ring(at,85.0,DONE_COLOR)
+	if n.kind in ["dash","throw","fall","weight"]:
+		game.sound(game.impact_sound,-12.0,0.83)
+	elif n.kind in ["cut","beam"]:
+		game.sound(game.zap_sound,-14.0,0.92)
+	else: game.sound(game.zap_sound,-12.0,1.18)
 
 func accept_impact(e,channel: String,impulse: Vector2) -> bool:
 	var i: int=e.encounter-1000
@@ -235,6 +242,8 @@ func tick_flywheels(dt: float) -> void:
 
 func contact_point(n: Dictionary) -> Vector2:
 	var p: Vector2=n.p
+	if n.get("optical",false):
+		return p+Vector2(0,sin(game.time*1.35+float(n.x))*95.0)
 	if n.get("moving_contact",false):
 		return p+Vector2(sin(game.time*1.15+float(n.x))*52.0,sin(game.time*1.6+float(n.x))*145.0)
 	return p
@@ -253,8 +262,8 @@ func bridge_connected(n: Dictionary) -> bool:
 
 func tick(dt: float) -> void:
 	tick_flywheels(dt)
-	if current_room==3: game.walls[torque_shutter].alive=not nodes[3].done
-	if current_room==6: game.walls[induction_shutter].alive=not (nodes[1].done and nodes[2].done)
+	if game.room_id(current_room)==3: game.walls[torque_shutter].alive=not nodes[3].done
+	if game.room_id(current_room)==6: game.walls[induction_shutter].alive=not (nodes[1].done and nodes[2].done)
 	# Capacitors store charge for a finite interval. Their light and ring drain with it.
 	for n in nodes:
 		if n.left>0.0:
@@ -275,7 +284,7 @@ func tick(dt: float) -> void:
 		if n.load<0 or (n.seated and not n.get("dynamic_chain",false)) or n.done: continue
 		var w: Dictionary=game.walls[n.load]
 		var p: Vector2=w.rect.get_center()
-		if not w.alive or p.x<game.room_start(current_room)+70 or p.x>game.room_end(current_room)-70 or (n.kind=="fall" and current_room!=9 and not w.flying):
+		if not w.alive or p.x<game.room_start(current_room)+70 or p.x>game.room_end(current_room)-70 or (n.kind=="fall" and game.room_id(current_room)!=9 and not w.flying):
 			n.retry+=dt
 			if n.get("dynamic_chain",false): n.seated=false
 			if n.retry>=0.8 and game.held_wall!=n.load: reset_load(n)
@@ -339,7 +348,7 @@ func energy(dt: float) -> void:
 			var end: Vector2=game.beam_end
 			var offset: Vector2=end-origin
 			if offset.length()>0.01:
-				contact=game.ray_circle(origin,offset.normalized(),n.p,32.0,offset.length())>=0.0
+				contact=game.ray_circle(origin,offset.normalized(),contact_point(n),32.0,offset.length())>=0.0
 		if n.kind in ["charge","chain","beam"]:
 			n.charge=clampf(float(n.charge)+(dt if contact else -dt*0.55),0.0,1.0)
 			if n.charge>=0.999: resolve(n)
@@ -437,6 +446,10 @@ func draw() -> void:
 						game.draw_line(first,mid,Color(c,0.45),3)
 						game.draw_line(mid,p,Color(c,0.45),3)
 			"beam":
+				if n.get("optical",false):
+					var rail: Vector2=n.p
+					game.draw_line(rail-Vector2(55,115),rail+Vector2(-55,115),Color("788b94"),7)
+					game.draw_line(p-Vector2(55,0),p-Vector2(34,0),c,6)
 				game.draw_arc(p,26,-PI*0.8,PI*0.8,24,c,9)
 				game.draw_circle(p,11,c)
 			"weight":
@@ -465,9 +478,9 @@ func draw() -> void:
 # Navigation helper is a test utility; the actual route is solid geometry.
 func passage_route(target: Vector2) -> Vector2:
 	var x: float=game.room_start(current_room)
-	var wall_x: float=x+(2460.0 if current_room==3 else 1900.0)
-	if current_room not in [3,6]: return target
-	var gap_y: float=1250.0 if current_room==3 else 1450.0
+	var wall_x: float=x+(2460.0 if game.room_id(current_room)==3 else 1900.0)
+	if game.room_id(current_room) not in [3,6]: return target
+	var gap_y: float=1250.0 if game.room_id(current_room)==3 else 1450.0
 	var clearance: float=game.PLAYER_R+8.0
 	var crossing_right: bool=target.x>wall_x+54+clearance and game.pos.x<=wall_x+54+clearance
 	var crossing_left: bool=target.x<wall_x-clearance and game.pos.x>=wall_x-clearance

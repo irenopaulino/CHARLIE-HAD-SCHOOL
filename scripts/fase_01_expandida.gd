@@ -3,32 +3,32 @@ extends "res://scripts/fase_01.gd"
 # Greybox: sequential rooms, not timed waves. Geometry is separate from visual art.
 # Each room belongs to one of the 11 authored sectors. Reuse the original combat solver.
 const ROOMS := [
-	{"sector":0,"width":1150,"mode":"fight","name":"ENTRADA","hint":"EXPERIMENTE VOAR E ATACAR","roles":["drone","ground","drone"],"layout":"","variant":0},
-	{"sector":0,"width":1250,"mode":"scan","name":"LEITOR DE SEGURANCA","hint":"ACOMPANHE O LEITOR EM VOO","roles":[],"layout":"cargo","variant":0},
-	{"sector":1,"width":1250,"mode":"fight","name":"GALERIA CINETICA","hint":"DASH: DESTRUA O CINETICO","roles":["kinetic"],"layout":"","variant":0},
-	{"sector":1,"width":3350,"mode":"machine","name":"TRANSMISSAO DE TORQUE","hint":"TRANSMISSAO DE TORQUE","roles":[],"layout":"","variant":0},
-	{"sector":1,"width":1950,"mode":"turbine","name":"CAMARA DA TURBINA","hint":"CAMARA DA TURBINA","roles":[],"layout":"","variant":0},
-	{"sector":2,"width":1650,"mode":"precision","name":"CORROSAO","hint":"VOE PELOS VAOS VERDES","roles":[],"layout":"","variant":0},
-	{"sector":2,"width":3350,"mode":"machine","name":"POCO DE INDUCAO","hint":"POCO DE INDUCAO","roles":[],"layout":"","variant":1},
-	{"sector":3,"width":1250,"mode":"fight","name":"ESCUDO MAGNETICO","hint":"LASER: DESTRUA O ESCUDO","roles":["magnetic"],"layout":"","variant":0},
-	{"sector":3,"width":3350,"mode":"machine","name":"DISTRIBUIDOR OPTICO","hint":"DISTRIBUIDOR OPTICO","roles":[],"layout":"","variant":0},
-	{"sector":3,"width":3350,"mode":"machine","name":"COLAPSO EM CASCATA","hint":"COLAPSO EM CASCATA","roles":[],"layout":"","variant":0},
-	{"sector":4,"width":1250,"mode":"fight","name":"CURTO CIRCUITO","hint":"RAIO: DESTRUA O BLINDADO","roles":["armored"],"layout":"","variant":0},
-	{"sector":4,"width":3350,"mode":"machine","name":"REDE DE CAPACITORES","hint":"REDE DE CAPACITORES","roles":[],"layout":"","variant":0},
-	{"sector":4,"width":3350,"mode":"machine","name":"SUBESTACAO EM CURTO","hint":"SUBESTACAO EM CURTO","roles":[],"layout":"","variant":0},
-	{"sector":5,"width":1300,"mode":"fight","name":"PATIO FISICO","hint":"AGARRE E ARREMESSE O GUARDA","roles":["physical"],"layout":"cargo","variant":0},
-	{"sector":5,"width":3350,"mode":"machine","name":"PRENSA DE FORJA","hint":"PRENSA DE FORJA","roles":[],"layout":"","variant":0},
-	{"sector":5,"width":1950,"mode":"cargo","name":"REATOR SEM ENERGIA","hint":"LEVE A CELULA AO ENCAIXE","roles":[],"layout":"","variant":0},
-	{"sector":6,"width":1450,"mode":"fight","name":"TRAVA TERMICA","hint":"LASER NA TRAVA, DEPOIS ARREMESSE","roles":["ram_guard"],"layout":"cargo","variant":0},
-	{"sector":6,"width":3350,"mode":"machine","name":"ELEVADOR DE CONTRAPESOS","hint":"ELEVADOR DE CONTRAPESOS","roles":[],"layout":"","variant":0},
-	{"sector":6,"width":3350,"mode":"machine","name":"COMPRESSOR ALTERNADO","hint":"COMPRESSOR ALTERNADO","roles":[],"layout":"","variant":0},
-	{"sector":7,"width":1700,"mode":"fight","name":"INTERCEPTORES","hint":"COMBINE RAIO E DASH","roles":["kinetic","armored","interceptor","drone","ground","interceptor","kinetic","drone"],"layout":"stagger","variant":0},
-	{"sector":7,"width":3350,"mode":"machine","name":"CENTRAL DE CONTENCAO","hint":"CENTRAL DE CONTENCAO","roles":[],"layout":"","variant":0},
-	{"sector":7,"width":2150,"mode":"fight","name":"CERCO","hint":"TODAS AS HABILIDADES","roles":["magnetic","armored","kinetic","ground","interceptor","physical","drone","ram_guard","kinetic","ground"],"layout":"cargo","variant":0},
-	{"sector":8,"width":2000,"mode":"puzzle","name":"MISSEIS E RELES","hint":"DESTRUA OS RELES","roles":[],"layout":"","variant":0},
-	{"sector":8,"width":2450,"mode":"puzzle","name":"BATERIA DE MISSEIS","hint":"DESTRUA OS TRES RELES","roles":[],"layout":"","variant":1},
-	{"sector":9,"width":2350,"mode":"boss","name":"COLOSSO","hint":"DESTRUA AS QUATRO DEFESAS","roles":[],"layout":"","variant":0},
-	{"sector":10,"width":1200,"mode":"exit","name":"SAIDA","hint":"ALCANCE A SAIDA","roles":[],"layout":"","variant":0}
+	{"sector":0,"width":1800,"mode":"fight","name":"ACESSO","hint":"ENCONTRE A PASSAGEM","roles":["drone","ground","drone"],"layout":"","variant":0,"id":0},
+	{"sector":0,"width":1250,"mode":"scan","name":"LEITOR DE SEGURANCA","hint":"ACOMPANHE O LEITOR EM VOO","roles":[],"layout":"cargo","variant":0,"id":1},
+	{"sector":1,"width":1250,"mode":"fight","name":"GALERIA CINETICA","hint":"DASH: DESTRUA O CINETICO","roles":["kinetic"],"layout":"","variant":0,"id":2},
+	{"sector":2,"width":1250,"mode":"fight","name":"ESCUDO MAGNETICO","hint":"LASER: DESTRUA O ESCUDO","roles":["magnetic"],"layout":"","variant":0,"id":7},
+	{"sector":3,"width":1250,"mode":"fight","name":"CURTO CIRCUITO","hint":"RAIO: DESTRUA O BLINDADO","roles":["armored"],"layout":"","variant":0,"id":10},
+	{"sector":4,"width":1300,"mode":"fight","name":"PATIO FISICO","hint":"AGARRE E ARREMESSE O GUARDA","roles":["physical"],"layout":"cargo","variant":0,"id":13},
+	{"sector":5,"width":3350,"mode":"machine","name":"TRANSMISSAO DE TORQUE","hint":"TRANSMISSAO DE TORQUE","roles":[],"layout":"","variant":0,"id":3},
+	{"sector":5,"width":3350,"mode":"machine","name":"DISTRIBUIDOR OPTICO","hint":"DISTRIBUIDOR OPTICO","roles":[],"layout":"","variant":0,"id":8},
+	{"sector":5,"width":1650,"mode":"precision","name":"CORROSAO","hint":"VOE PELOS VAOS VERDES","roles":[],"layout":"","variant":0,"id":5},
+	{"sector":6,"width":1950,"mode":"turbine","name":"CAMARA DA TURBINA","hint":"CAMARA DA TURBINA","roles":[],"layout":"","variant":0,"id":4},
+	{"sector":6,"width":3350,"mode":"machine","name":"COLAPSO EM CASCATA","hint":"COLAPSO EM CASCATA","roles":[],"layout":"","variant":0,"id":9},
+	{"sector":6,"width":1950,"mode":"free","name":"GALERIA DE DEMOLICAO","hint":"ATRAVESSE A GALERIA","roles":[],"layout":"","variant":0,"id":15},
+	{"sector":7,"width":3350,"mode":"machine","name":"POCO DE INDUCAO","hint":"POCO DE INDUCAO","roles":[],"layout":"","variant":1,"id":6},
+	{"sector":7,"width":3350,"mode":"machine","name":"REDE DE CAPACITORES","hint":"REDE DE CAPACITORES","roles":[],"layout":"","variant":0,"id":11},
+	{"sector":7,"width":1450,"mode":"fight","name":"TRAVA TERMICA","hint":"LASER NA TRAVA, DEPOIS ARREMESSE","roles":["ram_guard"],"layout":"cargo","variant":0,"id":16},
+	{"sector":8,"width":3350,"mode":"machine","name":"PRENSA DE FORJA","hint":"PRENSA DE FORJA","roles":[],"layout":"","variant":0,"id":14},
+	{"sector":8,"width":3350,"mode":"machine","name":"SUBESTACAO EM CURTO","hint":"SUBESTACAO EM CURTO","roles":[],"layout":"","variant":0,"id":12},
+	{"sector":8,"width":3350,"mode":"machine","name":"ELEVADOR DE CONTRAPESOS","hint":"ELEVADOR DE CONTRAPESOS","roles":[],"layout":"","variant":0,"id":17},
+	{"sector":8,"width":1700,"mode":"fight","name":"POSTO DE SEGURANCA","hint":"COMBINE RAIO E DASH","roles":["kinetic","armored","interceptor","drone","ground","interceptor","kinetic","drone"],"layout":"stagger","variant":0,"id":19},
+	{"sector":9,"width":3350,"mode":"machine","name":"COMPRESSOR ALTERNADO","hint":"COMPRESSOR ALTERNADO","roles":[],"layout":"","variant":0,"id":18},
+	{"sector":9,"width":2000,"mode":"puzzle","name":"MISSEIS E RELES","hint":"DESTRUA OS RELES","roles":[],"layout":"","variant":0,"id":22},
+	{"sector":9,"width":3350,"mode":"machine","name":"CENTRAL DE CONTENCAO","hint":"CENTRAL DE CONTENCAO","roles":[],"layout":"","variant":0,"id":20},
+	{"sector":9,"width":2150,"mode":"fight","name":"DEFESA DA CENTRAL","hint":"TODAS AS HABILIDADES","roles":["magnetic","armored","kinetic","ground","interceptor","physical","drone","ram_guard","kinetic","ground"],"layout":"cargo","variant":0,"id":21},
+	{"sector":9,"width":2450,"mode":"puzzle","name":"BATERIA DE MISSEIS","hint":"DESTRUA OS TRES RELES","roles":[],"layout":"","variant":1,"id":23},
+	{"sector":10,"width":2350,"mode":"boss","name":"COLOSSO","hint":"DESTRUA AS QUATRO DEFESAS","roles":[],"layout":"","variant":0,"id":24},
+	{"sector":10,"width":1200,"mode":"exit","name":"SAIDA","hint":"ALCANCE A SAIDA","roles":[],"layout":"","variant":0,"id":25}
 ]
 const HALL_TOP: float = 1450.0
 const TRAVEL_Y: float = 1820.0
@@ -49,7 +49,10 @@ var cargo_cells: Dictionary = {}
 var cargo_respawn: float = 0.0
 var rejection: Dictionary = {}
 var machinery=preload("res://scripts/environment_machinery.gd").new()
-const TURBINE_ROOM: int=4
+const TURBINE_ID: int=4
+var secrets: Array[Dictionary]=[]
+var discovered: Dictionary={}
+var secret_flash: float=0.0
 const TURBINE_TOP: float=420.0
 const TURBINE_Y: float=900.0
 const TURBINE_WINDOW: float=1.25
@@ -58,6 +61,14 @@ var turbine_shutter: int=-1
 var turbine_window: float=0.0
 var turbine_state: int=0 # 0 locked, 1 released, 2 return/rearm, 3 broken
 var turbine_previous_gap: float=900.0
+
+func room_index(id: int) -> int:
+	for i in range(ROOMS.size()):
+		if int(ROOMS[i].id)==id: return i
+	return -1
+
+func room_id(index: int=-1) -> int:
+	return int(ROOMS[room if index<0 else index].id)
 
 func room_start(index: int) -> float:
 	return room_starts[index]
@@ -90,6 +101,9 @@ func exit_marker() -> Vector2:
 	return Vector2(room_end(ROOMS.size()-1)-170.0,TRAVEL_Y) if room_starts.size()==ROOMS.size() else super.exit_marker()
 
 func reset() -> void:
+	secrets.clear()
+	discovered.clear()
+	secret_flash=0.0
 	machinery.game=self
 	machinery.rooms.clear()
 	machinery.nodes.clear()
@@ -129,6 +143,8 @@ func reset() -> void:
 			structure(Rect2(room_end(index)-48,top,48,HALL_TOP-top))
 	build_turbine()
 	machinery.build()
+	build_discoveries()
+	build_demolition_gallery()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
 	# Reuse boss and missile methods with spatial hooks.
@@ -198,10 +214,12 @@ func spawn_room_roster(index: int) -> void:
 		e.pos=spawn_position(region,kind,e.radius,slot+2)
 		if roles.size()==1:
 			e.pos=Vector2(room_start(index)+650,1960 if kind==2 else TRAVEL_Y)
+		if int(definition.id) in [19,21] and role in ["armored","magnetic","ram_guard"]:
+			e.pos=Vector2(room_end(index)-270.0-slot*24.0,1960 if kind==2 else 1730+slot*36.0)
 		e.attack=0.65+float(slot%7)*0.14
 		enemies.append(e)
 		roster.append(e)
-	if int(definition.sector)==7 and roster.size()>=6:
+	if int(definition.id) in [19,21] and roster.size()>=6:
 		for slot in range(roster.size()):
 			roster[slot].squad_id=index*10+floori(float(slot)/3.0)
 			roster[slot].squad_slot=slot%3
@@ -229,7 +247,7 @@ func enter_room(index: int) -> void:
 		"machine":
 			stage=2
 			machinery.enter(room)
-			if room==6: spawn_induction_guard()
+			if room_id()==6: spawn_induction_guard()
 		"turbine":
 			stage=2
 			reset_turbine()
@@ -278,6 +296,9 @@ func restore_checkpoint() -> void:
 	idle_progress=0.0
 	progress_key=""
 	super.restore_checkpoint()
+	for secret in secrets:
+		if discovered.has(secret.id): walls[secret.wall].alive=false
+	secret_flash=0.0
 	if ROOMS[room].mode=="machine": machinery.restore(room,checkpoint.get("machine",[]))
 	if ROOMS[room].mode=="turbine": turbine_previous_gap=turbine_gap()
 
@@ -295,11 +316,16 @@ func finish_room() -> void:
 	elapsed_rooms[room]=level_seconds-room_started_at
 	if room<ROOMS.size()-1: set_gate(room_gate(room),false)
 	bullets.clear()
+	var exit_point: Vector2=Vector2(room_end(room)-GATE_W*0.5,TRAVEL_Y)
+	ring(exit_point,130.0,Color("8ce4bb"))
+	burst(exit_point,Vector2.UP*110.0,Color("a6d8ba"),10)
+	sound(zap_sound,-12.0,0.84)
 	save_checkpoint()
-	announce("PASSAGEM LIBERADA - AVANCE")
+	announce("PASSAGEM LIBERADA")
 
 func advance_stage(dt: float) -> void:
 	if finished: return
+	update_discoveries(dt)
 	if room_done:
 		if room<ROOMS.size()-1 and pos.x>room_end(room)+PLAYER_R+10.0:
 			enter_room(room+1)
@@ -328,7 +354,9 @@ func advance_stage(dt: float) -> void:
 				vel=Vector2.ZERO
 				announce("FASE CONCLUIDA")
 		_:
-			if remaining(stage)==0: finish_room()
+			if room_id() in [19,21]:
+				if security_released(): finish_room()
+			elif remaining(stage)==0: finish_room()
 	var key: String="%d:%d:%d:%s" % [room,remaining(stage),relays_remaining(),objective_text()]
 	if key!=progress_key:
 		progress_key=key
@@ -360,9 +388,10 @@ func objective_text() -> String:
 		var boss=boss_actor()
 		if boss!=null: return ["COLOSSO / ESCUDO","COLOSSO / CIRCUITO","COLOSSO / BLINDAGEM","COLOSSO / NUCLEO"][clampi(boss.boss_layer,0,3)]
 		return "ELIMINE AS ESCOLTAS"
-	if mode=="puzzle" and relays_remaining()==0: return "LASER: DERRETA A PORTA"
+	if room_id() in [19,21]: return "DESATIVE A DEFESA DO ACESSO"
+	if mode=="puzzle" and relays_remaining()==0: return "PASSAGEM SELADA"
 	if mode=="thermal" and remaining(stage)==0: return "LASER: DERRETA A PORTA"
-	if int(ROOMS[room].sector) in [5,6]:
+	if room_id() in [13,16]:
 		var guard_open: bool=false
 		for e in enemies:
 			if not e.alive or e.role!="ram_guard": continue
@@ -381,7 +410,8 @@ func objective_detail() -> String:
 	if ROOMS[room].mode=="scan": return "SETOR %02d/11 | LEITOR %d/2" % [sector,scan_index+1]
 	if ROOMS[room].mode=="cargo": return "SETOR %02d/11 | REATOR" % sector
 	if ROOMS[room].mode=="puzzle": return "SETOR %02d/11 | RELES %d/%d" % [sector,relays_remaining(),relays.size()]
-	if ROOMS[room].mode in ["precision","exit","free"]: return "SETOR %02d/11 | SIGA A SETA" % sector
+	if room_id() in [19,21]: return "SETOR %02d/11 | DEFESA ATIVA" % sector
+	if ROOMS[room].mode in ["precision","exit","free"]: return "SETOR %02d/11 | ACESSO" % sector
 	return "SETOR %02d/11 | RESTAM %d" % [sector,remaining(stage)]
 
 func precision_gaps() -> Array[Vector2]:
@@ -421,9 +451,7 @@ func objective_target() -> Vector2:
 	if mode=="cargo":
 		var id: int=int(cargo_cells[room])
 		return cargo_socket() if held_wall==id else walls[id].rect.get_center()
-	if mode=="precision":
-		for point in precision_waypoints():
-			if point.x>pos.x+20.0: return point
+	if mode=="precision": return Vector2(room_end(room)-100,TRAVEL_Y)
 	if mode=="puzzle":
 		for id in relays:
 			if walls[id].alive: return walls[id].rect.get_center()
@@ -447,7 +475,7 @@ func objective_hint() -> String:
 	if room_done: return "SIGA A SETA VERDE"
 	if idle_progress<7.0: return ""
 	var mode: String=ROOMS[room].mode
-	if mode in ["machine","turbine"]: return ""
+	if mode in ["machine","turbine","boss","free","precision"] or room_id() in [19,21]: return ""
 	if mode=="scan": return "ACOMPANHE O ANEL COM O VOO LENTO"
 	if mode=="cargo": return "LEVE A CELULA PELO VAO ATE O REATOR"
 	if mode=="precision": return ""
@@ -471,6 +499,8 @@ func _draw() -> void:
 	var c: Color=Color("75d9a6") if room_done or ROOMS[room].mode=="exit" else Color("ffc079")
 	if room_done or ROOMS[room].mode=="exit":
 		draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
+	if room_id()==0: draw_discoveries()
+	if room_id() in [19,21]: draw_security()
 	if ROOMS[room].mode=="machine": machinery.draw()
 	if ROOMS[room].mode=="turbine": draw_turbine()
 	if not room_done and ROOMS[room].mode=="scan": draw_scan()
@@ -598,8 +628,37 @@ func combat_accepts(e,source: String) -> bool:
 		return false
 	return super.combat_accepts(e,source)
 
+# Security actors defend the actual access instead of mindlessly chasing.
+func security_actor(e) -> bool:
+	return room_id() in [19,21] and e.encounter<1000 and e.role in ["armored","magnetic","ram_guard"]
+
+func security_released() -> bool:
+	for e in enemies:
+		if e.alive and security_actor(e): return false
+	return true
+
+func enemy_motion_goal(e) -> Vector2:
+	var desired: Vector2=super.enemy_motion_goal(e)
+	if not security_actor(e) or room_done: return desired
+	var anchor: Vector2=Vector2(room_end(room)-280.0,1740.0 if e.kind in [0,3] else e.pos.y)
+	var correction: Vector2=(anchor-e.pos).limit_length(float(enemy_profile(e).speed))
+	if absf(e.pos.x-anchor.x)>310.0: return correction
+	return desired.lerp(correction,0.32)
+
+func draw_security() -> void:
+	var port: Vector2=Vector2(room_end(room)-GATE_W-16,TRAVEL_Y)
+	var active: bool=not security_released()
+	var hue: Color=Color("e8aa70") if active else Color("84dbb4")
+	draw_rect(Rect2(port-Vector2(16,75),Vector2(16,150)),Color("303b45"))
+	for y in range(-60,61,30): draw_rect(Rect2(port+Vector2(-12,y),Vector2(8,15)),hue)
+	for e in enemies:
+		if not e.alive or not security_actor(e): continue
+		var q: Vector2=e.pos
+		draw_polyline(PackedVector2Array([q,Vector2(port.x-30,q.y),port]),Color(0.9,0.62,0.34,0.35),3)
+		draw_arc(q,e.radius+12,0,TAU,24,hue,2)
+
 func combat_stage_active() -> bool:
-	return super.combat_stage_active() or (stage==2 and room==6 and not room_done)
+	return super.combat_stage_active() or (stage==2 and room_id()==6 and not room_done)
 
 func static_environment_actor(e) -> bool:
 	return stage==2 and e.encounter>=1000
@@ -651,14 +710,14 @@ func electric_apply(e,amount: float,dt: float) -> void:
 # harmless energy shots during dash; the projectile remains dodgeable/laser-interceptable.
 func enemy_profile(e) -> Dictionary:
 	var profile: Dictionary=super.enemy_profile(e)
-	if room_starts.size()==ROOMS.size() and (int(ROOMS[room].sector)>=7 or room==6) and e.kind==3 and e.role=="interceptor":
+	if room_starts.size()==ROOMS.size() and (room_id()>=19 or room_id()==6) and e.kind==3 and e.role=="interceptor":
 		profile=profile.duplicate()
 		profile.windup=0.80
 		profile.recovery=1.6
 	return profile
 
 func enemy_fire_profile(e,profile: Dictionary) -> void:
-	if (int(ROOMS[room].sector)>=7 or room==6) and e.kind==3 and e.role=="interceptor":
+	if (room_id()>=19 or room_id()==6) and e.kind==3 and e.role=="interceptor":
 		var count: int=0
 		for b in bullets:
 			if b.get("missile",false): count+=1
@@ -680,7 +739,7 @@ func draw_enemy(e) -> void:
 	if e.encounter>=1000 and ROOMS[room].mode=="machine":
 		machinery.draw_actor(e)
 		return
-	if room==TURBINE_ROOM and e.role=="kinetic":
+	if room_id()==TURBINE_ID and e.role=="kinetic":
 		draw_turbine_axis(e)
 		return
 	if e.role=="colossus":
@@ -728,7 +787,7 @@ func draw_enemy(e) -> void:
 			draw_colored_polygon(PackedVector2Array([p+v*r,p-v*r*0.72+n*r*0.77,p-v*r*0.34,p-v*r*0.72-n*r*0.77]),body)
 			draw_line(p-v*r*0.65,p-v*r*1.25,Color("ffab67"),5)
 			draw_circle(p+v*r*0.28,r*0.18,core)
-			if int(ROOMS[room].sector)>=7:
+			if room_id()>=19:
 				draw_line(p+n*r*0.45-v*r*0.55,p+n*r*0.45+v*r*0.52,edge,7)
 		_:
 			if e.kind in [0,3]:
@@ -756,6 +815,7 @@ func draw_enemy(e) -> void:
 func draw_colossus(e) -> void:
 	var p: Vector2=e.pos
 	var r: float=e.radius
+	var ratio: float=clampf(e.boss_layer_hp/float(BOSS_LAYERS[clampi(e.boss_layer,0,3)]),0,1)
 	var steel: Color=Color("788892")
 	var dark: Color=Color("27343c")
 	draw_rect(Rect2(p+Vector2(-90,-125),Vector2(180,185)),steel)
@@ -768,7 +828,14 @@ func draw_colossus(e) -> void:
 	match e.boss_layer:
 		0:
 			draw_circle(p,r*0.48,dark)
-			draw_arc(p,r+4,0,TAU,64,Color("83ecf4"),7)
+			for segment in range(8):
+				var start: float=segment*TAU/8.0
+				var integrity: float=clampf(ratio*8.0-segment,0,1)
+				if integrity>0:
+					draw_arc(p,r+4,start+0.05,start+TAU/8.0-0.05,12,Color("83ecf4").lerp(Color("ffac69"),1-integrity),7)
+			for side in [-1,1]:
+				draw_rect(Rect2(p+Vector2(side*83-13,-82),Vector2(26,54)),Color("a97144"))
+				draw_line(p+Vector2(side*83,-78),p+Vector2(side*83,-32),Color("ffd29a"),4)
 			for side in [-1,1]: draw_arc(p+Vector2(side*34,0),r*0.78,(-1.2 if side>0 else PI-1.2),(1.2 if side>0 else PI+1.2),24,Color("55cedd"),14)
 		1:
 			draw_rect(Rect2(p-Vector2(68,68),Vector2(136,115)),dark)
@@ -780,10 +847,14 @@ func draw_colossus(e) -> void:
 			for side in [-1,1]:
 				draw_rect(Rect2(p+Vector2(side*50-38,-82),Vector2(76,135)),steel.lightened(0.30))
 				draw_line(p+Vector2(side*50-23,-50),p+Vector2(side*50+23,20),dark,5)
+				if ratio<0.75: draw_polyline(PackedVector2Array([p+Vector2(side*50-25,-72),p+Vector2(side*50+12,-35),p+Vector2(side*50-15,5),p+Vector2(side*50+26,48)]),Color("422b2b"),6)
 			draw_rect(Rect2(p-Vector2(26,22),Vector2(52,44)),Color("e8b46c"))
 		3:
 			draw_circle(p,73,dark)
-			draw_circle(p,48,Color("ff5444"))
+			draw_circle(p,48+5*sin(time*6),Color("ff5444"))
+			for i in range(4):
+				var axis: Vector2=Vector2.from_angle(i*PI/2)
+				draw_line(p+axis*65,p+axis*92,Color("e9b26e"),8)
 			draw_circle(p,24,Color("fff0a5"))
 			for side in [-1,1]: draw_line(p+Vector2(side*32,-35),p+Vector2(side*65,-70),steel.lightened(0.2),10)
 	if e.attack_windup>0.0:
@@ -809,7 +880,7 @@ func draw_colossus(e) -> void:
 # Vertical machine: physical partition, laser-cut latch, timed return spring,
 # oscillating aperture and kinetic axle. No input/button sequence is inspected.
 func build_turbine() -> void:
-	var x: float=room_start(TURBINE_ROOM)
+	var x: float=room_start(room_index(TURBINE_ID))
 	structure(Rect2(x+790,TURBINE_TOP,740,330))
 	structure(Rect2(x+790,1050,740,LEVEL_FLOOR-1050))
 	add_wall(Rect2(x+790,750,44,300),2)
@@ -820,7 +891,7 @@ func build_turbine() -> void:
 	turbine_shutter=structure(Rect2(x+1486,750,44,300))
 
 func turbine_axis() -> Vector2:
-	return Vector2(room_start(TURBINE_ROOM)+1710,TURBINE_Y)
+	return Vector2(room_start(room_index(TURBINE_ID))+1710,TURBINE_Y)
 
 func reset_turbine() -> void:
 	turbine_state=0
@@ -844,7 +915,7 @@ func turbine_gap() -> float:
 	return TURBINE_Y+sin(time*1.65)*66.0
 
 func turbine_teeth(gap: float) -> Array[Rect2]:
-	var x: float=room_start(TURBINE_ROOM)+1130
+	var x: float=room_start(room_index(TURBINE_ID))+1130
 	return [Rect2(x,750,58,gap-68.0-750.0),Rect2(x,gap+68.0,58,1050.0-gap-68.0)]
 
 func update_turbine(dt: float) -> void:
@@ -902,7 +973,7 @@ func draw_turbine_axis(e) -> void:
 	draw_polyline(PackedVector2Array([p+Vector2(-15,-33),p+Vector2(4,-8),p+Vector2(-6,12),p+Vector2(12,32)]),Color("292b30"),4)
 
 func draw_turbine() -> void:
-	var x: float=room_start(TURBINE_ROOM)
+	var x: float=room_start(room_index(TURBINE_ID))
 	var latch: Dictionary=walls[turbine_latch]
 	var shutter: Dictionary=walls[turbine_shutter]
 	var c: Color=Color("75d9a6") if turbine_state==3 else Color("ffac60")
@@ -961,3 +1032,80 @@ func update_weapons(dt: float) -> void:
 	super.update_weapons(dt)
 	if room_starts.size()==ROOMS.size() and ROOMS[room].mode=="machine" and not room_done:
 		machinery.energy(dt)
+
+# Optional secrets are actual enclosed spaces within the physics world's floor.
+# They never control required progression. Collection survives room checkpoint restores.
+func build_discoveries() -> void:
+	var x: float=room_start(room_index(0))
+	structure(Rect2(x+445,1990,110,LEVEL_FLOOR-1990))
+	structure(Rect2(x+745,1990,110,LEVEL_FLOOR-1990))
+	add_wall(Rect2(x+555,1990,190,34),1)
+	secrets.append({"id":"buried","wall":walls.size()-1,"point":Vector2(x+650,2110),"kind":"floor","chamber":Rect2(x+555,2024,190,LEVEL_FLOOR-2024)})
+	# A sealed niche in the upper wall, outside the main flight line.
+	structure(Rect2(x+1280,HALL_TOP,200,38))
+	structure(Rect2(x+1440,HALL_TOP+38,40,180))
+	structure(Rect2(x+1280,HALL_TOP+178,160,40))
+	add_wall(Rect2(x+1280,HALL_TOP+38,32,140),2)
+	walls[-1].laser_only=true
+	secrets.append({"id":"thermal","wall":walls.size()-1,"point":Vector2(x+1374,HALL_TOP+105),"kind":"thermal","chamber":Rect2(x+1312,HALL_TOP+38,128,140)})
+	# Breakables are optional toys, not a count requirement.
+	for i in range(3):
+		add_wall(Rect2(x+900+i*54,LEVEL_FLOOR-48,46,46),i%3,true)
+
+func build_demolition_gallery() -> void:
+	var x: float=room_start(room_index(15))
+	for i in range(6):
+		var y: float=1650.0 if i%2==0 else 2000.0
+		for j in range(3):
+			add_wall(Rect2(x+340+i*235,y+j*42,40,40),j%3,j==0)
+	# Clear middle route remains available; destruction is voluntary.
+
+func update_discoveries(dt: float) -> void:
+	secret_flash=maxf(0.0,secret_flash-dt)
+	if room_id()!=0: return
+	for secret in secrets:
+		if discovered.has(secret.id) or walls[secret.wall].alive: continue
+		var point: Vector2=secret.point
+		if pos.distance_to(point)>39.0 or line_blocked(pos,point): continue
+		discovered[secret.id]=true
+		secret_flash=0.65
+		ring(point,110,Color("ffe19a"))
+		burst(point,Vector2.UP*140.0,Color("ffe19a"),20)
+		sound(zap_sound,-8.0,1.45)
+		sound(impact_sound,-17.0,1.25)
+
+func draw_discoveries() -> void:
+	for secret in secrets:
+		var w: Dictionary=walls[secret.wall]
+		var r: Rect2=w.rect
+		var chamber: Rect2=secret.chamber
+		draw_rect(chamber,Color(0.10,0.16,0.20,0.30))
+		if w.alive:
+			if secret.kind=="floor":
+				var p: Vector2=r.get_center()
+				draw_polyline(PackedVector2Array([p+Vector2(-42,-17),p+Vector2(-12,-3),p+Vector2(-22,9),p+Vector2(9,17)]),Color("312e2d"),4)
+				draw_line(p+Vector2(-12,-3),p+Vector2(32,-17),Color("b79d78"),3)
+			else:
+				for y in range(int(r.position.y)+8,int(r.end.y)-6,21):
+					draw_line(Vector2(r.position.x+4,y),Vector2(r.end.x-4,y+6),Color("f6b46e"),4)
+				draw_line(r.position+Vector2(3,3),Vector2(r.position.x+3,r.end.y-3),Color("ffe1a2"),2)
+		elif not discovered.has(secret.id):
+			var p: Vector2=secret.point
+			var glow: float=0.5+0.2*sin(time*4.5)
+			draw_circle(p,29,Color(1.0,0.80,0.38,glow*0.28))
+			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),Color("ffda84"))
+			draw_line(p+Vector2(0,-17),p+Vector2(0,17),Color("fff3c8"),3)
+
+func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: bool=true) -> void:
+	var was_alive: bool=w.alive
+	super.break_wall(w,direction,force,kinetic_contact)
+	if not was_alive or w.alive: return
+	var at: Vector2=w.rect.get_center()
+	if w.get("laser_only",false):
+		burst(at,direction*85.0,Color("ffb16d"),8)
+		sound(zap_sound,-15.0,0.76)
+	for secret in secrets:
+		if is_same(w,walls[secret.wall]):
+			ring(at,95.0,Color("ffe19a"))
+			sound(impact_sound,-10.0,0.64)
+			break

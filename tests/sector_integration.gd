@@ -3,6 +3,7 @@ extends "res://tests/phase_integration.gd"
 # Full greybox traversal using the real controls and original combat helper.
 func run() -> void:
 	await verify_machine_rules()
+	await verify_discoveries()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -30,7 +31,7 @@ func run_expanded(instant: bool) -> void:
 		if game.death_timer<0.0:
 			var mode: String=game.ROOMS[game.room].mode
 			if game.room_done:
-				if mode=="machine" and game.room in [3,6] and game.pos.x<game.room_end(game.room)-650:
+				if mode=="machine" and game.room_id() in [3,6] and game.pos.x<game.room_end(game.room)-650:
 					machine_move(game,Vector2(game.room_end(game.room)-200,game.TRAVEL_Y))
 				elif mode=="machine" and game.pos.y<game.HALL_TOP+100:
 					machine_move(game,Vector2(game.pos.x,game.TRAVEL_Y))
@@ -247,8 +248,8 @@ func machine_route(game) -> void:
 
 func machine_fire(game,point: Vector2,laser_only: bool) -> void:
 	var spot: Vector2=point-Vector2(220,0)
-	if game.room==6:
-		var partition: float=game.room_start(6)+1900.0
+	if game.room_id()==6:
+		var partition: float=game.room_start(game.room_index(6))+1900.0
 		if point.x>partition+54 and spot.x<partition+160:
 			spot=point+Vector2(200,0)
 	if game.pos.distance_to(spot)>75.0:
@@ -297,7 +298,7 @@ func verify_machine_rules() -> void:
 			if valid: reachable[i]=true
 		machine_check(graph.size()>=5 and reachable.size()==graph.size(),"acyclic authored dependency graph room %d" % key)
 	machine_check(count==69,"69 authored components")
-	game.enter_room(3)
+	game.enter_room(game.room_index(3))
 	var first=m.actor(0)
 	machine_check(first!=null and m.actor(1)==null,"dependent axles cannot activate before transmission")
 	var hp: float=first.hp
@@ -324,7 +325,7 @@ func verify_machine_rules() -> void:
 	m.tick(0.25)
 	machine_check(m.nodes[1].angle>0.0 and not m.nodes[1].done,"angular travel accumulates over time")
 	machine_check(game.walls[m.torque_shutter].alive,"output gate stays physically shut until transmission finishes")
-	game.enter_room(6)
+	game.enter_room(game.room_index(6))
 	var cut: Dictionary=m.nodes[0]
 	var bridge: Dictionary=m.nodes[1]
 	machine_check(not m.ready(bridge) and not bridge.seated,"isolated circuit cannot energize before thermal cover opens")
@@ -341,7 +342,7 @@ func verify_machine_rules() -> void:
 	m.tick(DT)
 	machine_check(not m.bridge_connected(bridge) and not bridge.seated,"moving conductor physically breaks electrical continuity")
 	machine_check(game.combat_stage_active(),"induction room has live combat AI alongside machine components")
-	game.enter_room(11)
+	game.enter_room(game.room_index(11))
 	m.resolve(m.nodes[0])
 	m.tick(DT)
 	m.resolve(m.nodes[1])
@@ -354,7 +355,7 @@ func verify_machine_rules() -> void:
 	var stable: int=m.progress()
 	m.tick(11.0)
 	machine_check(m.progress()==stable and m.nodes[1].retired and m.nodes[2].retired,"consumed capacitor does not regress permanent progress")
-	game.enter_room(9)
+	game.enter_room(game.room_index(9))
 	var suspended: Dictionary=game.walls[m.nodes[1].load]
 	machine_check(suspended.alive and suspended.fixed and not suspended.flying,"suspended load exists before cutting support")
 	m.resolve(m.nodes[0])
@@ -363,7 +364,7 @@ func verify_machine_rules() -> void:
 	machine_check(falling!=null and not game.combat_accepts(falling,"smash") and game.combat_accepts(falling,"throw"),"fall receiver rejects wrong damage channel before physical feedback")
 	machine_check(suspended.movable and suspended.flying and not suspended.fixed,"cut support releases real recoverable payload")
 	machine_check(absf(suspended.rect.get_center().x-falling.pos.x)>200.0,"unattended vertical drop misses receiver")
-	game.enter_room(14)
+	game.enter_room(game.room_index(14))
 	var weight: Dictionary=m.nodes[0]
 	var w: Dictionary=game.walls[weight.load]
 	w.rect=Rect2(m.socket(weight)-Vector2(27,24),Vector2(54,48))
@@ -375,7 +376,47 @@ func verify_machine_rules() -> void:
 	m.tick(DT)
 	machine_check(weight.done and weight.seated and not m.nodes[2].done,"seated mass closes only its own branch")
 	game.restore_checkpoint()
-	machine_check(game.room==14 and not game.machinery.nodes[0].done,"checkpoint restores machine state, not stale solved flags")
+	machine_check(game.room_id()==14 and not game.machinery.nodes[0].done,"checkpoint restores machine state, not stale solved flags")
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
+	await create_timer(0.15).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
+
+func verify_discoveries() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	machine_check(game.room_index(7)<game.room_index(4) and game.room_index(10)<game.room_index(6) and game.room_index(13)<game.room_index(9),"single-power introductions precede combinations")
+	machine_check(game.secrets.size()==2 and game.discovered.is_empty(),"two optional discoveries start concealed")
+	var floor_secret: Dictionary=game.secrets[0]
+	var thermal: Dictionary=game.secrets[1]
+	var w: Dictionary=game.walls[floor_secret.wall]
+	var door: Dictionary=game.walls[thermal.wall]
+	machine_check(w.alive and door.alive and door.laser_only,"secret entrances are real breakable geometry")
+	game.break_wall(door,Vector2.RIGHT,4500,true)
+	machine_check(door.alive,"thermal secret rejects kinetic destruction")
+	game.break_wall(w,Vector2.DOWN,4500,true)
+	machine_check(not w.alive,"floor secret can be broken by kinetic contact")
+	game.pos=floor_secret.point
+	game.update_discoveries(DT)
+	machine_check(game.discovered.has(floor_secret.id),"physical contact collects opened secret")
+	game.restore_checkpoint()
+	machine_check(game.discovered.has(floor_secret.id) and not game.walls[floor_secret.wall].alive,"discovery persists across checkpoint without respawn")
+	game.break_wall(game.walls[thermal.wall],Vector2.RIGHT,0,false)
+	game.pos=thermal.point
+	game.update_discoveries(DT)
+	machine_check(game.discovered.size()==2,"laser-opened niche permits second discovery")
+	game.enter_room(game.room_index(19))
+	machine_check(not game.security_released(),"security gate linked to actual defenders")
+	var optional: int=0
+	for e in game.enemies:
+		if game.security_actor(e): e.alive=false
+		else: optional+=1
+	machine_check(game.security_released() and optional>0,"access can open without exterminating unrelated enemies")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout

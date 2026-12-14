@@ -343,7 +343,7 @@ func start_boss() -> void:
 	boss_supply_wait = 0.0
 	boss_lane_flash = 0.0
 	save_checkpoint()
-	announce("COLOSSO - "+BOSS_HINTS[0])
+	announce("COLOSSO")
 
 func advance_stage(dt: float) -> void:
 	match stage:
@@ -537,7 +537,7 @@ func hurt(e, amount: float, impulse: Vector2 = Vector2.ZERO, from_laser: bool = 
 		ring(e.pos,e.radius+65.0,GOLD)
 		burst(e.pos,Vector2.UP*240.0,GOLD,24)
 		sound(impact_sound,-5.0,0.58)
-		announce("COLOSSO - "+BOSS_HINTS[e.boss_layer])
+		announce("DEFESA ROMPIDA")
 		if e.boss_layer==2: boss_supply_wait=0.0
 
 func boss_supply_index() -> int:
