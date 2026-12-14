@@ -77,6 +77,7 @@ var flood_height: float = 0.0
 var flood_active: bool = false
 var boss_won: bool = false
 var record_read: bool = false
+var progress_saved: bool = false
 var story_text: String = ""
 var story_left: float = 0.0
 var actor_counter: int = 0
@@ -350,6 +351,7 @@ func reset() -> void:
 	flood_active=false
 	boss_won=false
 	record_read=false
+	progress_saved=false
 	story_left=0.0
 	actor_counter=0
 	pos=Vector2(850.0,terrain_y(850.0)-930.0)
@@ -1026,26 +1028,38 @@ func advance_stage(dt: float) -> void:
 	if act>max_act:
 		max_act=act
 		save_checkpoint()
-	if boss_won and pos.x>=667900.0 and not record_read:
+	if boss_won and pos.distance_to(point(669650.0))<200.0 and not record_read:
 		record_read=true
 		say("Charlie: Mas eu nem tinha nascido...",5.0)
 		operations["ending"]={"time":7.0}
+		save_checkpoint()
 	if operations.has("ending"):
 		var op: Dictionary=operations["ending"]
 		op.time=float(op.time)-dt
 		if float(op.time)<=3.5 and float(op.time)>3.5-dt:
 			say("Transferencia concluida. Contencao malsucedida. Coordenadas: 02.",4.0)
-	if record_read and pos.x>=673700.0 and float(operations.get("ending",{"time":0.0}).time)<=0.0:
+	if record_read and pos.distance_to(exit_marker())<650.0:
 		finished=true
 		announce("FASE 02 | A INVESTIGACAO")
+		save_campaign_progress()
 	if chapter_music!=null and act!=ambient_track:
 		ambient_track=act
 		chapter_music.stream=score(act)
 		chapter_music.play()
 
+func save_campaign_progress() -> void:
+	if progress_saved: return
+	var cfg:=ConfigFile.new()
+	cfg.load("user://campaign_progress.cfg")
+	cfg.set_value("campaign","phase_01_completed",true)
+	cfg.set_value("campaign","unlocked_phase",2)
+	cfg.set_value("campaign","phase_01_secrets",known_secrets.keys())
+	cfg.set_value("campaign","phase_01_time_seconds",level_seconds)
+	progress_saved=cfg.save("user://campaign_progress.cfg")==OK
+
 func objective_text() -> String:
 	if finished: return "FASE 02 | A INVESTIGACAO"
-	if boss_won: return "LEIA O REGISTRO E ALCANCE A SUPERFICIE"
+	if boss_won: return "ALCANCE A SUPERFICIE" if record_read else "INVESTIGUE O TERMINAL DO COLOSSO"
 	if act==0: return "INVESTIGUE O RUIDO NA JANELA"
 	if act==1: return "SIGA A REDE DE VIGILANCIA"
 	if act==2: return "DESCUBRA A ORIGEM DAS MAQUINAS"
@@ -1063,6 +1077,7 @@ func objective_hint() -> String:
 	return ""
 
 func objective_target() -> Vector2:
+	if boss_won: return exit_marker() if record_read else point(669650.0)
 	if act==7 and not boss_won:
 		var b: Dictionary=boss_state.get("colossus",{})
 		if not b.is_empty(): return Vector2(b.last)
@@ -1071,7 +1086,7 @@ func objective_target() -> Vector2:
 	return point(674200.0)
 
 func exit_marker() -> Vector2:
-	return point(674200.0)
+	return point(674200.0,-450.0)
 
 func boss_cue() -> Dictionary:
 	return {}
@@ -1207,6 +1222,14 @@ func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	if act==7 and boss_won:
+		var terminal: Vector2=point(669650.0)
+		if render_world_bounds().grow(200).has_point(terminal):
+			draw_rect(Rect2(terminal-Vector2(150,110),Vector2(300,220)),Color("223641"))
+			draw_rect(Rect2(terminal-Vector2(135,95),Vector2(270,190)),Color("8db5ad"),false,5)
+			draw_string(ThemeDB.fallback_font,terminal+Vector2(-110,-30),"CHARLIE / 07",HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color("ddeae1"))
+			draw_string(ThemeDB.fallback_font,terminal+Vector2(-110,10),"DATA: ANTES DO NASCIMENTO",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("ddeae1"))
+			draw_string(ThemeDB.fallback_font,terminal+Vector2(-110,45),"DESTINO: INSTALACAO 02",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("ddeae1"))
 	if operations.has("trail") and float(operations["trail"].left)>0.0:
 		var p: Vector2=operations["trail"].p
 		if render_world_bounds().grow(400.0).has_point(p):
