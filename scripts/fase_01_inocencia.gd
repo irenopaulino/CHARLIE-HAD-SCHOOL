@@ -9,10 +9,10 @@ const BOUNDS = [0,33750,101250,202500,303750,405000,506250,607500,675000]
 const NAMES = ["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
 const CUES = [
 	[600,"home","O quarto de Charlie"],
-	[5700,"watch","Um ruido metalico na janela"],
-	[11900,"exit_home","A maquina fugiu"],
-	[18900,"flight","Siga a maquina"],
-	[29800,"trail","Ela esta indo para o bairro"],
+	[1150,"watch","Um ruido metalico na janela"],
+	[1800,"exit_home","A maquina fugiu"],
+	[4300,"flight","Siga a maquina"],
+	[9000,"trail","Ela esta indo para o bairro"],
 	[37000,"street","Algo se move entre as casas"],
 	[48700,"network","Tres vigias estao trocando sinais"],
 	[61000,"recover","Uma unidade veio recuperar os vigias"],
@@ -49,6 +49,51 @@ const CUES = [
 	[653000,"transform","A estrutura esta se rompendo"],
 	[669000,"truth","O registro de Charlie"]
 ]
+# Intermediate operations authored between the principal story beats. Each
+# has an actor or physical process with a real objective and persistent outcome.
+const ROUTE_OPERATIONS = [
+	[13200,"survey","Um vigia examina as marcas deixadas por Charlie"],
+	[20800,"relay","Um aparelho tenta retransmitir a rota de Charlie"],
+	[28000,"survey","A vigilancia se estende para alem da casa"],
+	[41000,"relay","Os vigias trocam dados entre os telhados"],
+	[53500,"recovery","Uma unidade avariada esta sendo retirada"],
+	[67500,"convoy","Um transporte leva os registros do bairro"],
+	[86000,"intercept","Uma escolta fecha a rota do transporte"],
+	[98700,"relay","O ultimo vigia envia o sinal para a floresta"],
+	[112000,"survey","Uma maquina se esconde sob a copa"],
+	[119500,"recovery","Um rastreador avariado atrai a manutencao"],
+	[136000,"intercept","Interceptadores saem das arvores"],
+	[157000,"fall","A sustentacao de uma carga ficou exposta"],
+	[164000,"convoy","Uma carga passa entre as rochas"],
+	[182000,"relay","A sentinela recebe dados de reconhecimento"],
+	[198000,"intercept","A defesa da ferrovia procura Charlie"],
+	[214000,"rail","A escolta segue o trem em movimento"],
+	[234000,"rail","O transporte libera unidades de protecao"],
+	[254000,"fall","Uma carga suspensa ameaca a passagem"],
+	[278000,"rail","A escolta tenta manter Charlie longe dos vagoes"],
+	[298000,"convoy","A carga segue para a entrada da fabrica"],
+	[317000,"assembly","Unidades de producao levam pecas para montagem"],
+	[324000,"recovery","Um tecnico tenta restaurar uma unidade avariada"],
+	[340000,"convoy","Um modulo energetico cruza a fabrica"],
+	[361000,"fall","Uma plataforma carregada perdeu estabilidade"],
+	[385000,"assembly","Uma linha auxiliar ainda fabrica unidades"],
+	[401000,"intercept","A seguranca procura bloquear a descida"],
+	[419000,"survey","Maquinas antigas ainda patrulham os dutos"],
+	[441000,"recovery","Um tecnico tenta recuperar uma unidade antiga"],
+	[465000,"fall","Uma estrutura hidraulica esta cedendo"],
+	[483000,"capture","Um par de captura se posiciona nos dutos"],
+	[501000,"relay","O complexo recebe o alerta de invasao"],
+	[519000,"survey","Uma unidade guarda os arquivos de vigilancia"],
+	[542000,"convoy","Equipamentos de registro estao sendo retirados"],
+	[564000,"capture","Unidades de contencao coordenam a interceptacao"],
+	[583000,"recovery","O apoio tenta reparar a defesa do complexo"],
+	[604000,"capture","A ultima defesa protege a torre"],
+	[619000,"fall","A estrutura vibra com a movimentacao do Colosso"],
+	[636000,"intercept","Unidades auxiliares defendem o Colosso"],
+	[647000,"fall","Uma estrutura cede durante o confronto"],
+	[661000,"capture","A ultima unidade tenta proteger os registros"]
+]
+const PHYSICAL_BEATS = [12,13,15,16,17,18,19,20,22,23,24,25,27,28,30,31,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
 var product_ready: bool = false
@@ -153,16 +198,15 @@ func make_chunk(c: int) -> void:
 		0:
 			if c==0:
 				var y: float=terrain_y(1800.0)
-				add_geo(a,Rect2(250,y-1450,3850,130),2)
-				add_geo(a,Rect2(250,y-1320,100,1320),1)
-				add_geo(a,Rect2(4050,y-1320,90,340),1)
-				add_geo(a,Rect2(4050,y-620,90,620),1)
-				add_geo(a,Rect2(1700,y-710,2350,85),1)
-				add_geo(a,Rect2(1600,y-1320,90,410),1)
-				add_geo(a,Rect2(520,y-620,320,90),1,false,true)
-				add_geo(a,Rect2(830,y-180,75,70),0,false,true)
-				add_geo(a,Rect2(2450,y-170,110,130),0,false,true)
-				add_geo(a,Rect2(3200,y-1060,160,95),1,false,true)
+				add_geo(a,Rect2(250,y-1210,1050,100),2)
+				add_geo(a,Rect2(250,y-1110,75,1110),1)
+				add_geo(a,Rect2(1240,y-1110,65,110),1)
+				add_geo(a,Rect2(1240,y-750,65,460),1)
+				add_geo(a,Rect2(350,y-550,630,65),1)
+				add_geo(a,Rect2(440,y-635,190,75),1,false,true)
+				add_geo(a,Rect2(690,y-995,80,65),0,false,true)
+				add_geo(a,Rect2(940,y-820,75,70),0,false,true)
+				add_geo(a,Rect2(1000,y-160,110,130),0,false,true)
 			else:
 				var y: float=terrain_y(x+1900)
 				add_geo(a,Rect2(x+1500,y-760,80,760),1)
@@ -343,7 +387,7 @@ func reset() -> void:
 	boss_state.clear()
 	train_parts.clear()
 	watch_phase=0
-	watch_route.assign([point(6500.0,-300.0),point(12500.0,-900.0),point(19500.0,-400.0),point(29500.0,-750.0),point(35300.0,-200.0)])
+	watch_route.assign([point(2000.0,-650.0),point(4300.0,-300.0),point(9000.0,-400.0),point(19500.0,-400.0),point(29500.0,-750.0),point(35300.0,-200.0)])
 	train_x=207800.0
 	train_started=false
 	alert_level=0
@@ -358,11 +402,11 @@ func reset() -> void:
 	progress_saved=false
 	story_left=0.0
 	actor_counter=0
-	pos=Vector2(850.0,terrain_y(850.0)-930.0)
+	pos=Vector2(870.0,terrain_y(870.0)-880.0)
 	stream(0)
 	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
 	product_ready=true
-	add_actor(Vector2(4350.0,terrain_y(4350.0)-800.0),3,"watcher",65,23,36000.0)
+	add_actor(Vector2(1380.0,terrain_y(1380.0)-875.0),3,"watcher",65,23,36000.0)
 	say("CHARLIE HAD SCHOOL | A INOCENCIA",5.0)
 	save_checkpoint()
 
@@ -403,9 +447,16 @@ func add_actor(p: Vector2, kind: int, role: String, hp: float=0.0, r: float=0.0,
 	e.mass=maxf(e.mass,e.radius/20.0)
 	e.region=Rect2(Vector2(maxf(0.0,p.x-span),0.0),Vector2(minf(LENGTH,p.x+span)-maxf(0.0,p.x-span),FLOOR_Y))
 	if not spawn_clear(p,e.radius):
-		for k in range(12):
-			var q: Vector2=p+Vector2(float(k%3-1)*140.0,-float(k+1)*100.0)
-			if spawn_clear(q,e.radius): e.pos=q; break
+		var found: bool=false
+		for ring_index in range(1,7):
+			for k in range(12):
+				var q: Vector2=p+Vector2.from_angle(float(k)*TAU/12.0)*float(ring_index)*65.0
+				if q.x<0.0 or q.x>LENGTH or q.y<e.radius or q.y>FLOOR_Y-e.radius: continue
+				if spawn_clear(q,e.radius):
+					e.pos=q
+					found=true
+					break
+			if found: break
 	var c: int=chunk_index(e.pos.x)
 	if not chunk_actors.has(c): chunk_actors[c]=[]
 	chunk_actors[c].append(e)
@@ -428,13 +479,38 @@ func group_at(p: Vector2, label: String, count: int, spread: float=140.0) -> voi
 func event_at(i: int) -> Vector2:
 	return point(float(CUES[i][0])+650.0)
 
+func encounter_point(preferred: Vector2, radius: float=35.0) -> Vector2:
+	# Use the actual flight lane and the real screen bounds. In open air,
+	# meeting a machine is possible at any altitude, not just near the floor.
+	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size()).intersection(Rect2(cam,PRESENTATION_REF))
+	var low: Vector2=view.position+Vector2.ONE*(radius+30.0)
+	var high: Vector2=view.end-Vector2.ONE*(radius+30.0)
+	if high.x<low.x or high.y<low.y: return pos+Vector2(220,0)
+	var forward: float=-1.0 if vel.x< -80.0 else 1.0
+	var start: Vector2=(pos+Vector2(forward*340.0,0)).clamp(low,high)
+	if view.has_point(preferred) and preferred.distance_to(pos)>150.0 and spawn_clear(preferred,radius): return preferred
+	for dx in [0.0,-110.0,110.0,-220.0,220.0]:
+		for dy in [0.0,-105.0,105.0,-210.0,210.0]:
+			var q: Vector2=(start+Vector2(dx,dy)).clamp(low,high)
+			if q.distance_to(pos)>145.0 and spawn_clear(q,radius): return q
+	return start
+
+func beat_ready(i: int, before: Vector2) -> bool:
+	var x: float=float(CUES[i][0])
+	if i in PHYSICAL_BEATS:
+		var p: Vector2=event_at(i)
+		if i in [16,17,18] and train_started:
+			p=Vector2(train_x,train_y(train_x)-220.0)
+		return absf(p.x-pos.x)<1200.0 and absf(p.y-pos.y)<700.0
+	return absf(pos.x-x)<260.0 or (before.x<x and pos.x>=x)
+
 func activate(i: int) -> void:
 	if seen_events.has(i): return
 	seen_events[i]=true
 	var kind: String=str(CUES[i][1])
 	var p: Vector2=event_at(i)
-	if kind not in ["home","watch","exit_home","flight","street","canopy","trail","descent","archive","truth","triangulate","floodgate","hydraulic","power","chronology","assembly","press","slide","factory_failure","transform","train_start","train_fight","cargo","bridge","rail_boss","boss","wake"]:
-		p.y=clampf(pos.y,ceiling_y(p.x)+250.0,terrain_y(p.x)-200.0)
+	if not i in PHYSICAL_BEATS and kind not in ["home","watch","exit_home","flight","trail","truth"]:
+		p=encounter_point(p,65.0 if kind in ["spider","rail_boss","jailer"] else 35.0)
 	say(str(CUES[i][2]))
 	match kind:
 		"home":
@@ -442,9 +518,9 @@ func activate(i: int) -> void:
 		"exit_home","flight","trail":
 			operations["trail"]={"p":p,"left":12.0}
 		"street":
-			add_actor(p+Vector2(200,-350),3,"relay_street",70,22)
+			add_actor(encounter_point(p+Vector2(80,-80)),3,"relay_street",70,22)
 		"canopy":
-			add_actor(point(p.x+500.0,500.0),3,"old_forest",80,20)
+			add_actor(encounter_point(p+Vector2(80,100)),3,"old_forest",80,20)
 		"descent":
 			say("O elevador atravessa uma camada de rocha. Ha uma abertura lateral.",5.0)
 		"archive":
@@ -532,7 +608,7 @@ func activate(i: int) -> void:
 func start_train() -> void:
 	if train_started: return
 	train_started=true
-	train_x=maxf(207800.0,pos.x+900.0)
+	train_x=maxf(207800.0,pos.x+500.0)
 	for j in range(5):
 		var q: Vector2=Vector2(train_x-float(j)*620.0,train_y(train_x))
 		var w: Dictionary=wall(Rect2(q+Vector2(-280,-75),Vector2(560,75)),2,false,false,"train_floor_%d"%j)
@@ -599,7 +675,7 @@ func spawn_machine(id: String,p: Vector2,r: float,hp: float,parts: Array) -> voi
 	boss_state[id]=state
 
 func start_boss() -> void:
-	var p: Vector2=point(maxf(float(CUES[36][0])+650.0,pos.x+620.0),-180.0)
+	var p: Vector2=encounter_point(pos+Vector2(450,0),220.0)
 	var parts: Array=["arm_left","arm_right","drive","shield","core"]
 	if mechanisms.has("power") and mechanisms["power"].get("stable",false): parts.erase("shield")
 	if mechanisms.has("records") and mechanisms["records"].done: say("Os registros revelam a estrutura do Colosso.",4.0)
@@ -621,6 +697,14 @@ func static_environment_actor(e) -> bool:
 
 func enemy_profile(e) -> Dictionary:
 	var p: Dictionary=super.enemy_profile(e).duplicate()
+	if family(e,"route_survey") or family(e,"route_relay") or family(e,"route_cargo") or family(e,"route_tech") or family(e,"route_disabled"):
+		p.range=0.0
+		return p
+	if family(e,"route_intercept") or family(e,"route_capture"):
+		p.range=650.0
+		p.windup=0.65
+		p.recovery=2.2
+		return p
 	if family(e,"watcher") or family(e,"relay_") or family(e,"old_") or family(e,"maintenance") or family(e,"haul") or family(e,"worker") or family(e,"transport") or family(e,"recoverer"):
 		p.range=0.0
 	elif family(e,"captor"):
@@ -645,8 +729,30 @@ func nearest_role(e,role: String):
 	return target
 
 func enemy_motion_goal(e) -> Vector2:
+	if family(e,"route_"):
+		var route_key: String=route_key_for(e.role)
+		if operations.has(route_key):
+			var op: Dictionary=operations[route_key]
+			var q: Vector2=op.origin
+			var target=get_actor(str(op.get("primary","")))
+			if family(e,"route_survey") or family(e,"route_relay"):
+				return (q+Vector2(180.0+sin(time*1.5)*120.0,cos(time*1.2)*130.0)-e.pos).limit_length(520.0)
+			if family(e,"route_cargo"):
+				return (Vector2(q.x+3200.0,q.y+sin(time*1.2)*110.0)-e.pos).limit_length(1050.0)
+			if family(e,"route_disabled"): return Vector2.ZERO
+			if family(e,"route_tech"):
+				if target!=null:
+					if target.pos.distance_to(e.pos)<105.0: target.hp=minf(target.max_hp,target.hp+0.5)
+					return (target.pos-e.pos).limit_length(560.0)
+				return Vector2.ZERO
+			if family(e,"route_guard"):
+				if target!=null: return (target.pos+(pos-target.pos).normalized()*125.0-e.pos).limit_length(680.0)
+			if family(e,"route_intercept"):
+				return (pos+vel.limit_length(900.0)*0.32+Vector2.from_angle(time*2.0+e.phase)*120.0-e.pos).limit_length(1350.0)
+			if family(e,"route_capture"):
+				return (pos+Vector2(0,sin(e.phase+time)*150.0)-e.pos).limit_length(720.0)
 	if family(e,"watcher"):
-		if watch_phase==0 and pos.distance_to(e.pos)>1100.0: return Vector2.ZERO
+		if watch_phase==0 and pos.distance_to(e.pos)>390.0: return Vector2.ZERO
 		if watch_phase==0:
 			watch_phase=1
 			sound(zap_sound,-16.0,1.3)
@@ -693,7 +799,7 @@ func enemy_motion_goal(e) -> Vector2:
 	return super.enemy_motion_goal(e)
 
 func enemy_fire_profile(e, profile: Dictionary) -> void:
-	if family(e,"captor"):
+	if family(e,"captor") or family(e,"route_capture"):
 		if e.pos.distance_to(pos)<420.0 and not dash_travel_protected:
 			damage_player(10.0,"hazard",e.pos,pos)
 		ring(e.pos,420.0,BLUE)
@@ -711,6 +817,17 @@ func update_enemies(dt: float) -> void:
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
 	var was: bool=e.alive
 	super.hurt(e,amount,impulse,from_laser,source)
+	if was and not e.alive and family(e,"route_"):
+		var key: String=route_key_for(e.role)
+		if operations.has(key):
+			var op: Dictionary=operations[key]
+			if e.role==op.get("primary",""):
+				op.result="interrupted"
+				if op.kind=="relay": alert_level=maxi(0,alert_level-1)
+				if op.kind=="convoy" or op.kind=="assembly":
+					impact_area(e.pos,140.0,70.0,e)
+					if op.kind=="assembly": factory_produced=mini(6,factory_produced+1)
+				if op.kind=="recovery": say("A unidade avariada nao sera recuperada.",2.0)
 	if was and not e.alive and family(e,"machine_"):
 		var id: String=e.role.trim_prefix("machine_")
 		if boss_state.has(id):
@@ -975,6 +1092,116 @@ func update_records(m: Dictionary) -> void:
 					say("Ordem inconsistente. Observe chegada e ocupacao.")
 	m.contact=contact
 
+func route_key_for(role: String) -> String:
+	var bits: PackedStringArray=role.split("_")
+	return "route_"+bits[2] if bits.size()>=3 else ""
+
+func route_actor(q: Vector2, prefix: String, index: int, hp: float, radius: float=28.0, suffix: String=""):
+	var e=add_actor(encounter_point(q,radius),3,"route_"+prefix+"_%d"%index+suffix,hp,radius,5500.0)
+	e.attack=0.65+float(index%3)*0.25
+	return e
+
+func start_route_operation(i: int) -> void:
+	var key: String="route_%d"%i
+	if operations.has(key): return
+	var spec: Array=ROUTE_OPERATIONS[i]
+	var kind: String=str(spec[1])
+	if boss_won and float(spec[0])>607500.0:
+		operations[key]={"kind":kind,"origin":pos,"result":"abandoned","primary":"","clock":0.0}
+		return
+	var q: Vector2=encounter_point(pos+Vector2(350,0),45.0)
+	var op: Dictionary={"kind":kind,"origin":q,"result":"pending","primary":"","clock":0.0}
+	operations[key]=op
+	say(str(spec[2]),3.0)
+	sound(zap_sound,-21.0,1.3)
+	var a=null
+	match kind:
+		"survey":
+			a=route_actor(q,"survey",i,80,23)
+		"relay":
+			a=route_actor(q,"relay",i,110,30)
+			route_actor(q+Vector2(-160,-125),"guard",i,100,23,"_a")
+		"convoy","assembly":
+			a=route_actor(q,"cargo",i,280,65)
+			route_actor(q+Vector2(-160,-140),"guard",i,125,27,"_a")
+			route_actor(q+Vector2(160,140),"guard",i,125,27,"_b")
+		"recovery":
+			a=route_actor(q,"disabled",i,140,33)
+			a.hp=35.0
+			route_actor(q+Vector2(-190,-100),"tech",i,100,25)
+			route_actor(q+Vector2(120,120),"guard",i,125,27)
+		"intercept","rail":
+			a=route_actor(q,"intercept",i,160,29)
+			route_actor(q+Vector2(-155,-110),"intercept",i,120,23,"_a")
+		"capture":
+			a=route_actor(q,"capture",i,210,36)
+			route_actor(q+Vector2(140,-130),"guard",i,170,32)
+		"fall":
+			# Physical suspended load: cut the support early, or let the
+			# structural failure release it. The inherited throw physics owns it.
+			var load_point: Vector2=q+Vector2(0,-125)
+			var load: Dictionary=wall(Rect2(load_point-Vector2(105,35),Vector2(210,70)),2,false,true,key+"_load")
+			var support: Dictionary=wall(Rect2(load_point+Vector2(-18,-105),Vector2(36,70)),1,false,false,key+"_support")
+			if spawn_clear(load_point,115.0):
+				var ci: int=chunk_index(load_point.x)
+				make_chunk(ci)
+				chunk_walls[ci].append(load)
+				chunk_walls[ci].append(support)
+				marks[load.uid]=load
+				marks[support.uid]=support
+				if loaded.has(ci):
+					walls.append(load)
+					walls.append(support)
+				op["load"]=load.uid
+				op["support"]=support.uid
+			a=route_actor(q+Vector2(0,100),"guard",i,160,34)
+	if a!=null: op.primary=a.role
+	ring(q,80.0,Color("d4b77f"))
+
+func update_route_operations(dt: float) -> void:
+	for key in operations:
+		if not str(key).begins_with("route_"): continue
+		var op: Dictionary=operations[key]
+		if op.result!="pending": continue
+		var q: Vector2=op.origin
+		if absf(q.x-pos.x)>4400.0: continue
+		op.clock=float(op.clock)+dt
+		var a=get_actor(str(op.primary))
+		match str(op.kind):
+			"relay":
+				if a!=null and float(op.clock)>4.5:
+					op.result="transmitted"
+					alert_level=mini(8,alert_level+1)
+					ring(a.pos,130.0,BLUE)
+					say("O sinal chegou a proxima defesa.",2.0)
+			"convoy","assembly":
+				if a!=null and a.pos.x>q.x+2800.0:
+					op.result="delivered"
+					a.alive=false
+					alert_level=mini(8,alert_level+1)
+			"recovery":
+				if a!=null and a.hp>=a.max_hp*0.95:
+					op.result="repaired"
+					a.role="recovered_%s"%str(key)
+					say("A unidade foi reparada e voltou a operar.",2.0)
+			"survey":
+				if a!=null and float(op.clock)>5.0:
+					op.result="observed"
+					ring(a.pos,130.0,BLUE)
+			"fall":
+				if op.has("load") and mark_alive(str(op.load)):
+					if float(op.clock)>2.0 or not mark_alive(str(op.support)):
+						var w: Dictionary=marks[op.load]
+						if mark_alive(str(op.support)): break_wall(marks[op.support],Vector2.DOWN,750.0,false)
+						w.flying=true
+						w.vel=Vector2.DOWN*350.0
+						op.result="released"
+						ring(w.rect.get_center(),85.0,GOLD)
+				elif not op.has("load"):
+					op.result="unavailable"
+			_:
+				pass
+
 func update_story(dt: float) -> void:
 	story_left=maxf(0.0,story_left-dt)
 	if operations.has("trail"):
@@ -1032,9 +1259,14 @@ func advance_stage(dt: float) -> void:
 	act=zone(pos.x)
 	stream(chunk_index(pos.x))
 	for i in range(CUES.size()):
-		var x: float=float(CUES[i][0])
-		if not seen_events.has(i) and (absf(pos.x-x)<1550.0 or (player_before_tick.x<x and pos.x>=x)):
+		if not seen_events.has(i) and beat_ready(i,player_before_tick):
 			activate(i)
+	# Route operations are triggered in the player's actual travel lane.
+	for i in range(ROUTE_OPERATIONS.size()):
+		var x: float=float(ROUTE_OPERATIONS[i][0])
+		if not operations.has("route_%d"%i) and (absf(pos.x-x)<260.0 or (player_before_tick.x<x and pos.x>=x)):
+			start_route_operation(i)
+	update_route_operations(dt)
 	update_mechanisms(dt)
 	update_machines(dt)
 	update_story(dt)
@@ -1090,12 +1322,16 @@ func objective_hint() -> String:
 	return ""
 
 func objective_target() -> Vector2:
+	if act==0:
+		var watcher=get_actor("watcher")
+		if watcher!=null and watcher.pos.x>pos.x-400.0 and absf(watcher.pos.x-pos.x)<4500.0: return watcher.pos
+	if act==3 and train_started and absf(train_x-pos.x)<8500.0: return Vector2(train_x,train_y(train_x)-220.0)
 	if boss_won: return exit_marker() if record_read else point(669650.0)
 	if act==7 and not boss_won:
 		var b: Dictionary=boss_state.get("colossus",{})
 		if not b.is_empty(): return Vector2(b.last)
 	for i in range(CUES.size()):
-		if not seen_events.has(i) and float(CUES[i][0])>=pos.x: return point(float(CUES[i][0]))
+		if not seen_events.has(i) and float(CUES[i][0])>=pos.x-900.0: return event_at(i)
 	return point(674200.0)
 
 func exit_marker() -> Vector2:
@@ -1234,6 +1470,16 @@ func draw_enemy(e) -> void:
 			draw_circle(p,r*0.4,Color("e4a472"))
 		return
 	super.draw_enemy(e)
+	if family(e,"route_relay") or family(e,"route_survey"):
+		draw_arc(e.pos,70.0+sin(time*6.0)*15.0,0,TAU,32,Color(0.48,0.83,0.92,0.6),3)
+	elif family(e,"route_cargo"):
+		draw_rect(Rect2(e.pos+Vector2(-42,24),Vector2(84,48)),Color("b69e76"))
+	elif family(e,"route_tech"):
+		var key: String=route_key_for(e.role)
+		if operations.has(key):
+			var target=get_actor(str(operations[key].primary))
+			if target!=null and target.pos.distance_to(e.pos)<160.0:
+				draw_line(e.pos,target.pos,Color("9ad9be"),5)
 
 func _draw() -> void:
 	super._draw()
@@ -1252,15 +1498,29 @@ func _draw() -> void:
 		if render_world_bounds().grow(400.0).has_point(p):
 			for j in range(3): draw_line(p+Vector2(-160+j*95,-20),p+Vector2(-100+j*95,0),Color("e9c57d"),4)
 	if act==0 and pos.x<4000.0:
-		var p: Vector2=Vector2(1200,terrain_y(1200)-1200)
+		var p: Vector2=Vector2(405,terrain_y(405)-1075)
 		draw_rect(Rect2(p,Vector2(220,150)),Color("27323b"))
 		draw_rect(Rect2(p+Vector2(12,12),Vector2(196,126)),Color("91a4b0"))
 		draw_string(ThemeDB.fallback_font,p+Vector2(0,-20),"QUARTO DE CHARLIE",HORIZONTAL_ALIGNMENT_LEFT,-1,24)
+		var window: Vector2=Vector2(1240,terrain_y(1240)-1000)
+		draw_rect(Rect2(window,Vector2(65,250)),Color("a4c6d4"),false,5)
+		for j in range(3): draw_line(window+Vector2(0,83*j),window+Vector2(65,83*j),Color("6f8f9f"),3)
 	for i in range(SECRET_X.size()):
 		if known_secrets.has(i): continue
 		var p: Vector2=point(float(SECRET_X[i]),-500.0 if i!=0 else -360.0)
 		if render_world_bounds().has_point(p): draw_circle(p,14,Color("e6c888"))
 	draw_set_transform(Vector2.ZERO)
+	if not finished:
+		var target: Vector2=objective_target()
+		var screen_target: Vector2=sd_world_to_screen(target)
+		var size: Vector2=screen_size()
+		var safe: Rect2=Rect2(Vector2(35,155),Vector2(maxf(1.0,size.x-70),maxf(1.0,size.y-300)))
+		if not safe.has_point(screen_target):
+			var at: Vector2=screen_target.clamp(safe.position,safe.end)
+			var direction: Vector2=(screen_target-at).normalized()
+			draw_line(at-direction*15.0,at+direction*8.0,Color("e4c88e"),3)
+			draw_circle(at,5,Color("e4c88e"))
+			draw_string(ThemeDB.fallback_font,at+Vector2(-36,-12),"%d u"%roundi(pos.distance_to(target)),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("e4c88e"))
 	if story_left>0.0 and not finished:
 		var s: Vector2=screen_size()
 		draw_rect(Rect2(s.x*0.15,s.y*0.69,s.x*0.70,43),Color(0.03,0.06,0.09,0.80))
