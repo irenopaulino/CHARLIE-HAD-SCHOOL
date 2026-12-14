@@ -1,6 +1,7 @@
-extends "res://scripts/runtime/world_runtime.gd"
+extends "res://scripts/fase_01_expandida.gd"
 
-# Authored production campaign; owns its geometry, events and progression.
+# HISTORICAL REGRESSION FIXTURE ONLY. Never instantiate from the active campaign.
+# Original campaign and P1 remain unchanged for comparison.
 const WIDTH: float=18000.0
 const TOP: float=300.0
 const DOCK:=Vector2(2800,1450)
@@ -137,7 +138,7 @@ func reset() -> void:
 	exterior_started=false
 	escape_damage_wait=0.0
 	super.reset()
-	# Runtime reset does not construct a level; this script owns the world.
+	# Retain original simulation/FX objects, not the room layout.
 	walls.clear()
 	enemies.clear()
 	bullets.clear()
@@ -145,6 +146,11 @@ func reset() -> void:
 	relays.clear()
 	secrets.clear()
 	discovered.clear()
+	discovery_circuits.clear()
+	demolition_chain.clear()
+	security_cores.clear()
+	room=0
+	room_done=false
 	stage=1
 	world_size=Vector2(WIDTH,2400)
 	world_floor=LEVEL_FLOOR
@@ -187,7 +193,7 @@ func reset() -> void:
 	add_wall(Rect2(5000,1250,220,84),2)
 	demolition_load=walls.size()-1
 	walls[demolition_load].fixed=true
-	secrets.append({"id":"industrial_archive","wall":demolition_panel,"point":Vector2(5090,2075),"kind":"floor","chamber":Rect2(4960,1978,260,222)})
+	secrets.append({"id":"industrial_archive","room":0,"wall":demolition_panel,"point":Vector2(5090,2075),"kind":"floor","chamber":Rect2(4960,1978,260,222)})
 	# A real suspended load: cutting/breaking the support releases it.
 	add_wall(Rect2(4850,TOP,45,420),1)
 	support_id=walls.size()-1
@@ -205,7 +211,7 @@ func reset() -> void:
 	structure(Rect2(7370,1900,50,300))
 	structure(Rect2(7630,1900,50,300))
 	add_wall(Rect2(7420,1900,210,38),1)
-	secrets.append({"id":"siege_archive","wall":walls.size()-1,"point":Vector2(7525,2060),"kind":"floor","chamber":Rect2(7420,1938,210,262)})
+	secrets.append({"id":"siege_archive","room":0,"wall":walls.size()-1,"point":Vector2(7525,2060),"kind":"floor","chamber":Rect2(7420,1938,210,262)})
 	# Optional investigation: three service tunnels, one open eastbound route.
 	# Signs on the west approach and a second maintenance notice provide clues.
 	structure(Rect2(7300,460,430,28))
@@ -213,7 +219,7 @@ func reset() -> void:
 	structure(Rect2(7300,800,430,28))
 	structure(Rect2(7730,TOP,65,160))
 	structure(Rect2(7730,663,65,137))
-	secrets.append({"id":"maintenance_map","wall":-1,"point":Vector2(7685,555),"kind":"flight","chamber":Rect2(7400,488,330,147)})
+	secrets.append({"id":"maintenance_map","room":0,"wall":-1,"point":Vector2(7685,555),"kind":"flight","chamber":Rect2(7400,488,330,147)})
 	# Two distinct routes beyond the battery. The maintenance route bypasses
 	# the active artillery shutter only if the player finds the archive.
 	gate("battery_lower",Rect2(8310,830,60,LEVEL_FLOOR-830),true)
