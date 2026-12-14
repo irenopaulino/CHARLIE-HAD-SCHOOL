@@ -8,7 +8,7 @@ const CHUNK_COUNT: int = 120
 const BOUNDS = [0,33750,101250,202500,303750,405000,506250,607500,675000]
 const NAMES = ["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
 const CUES = [
-	[600,"home","O quarto de Charlie"],
+	[870,"home","O quarto de Charlie"],
 	[1150,"watch","Um ruido metalico na janela"],
 	[1800,"exit_home","A maquina fugiu"],
 	[4300,"flight","Siga a maquina"],
@@ -472,8 +472,11 @@ func family(e, name: String) -> bool:
 	return e.role.begins_with(name)
 
 func group_at(p: Vector2, label: String, count: int, spread: float=140.0) -> void:
+	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size())
 	for j in range(count):
 		var q: Vector2=p+Vector2(float(j%3-1)*spread,float(floori(float(j)/3.0))*spread-100.0)
+		if view.grow(180.0).has_point(p) and not label.begins_with("train_") and not label.begins_with("cargo_"):
+			q=encounter_point(q,30.0)
 		add_actor(q,3 if j%2==0 else 0,label+"_%d"%j)
 
 func event_at(i: int) -> Vector2:
@@ -488,20 +491,29 @@ func encounter_point(preferred: Vector2, radius: float=35.0) -> Vector2:
 	if high.x<low.x or high.y<low.y: return pos+Vector2(220,0)
 	var forward: float=-1.0 if vel.x< -80.0 else 1.0
 	var start: Vector2=(pos+Vector2(forward*340.0,0)).clamp(low,high)
-	if view.has_point(preferred) and preferred.distance_to(pos)>150.0 and spawn_clear(preferred,radius): return preferred
+	if view.grow(-radius-22.0).has_point(preferred) and preferred.distance_to(pos)>150.0 and encounter_clear(preferred,radius): return preferred
 	for dx in [0.0,-110.0,110.0,-220.0,220.0]:
 		for dy in [0.0,-105.0,105.0,-210.0,210.0]:
 			var q: Vector2=(start+Vector2(dx,dy)).clamp(low,high)
-			if q.distance_to(pos)>145.0 and spawn_clear(q,radius): return q
+			if q.distance_to(pos)>145.0 and encounter_clear(q,radius): return q
 	return start
+
+func encounter_clear(p: Vector2,radius: float) -> bool:
+	if not spawn_clear(p,radius): return false
+	for e in enemies:
+		if e.alive and p.distance_to(e.pos)<radius+e.radius+18.0: return false
+	return true
 
 func beat_ready(i: int, before: Vector2) -> bool:
 	var x: float=float(CUES[i][0])
 	if i in PHYSICAL_BEATS:
 		var p: Vector2=event_at(i)
-		if i in [16,17,18] and train_started:
+		if i in [16,17,18]:
+			if not train_started or train_x<x-900.0: return false
 			p=Vector2(train_x,train_y(train_x)-220.0)
-		return absf(p.x-pos.x)<1200.0 and absf(p.y-pos.y)<700.0
+		if i==39 and not boss_won: return false
+		var view: Rect2=Rect2(presentation_origin(),presentation_visible_size()).grow(220.0)
+		return view.has_point(p) and pos.distance_to(p)<950.0
 	return absf(pos.x-x)<260.0 or (before.x<x and pos.x>=x)
 
 func activate(i: int) -> void:
@@ -509,7 +521,7 @@ func activate(i: int) -> void:
 	seen_events[i]=true
 	var kind: String=str(CUES[i][1])
 	var p: Vector2=event_at(i)
-	if not i in PHYSICAL_BEATS and kind not in ["home","watch","exit_home","flight","trail","truth"]:
+	if i not in PHYSICAL_BEATS and kind not in ["home","watch","exit_home","flight","trail","truth"]:
 		p=encounter_point(p,65.0 if kind in ["spider","rail_boss","jailer"] else 35.0)
 	say(str(CUES[i][2]))
 	match kind:
@@ -1325,7 +1337,7 @@ func objective_target() -> Vector2:
 	if act==0:
 		var watcher=get_actor("watcher")
 		if watcher!=null and watcher.pos.x>pos.x-400.0 and absf(watcher.pos.x-pos.x)<4500.0: return watcher.pos
-	if act==3 and train_started and absf(train_x-pos.x)<8500.0: return Vector2(train_x,train_y(train_x)-220.0)
+	if act==3 and train_started and absf(train_x-pos.x)<8500.0 and not seen_events.has(19): return Vector2(train_x,train_y(train_x)-220.0)
 	if boss_won: return exit_marker() if record_read else point(669650.0)
 	if act==7 and not boss_won:
 		var b: Dictionary=boss_state.get("colossus",{})
