@@ -1873,7 +1873,8 @@ func draw_juice_event(event: Dictionary) -> void:
 			var axis: Vector2=d.rotated(spread)
 			var a: Vector2=p+axis*r*(0.18+u*0.82)
 			var tail: Vector2=a-axis*(10+23*fade)
-			draw_colored_polygon(PackedVector2Array([a,tail+axis.orthogonal()*4*fade,tail-axis.orthogonal()*4*fade]),c)
+			var wedge: PackedVector2Array=juice_wedge(a,tail,axis,fade)
+			if not wedge.is_empty(): draw_colored_polygon(wedge,c)
 		draw_arc(p,r*(0.16+u*0.95),d.angle()-1.15,d.angle()+1.15,24,c,2+2*fade)
 	if tier>=2:
 		var wave: Color=c
@@ -2071,3 +2072,12 @@ func draw_battery() -> void:
 			draw_line(p,p+battery_aim*185,Color(1,0.65,0.37,0.65),4)
 		elif not powered:
 			draw_line(p-Vector2(13,13),p+Vector2(13,13),Color("8fb5a5"),3)
+
+# Tiny wedges at the end of the fade can collapse to collinear vertices
+# at large world coordinates. Stop drawing below a visible half-width.
+func juice_wedge(tip: Vector2,tail: Vector2,axis: Vector2,fade: float) -> PackedVector2Array:
+	if fade<0.10 or axis.length_squared()<0.001: return PackedVector2Array()
+	var offset: Vector2=axis.orthogonal()*4.0*fade
+	var points:=PackedVector2Array([tip,tail+offset,tail-offset])
+	if absf((points[1]-points[0]).cross(points[2]-points[0]))<1.0: return PackedVector2Array()
+	return points

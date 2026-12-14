@@ -841,6 +841,9 @@ func verify_final_polish() -> void:
 					rejected+=1
 					if game.player_wall_hit(start,motion,r).x<=1.0: false_negative+=1
 	machine_check(false_negative==0 and rejected>1000,"conservative broad phase discards distant geometry without losing swept hits")
+	var far_point:=Vector2(game.world_size.x-200,1900)
+	machine_check(game.juice_wedge(far_point,far_point-Vector2(12,0),Vector2.RIGHT,0.001).is_empty(),"invisible subpixel wedges never reach triangulation")
+	machine_check(game.juice_wedge(far_point,far_point-Vector2(20,0),Vector2.RIGHT,0.5).size()==3,"visible distant wedges retain valid geometry")
 	var view: Rect2=game.render_world_bounds()
 	machine_check(view.size.x<game.world_size.x*0.1 and view.has_point(game.pos),"render bounds are local and include player")
 	game.enter_room(game.room_index(1))
