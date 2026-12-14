@@ -1,7 +1,7 @@
 name: Godot 4.5 smoke tests
 on:
   push:
-    branches: [main, test]
+    branches: [main, test, game-development]
   workflow_dispatch:
   workflow_call:
 permissions:
@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          for test in smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke opening_integration product_integration adventure_integration inocencia_integration inocencia_presence; do
+          for test in smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke opening_integration product_integration adventure_integration inocencia_integration inocencia_presence inocencia_field_content; do
             timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"
             if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then exit 1; fi
           done
