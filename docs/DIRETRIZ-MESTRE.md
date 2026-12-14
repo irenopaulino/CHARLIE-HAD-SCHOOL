@@ -34,3 +34,6 @@ Manter QA técnico e automação de regressão para impedir bugs, travamentos, p
 ## 8. Governança
 Trabalhar exclusivamente em game-development, a partir do HEAD confirmado. Não criar branches nem modificar main/test sem autorização expressa. Godot 4.5 Compatibility, PC/mobile/Web. Entregar repositório, branch, hash completo, mudanças perceptíveis, evidências e limitações reais; link jogável quando disponível e validado. Não afirmar publicação, teste ou aceite sem evidência.
 Não restabelecer diretrizes revogadas. Mudanças de identidade, poderes ou escopo exigem autorização explícita do diretor.
+
+## 9. Gate único de entrega da Fase 01
+A produção da Fase 01 deve avançar integralmente sem compilações, execuções do GitHub Actions, publicações ou pedidos de avaliação ao diretor a cada alteração ou pacote intermediário. Commits intermediários são permitidos como registro de trabalho, sem disparo automático na game-development. Executar a validação integrada e gerar a versão jogável somente após completar o conteúdo e acabamento previstos para a fase. Corrigir falhas do gate final antes de entregar ao diretor. O diretor avaliará exclusivamente a fase completa; não solicitar aprovação intermediária. Preservar as suítes de regressão e a possibilidade de execução manual do workflow.

@@ -13,10 +13,13 @@ O diretor identificou monotonia em aproximadamente dois minutos. Repetir tarefas
 5. Alternar combate, descoberta, superioridade, perigo, perseguição, fuga, transformação ambiental, puzzles reais e clímax. Não confundir diversidade com número de salas.
 6. Selecionar situações distintas de um repertório amplo (perseguição, interceptação, emboscada, duelo aéreo, fábrica, artilharia, colapso, gigante, caminhos alternativos, ruínas, enigmas). O catálogo não é quota de produção.
 7. Puzzles: problema, pistas, inferência, solução, feedback, recuperação. Evitar tarefas de transporte disfarçadas.
-8. Entregar experiência integrada, jogar, verificar qualidade técnica, corrigir e melhorar a fase. Só aprovar pelo produto efetivamente jogado, nunca pelo volume de código ou resultado automatizado.
+8. Integrar e revisar o conteúdo durante a produção; executar a validação e entregar a fase completa para avaliação somente no gate final. Só aprovar pelo produto efetivamente jogado.
 
 ## Fase 01
 Reconstruir o fluxo inteiro como aventura: abertura interessante, acontecimentos conectados, variedade crescente, exploração, decisões, perigos, respiros intelectuais, Colosso e conclusão. Aproveitar a base existente sem perpetuar a antiga rota de salas de poderes. A prioridade é novidade perceptível e qualidade do produto. Não refazer poderes ou controles para cumprir este plano.
 
 ## Entrega
 Branch única de trabalho: game-development. Relatar mudanças jogáveis, evidências e limitações. QA protege a integridade do jogo; não constitui um programa de experimentação mecânica. Main e test permanecem intocadas.
+
+## Gate único
+A produção da Fase 01 deve avançar integralmente sem compilações, execuções do GitHub Actions, publicações ou pedidos de avaliação ao diretor a cada alteração ou pacote intermediário. Commits intermediários são permitidos como registro de trabalho, sem disparo automático na game-development. Executar a validação integrada e gerar a versão jogável somente após completar o conteúdo e acabamento previstos para a fase. Corrigir falhas do gate final antes de entregar ao diretor. O diretor avaliará exclusivamente a fase completa; não solicitar aprovação intermediária. Preservar as suítes de regressão e a possibilidade de execução manual do workflow.
