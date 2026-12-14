@@ -2227,24 +2227,144 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 			var d: Vector2 = Vector2.from_angle(time*26.0+index*1.7+k*PI)
 			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
 
-func draw_player() -> void:
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15 else 0.0
-	var stretch: float = clampf(vel.length() / active_dash_speed(), 0.0, 1.0) if boost else 0.0
-	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), visual_angle, Vector2(1.0 - stretch * 0.19, 1.0 + stretch * 0.28) * sd_draw_scale())
-	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
-	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+# CHARLIE: direct procedural illustration. No textures, sprite sheets or frame assets.
+# Animated parameters alter the geometry itself, not a stack of rotated cutouts.
+# Rendering only: all motion, collisions, damage and input remain in the power engine.
+func charlie_contour(xy: Array, closed: bool=true, tension: float=0.32) -> PackedVector2Array:
+	var vertices := PackedVector2Array()
+	for i in range(0,xy.size(),2):
+		vertices.append(Vector2(float(xy[i]),float(xy[i+1])))
+	var n: int=vertices.size()
+	var points := PackedVector2Array()
+	var count: int=n if closed else n-1
+	for i in range(count):
+		var a: Vector2=vertices[(i+n-1)%n] if closed or i>0 else vertices[i]
+		var b: Vector2=vertices[i]
+		var d: Vector2=vertices[(i+1)%n]
+		var e: Vector2=vertices[(i+2)%n] if closed or i+2<n else d
+		for j in range(4):
+			var t: float=float(j)/4.0
+			points.append(b.bezier_interpolate(b+(d-a)*tension/3.0,d-(e-b)*tension/3.0,d,t))
+	if not closed: points.append(vertices[n-1])
+	return points
 
-# Reuse exactly the current in-game Charlie silhouette for mental projections.
-# The real player uses the original geometry and unchanged palette.
-func draw_charlie_body(canvas: CanvasItem, skin: Color, hair: Color, shirt: Color, pants: Color, eyes: Color) -> void:
-	canvas.draw_circle(Vector2(0, -12), 9, skin)
-	canvas.draw_rect(Rect2(-9, -20, 18, 6), hair)
-	canvas.draw_colored_polygon(PackedVector2Array([Vector2(-8, -4), Vector2(8, -4), Vector2(6, 14), Vector2(-6, 14)]), shirt)
-	canvas.draw_line(Vector2(-7, -2), Vector2(-10, 13), shirt, 5)
-	canvas.draw_line(Vector2(7, -2), Vector2(10, 13), shirt, 5)
-	canvas.draw_line(Vector2(-4, 12), Vector2(-5, 24), pants, 6)
-	canvas.draw_line(Vector2(4, 12), Vector2(5, 24), pants, 6)
-	canvas.draw_line(Vector2(-5, -12), Vector2(5, -12), eyes, 2.5)
+func charlie_shape(c: CanvasItem, xy: Array, fill: Color, ink: Color, width: float=0.8, tension: float=0.32) -> void:
+	var p:=charlie_contour(xy,true,tension)
+	if Geometry2D.triangulate_polygon(p).is_empty():
+		p=PackedVector2Array()
+		for i in range(0,xy.size(),2): p.append(Vector2(float(xy[i]),float(xy[i+1])))
+		if Geometry2D.triangulate_polygon(p).is_empty(): return
+	c.draw_colored_polygon(p,fill)
+	if width>0.0:
+		p.append(p[0])
+		c.draw_polyline(p,ink,width,true)
+
+func charlie_stroke(c: CanvasItem, xy: Array, hue: Color, width: float=0.6) -> void:
+	c.draw_polyline(charlie_contour(xy,false),hue,width,true)
+
+func draw_player() -> void:
+	var hover: float=sin(time*3.5)*1.15 if vel.length()<15.0 and not laser else 0.0
+	var angle: float=0.0 if laser else visual_angle
+	var mirror: float=-1.0 if facing<0 else 1.0
+	draw_set_transform(sd_world_to_screen(pos+Vector2(0,hover)),angle,Vector2(mirror,1.0)*sd_draw_scale())
+	var flight: float=clampf(vel.length()/maxf(hover_speed,1.0),0.0,1.0)
+	draw_charlie_illustration(self,time,flight,1.0 if boost else 0.0,1.0 if lightning else 0.0,laser,1.0,false)
+	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
+
+# Existing callers (dash echoes and projections) retain their public signature.
+func draw_charlie_body(canvas: CanvasItem, skin: Color, _hair: Color, _shirt: Color, _pants: Color, _eyes: Color) -> void:
+	draw_charlie_illustration(canvas,0.0,1.0,1.0,0.0,false,skin.a,true)
+
+func charlie_color(normal: String, echo: String, alpha: float, ghost: bool) -> Color:
+	var hue:=Color(echo if ghost else normal)
+	hue.a=alpha
+	return hue
+
+func draw_charlie_illustration(c: CanvasItem, clock: float, flight: float, dash: float, attack: float, powered: bool, opacity: float, ghost: bool) -> void:
+	var ink:=charlie_color("30212b","69202a",opacity,ghost)
+	var skin:=charlie_color("ffc38d","ff9c72",opacity,ghost)
+	var shade:=charlie_color("d78b6b","b33d39",opacity,ghost)
+	var red:=charlie_color("e82d38","f33932",opacity,ghost)
+	var red_dark:=charlie_color("aa2535","a32631",opacity,ghost)
+	var navy:=charlie_color("35466c","943137",opacity,ghost)
+	var navy_dark:=charlie_color("263451","702632",opacity,ghost)
+	var gold:=charlie_color("f2ba49","ef6f4d",opacity,ghost)
+	var gold_dark:=charlie_color("b97937","a63b33",opacity,ghost)
+	var brown:=charlie_color("a95530","a63b33",opacity,ghost)
+	var brown_dark:=charlie_color("703728","68252b",opacity,ghost)
+	var cream:=charlie_color("ffebc6","ffc58a",opacity,ghost)
+	var cream_dark:=charlie_color("d8b58f","d25a46",opacity,ghost)
+	var hair:=charlie_color("523028","6b252c",opacity,ghost)
+	var hair_light:=charlie_color("88523a","a13a37",opacity,ghost)
+	var wave: float=sin(clock*5.2)
+	var wave2: float=sin(clock*5.2-1.35)
+	var tail: float=6.0*flight+6.0*dash
+	var tuck: float=2.5*dash+1.3*flight
+	var reach: float=attack*5.0
+	var swing: float=sin(clock*3.4)*0.65*(1.0-flight)
+	# Cloth: dynamically changing ribbon contours; fixed attachment at the neck.
+	charlie_shape(c,[-4,-3,-9,-2,-15-tail,-5+wave,-22-tail,-4+wave,-23-tail,0+wave,-19-tail,-1+wave,-13-tail,3+wave2,-8,2,-3,1],gold,ink)
+	charlie_shape(c,[-4,-1,-10,3,-16-tail,5+wave2,-19-tail,7+wave2,-16-tail,11+wave2,-11-tail,9+wave,-7,5,-3,3],gold_dark,ink)
+	for k in range(3):
+		var y: float=-3.0+float(k)*1.25+wave
+		charlie_stroke(c,[-22-tail,y,-24-tail,y+0.2,-25-tail,y+0.5],gold,0.65)
+	# Far arm; the entire contour follows a continuous pose.
+	charlie_shape(c,[4,-1,7,0,8,4,9+reach,8,10+reach,12,8+reach,14,6+reach,12,6,7,4,4],shade,ink)
+	# Legs and boots are redrawn around live joint positions.
+	for side in [1,-1]:
+		var x: float=float(side)*3.65
+		var d: float=tuck+float(side)*swing
+		charlie_shape(c,[x-2.1,11,x+2.1,11,x+2.3,15,x+2-d,20,x-1.8-d,20,x-2.2-d,16],skin,ink)
+		var z: float=x-d
+		charlie_shape(c,[z-2.6,18,z+2.4,18,z+2.9,21,z+4,24.6,z+3.5,26.4,z+1.8,27.1,z-1.2,26.6,z-3,24.5,z-3.1,21],gold,ink)
+		charlie_shape(c,[z-3,23.7,z-1.4,25.4,z+1.5,25.9,z+3.8,24.8,z+3.5,26.5,z+1.6,27.2,z-1.4,26.7,z-3,25.2],brown_dark,ink,0.45)
+		charlie_stroke(c,[z-2.4,18.9,z-0.7,20,z+2.2,19.3],brown_dark,0.95)
+		for j in range(3):
+			var yy: float=21.0+float(j)*1.25
+			charlie_stroke(c,[z-0.9,yy,z+0.4,yy+0.55,z+1.6,yy],ink,0.42)
+	# Shorts and shirt: unified silhouette instead of overlapping cardboard panels.
+	charlie_shape(c,[-6.2,7,6.1,7,6.9,12,6.7,15.3,2.1,15.8,0.4,14.8,-0.2,12.6,-1.3,15.6,-5.9,15.6,-6.8,13.7],navy,ink)
+	charlie_shape(c,[-6,9,-2,9,-2,12.5,-3.1,15,-5.8,15],navy_dark,ink,0.0)
+	charlie_shape(c,[-5,-3,0,-4,5,-3,7.5,-1,9,3.2,6.1,5.1,5.8,4.2,6.4,9.6,2,10.6,-3,10.6,-6.2,9,-6.1,4.4,-8.9,4.8,-9.6,2,-8,-1],red,ink)
+	charlie_shape(c,[-5.5,-1,-4.5,0.8,-5,4.5,-3.9,7,-1.8,8.5,1.9,9.9,-3.2,10,-5.8,8.6,-5.9,5],red_dark,ink,0.0)
+	# Near arm and hand share one smooth outline; no visible shoulder/elbow seams.
+	charlie_shape(c,[-8.7,4.1,-6.2,4.4,-6.6,7.4,-7.2-tuck,10,-6.2-tuck,11.8,-6.9-tuck,13.5,-9.6-tuck,13.5,-10.2-tuck,11.5,-9.3-tuck,9.5,-9.2,6.4],skin,ink)
+	charlie_stroke(c,[-8.8-tuck,11.8,-8.6-tuck,12.4,-8.4-tuck,13.0],shade,0.5)
+	charlie_shape(c,[-4.5,-6.2,3.8,-6.2,5.1,-4.4,4.1,-1.8,0,-0.5,-4.8,-1.5,-6,-3.6],gold,ink)
+	charlie_stroke(c,[-4.5,-4.7,-1,-3.2,2.7,-3.2,4.2,-4.2],gold_dark,0.75)
+	# Large face and organic hairline in three-quarter view.
+	charlie_shape(c,[-9,-17,-6,-22,1,-23,8,-20,10,-15,9.3,-9,7,-5,2,-3.2,-4,-4,-8.5,-7,-10.2,-11],skin,ink)
+	charlie_shape(c,[-9.5,-15,-7.5,-13,-7.4,-9,-4,-5,0.1,-3.8,-4.2,-4.4,-8.7,-7.4,-10,-11],shade,ink,0.0)
+	charlie_shape(c,[-10,-19,-6,-23,1,-24,8,-21,10.6,-17,9.8,-13.2,8,-15.4,6.6,-12.4,4.8,-15.8,2.6,-12.8,0.3,-15.8,-1.8,-12.6,-4,-14.1,-5.8,-11,-7.2,-12,-8.5,-9,-10.5,-12],hair,ink)
+	charlie_stroke(c,[-8.9,-18,-6.8,-20,-4.2,-20.5],hair_light,0.8)
+	charlie_stroke(c,[-0.9,-19,1.8,-18.5,3.8,-20],hair_light,0.7)
+	# Bear hat crown and moving ear flaps, with fur as curved silhouettes.
+	var flap: float=wave2*(0.45+flight*0.45)
+	charlie_shape(c,[-10,-21,-12,-15,-11,-9,-10,-3,-11+flap,1,-8.6+flap,2,-7.3,-2,-7.4,-7,-6.2,-13,-6,-18],brown,ink)
+	charlie_shape(c,[8,-20,11,-17,12,-12,11.4,-7,10.4+flap,-1,8.2+flap,-1,8.2,-6,7.4,-11,6.8,-17],brown,ink)
+	charlie_shape(c,[-11,-16,-13,-20,-11,-25,-7,-28,-1,-30,5,-29,10,-26,12,-21,10,-17,3,-18,-4,-17],brown,ink)
+	charlie_stroke(c,[-10.6,-20,-9.6,-24,-6.2,-27],brown_dark,0.75)
+	charlie_stroke(c,[-3.4,-28.5,0.5,-28,4.7,-25.7],brown_dark,0.7)
+	charlie_shape(c,[-9.5,-23,-11.7,-25,-10.5,-28.5,-7.6,-29,-5.5,-26,0,-27,5.4,-27.4,6.4,-30.6,9.1,-30.5,11,-28,10.3,-25,12.2,-22.4,11.6,-19,9.3,-17.7,7.5,-18.6,5.3,-17.1,3.1,-18.2,0.7,-16.7,-1.5,-17.6,-4.1,-16.1,-6.5,-17.1,-9.7,-15.8,-11.3,-18.6],cream,ink)
+	charlie_shape(c,[-10.5,-21,-9.2,-19.5,-7.7,-19,-6.2,-18,-3,-18.2,-4.1,-16.4,-6.5,-17.3,-9.6,-16.2,-10.9,-18.5],cream_dark,ink,0.0)
+	charlie_stroke(c,[-9.7,-26.3,-8.8,-27.5,-7.5,-26.3],brown_dark,0.6)
+	charlie_stroke(c,[7.3,-28.3,8.3,-29.2,9.3,-28.2],brown_dark,0.6)
+	# Embroidered bear eyes/nose, and fur lining.
+	c.draw_circle(Vector2(-3,-22.3),0.73,ink)
+	c.draw_circle(Vector2(6.3,-23.1),0.73,ink)
+	charlie_shape(c,[0,-21.5,2,-22.2,4,-21.4,3.7,-20.3,1.9,-19.7,0.3,-20.3],brown_dark,ink,0.42)
+	charlie_stroke(c,[-4.5,-20.2,-3.6,-20.6,-2.5,-20.7],ink,0.42)
+	charlie_stroke(c,[6,-21.1,7.2,-21.5,8.5,-21.4],ink,0.42)
+	charlie_stroke(c,[-10,-15,-9.6,-10,-9.5,-6,-8.6,-4],cream,1.85)
+	charlie_stroke(c,[10.3,-16,10.8,-12.5,10.2,-9.1,9.8,-7.5],cream,1.8)
+	# Existing laser source is (facing*4,-9). Only the eye color changes with power.
+	var eye: Color=Color(1.0,0.13,0.16,opacity) if powered else ink
+	var blink: float=0.23 if not powered and fposmod(clock,4.7)>4.54 else 1.0
+	charlie_stroke(c,[-3,-9-blink,-3.1,-9,-3,-9+blink],eye,1.24)
+	charlie_stroke(c,[4,-9-blink,4,-9,4,-9+blink],eye,1.24)
+	charlie_stroke(c,[-4.5,-12,-3.2,-12.7,-1.8,-12.2],hair,0.54)
+	charlie_stroke(c,[2.8,-12.5,4,-13,5.5,-12.7],hair,0.54)
+	charlie_stroke(c,[1,-5.5,2.1,-6.2,3.3,-5.6],ink,0.55)
 
 func sd_clear_ghost() -> void:
 	sd_ghost_frames.clear()
