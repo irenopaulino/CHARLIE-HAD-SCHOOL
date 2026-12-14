@@ -36,6 +36,16 @@ var collapse_front: float=16800.0
 var collapse_clock: float=0.0
 var escape_links: Array[Vector2i]=[]
 var escape_released: int=0
+var courier_waypoint: int=0
+var foundry_route: String=""
+var bridge_open: bool=false
+var pressure_core_id: int=-1
+var foundry_shutter: int=-1
+var giant_active: bool=false
+var giant_clock: float=0.0
+var giant_target: Vector2=Vector2.ZERO
+var boss_cover_broken: int=0
+var reveal_clock: float=0.0
 var alert_flash: float=0.0
 var music_player: AudioStreamPlayer
 var music_target: float=-24.0
@@ -69,6 +79,13 @@ func reset() -> void:
 	collapse_front=16800
 	collapse_clock=0
 	escape_released=0
+	courier_waypoint=0
+	foundry_route=""
+	bridge_open=false
+	giant_active=false
+	giant_clock=0
+	boss_cover_broken=0
+	reveal_clock=0
 	alert_flash=0
 	opening_clock=0
 	boss_charge_left=0
@@ -160,14 +177,22 @@ func build_map() -> void:
 	solid(7330,1050,770,95)
 	solid(8350,1050,960,95)
 	solid(9310,180,85,720)
-	solid(9310,1460,85,1040)
+	# A mechanically linked counterweight opens a shorter route under the forge.
+	foundry_shutter=solid(9310,1800,85,420)
+	pressure_core_id=destructible(Rect2(8890,1410,75,110),1)
+	solid(9310,1460,85,340)
+	solid(9310,2220,85,280)
 	solid(7740,1930,620,75)
 	solid(8570,1910,550,75)
 	suspended(7520,1420,420,crane_links)
 	suspended(8560,1420,440,crane_links)
 	piston_id=solid(8200,180,175,460)
 	solid(8200,1960,175,540)
-	partition(9900,350,950)
+	# Exit from foundry can be approached from the upper shaft or a lower shortcut.
+	solid(9900,180,80,170)
+	solid(9900,950,80,850)
+	solid(9900,2220,80,280)
+	gate("forge_shortcut",Rect2(9900,1800,80,420),true)
 	# Archives: a high gallery, lower records and two different approaches.
 	solid(10150,1160,1650,100)
 	solid(11980,1160,1250,100)
@@ -222,7 +247,8 @@ func count_role(prefix: String) -> int:
 
 func burst_group(center: Vector2, count: int, role: String, region: Rect2) -> void:
 	for i in range(count):
-		var p:=center+Vector2(float(i%4)*120.0,float(i/4)*150.0)
+		var p:=center+Vector2(float(i%4)*120.0,floorf(float(i)/4.0)*150.0)
+		if not spawn_clear(p,24.0): p=spawn_position(region,0,24.0,i)
 		actor(p,0 if i%3!=0 else 3,role,region)
 
 func entered(key: String, area: Rect2) -> bool:
@@ -254,11 +280,13 @@ func advance_stage(dt: float) -> void:
 		music_player.volume_db=move_toward(music_player.volume_db,music_target,dt*5.0)
 	if chapter==0:
 		if not walls[containment_id].alive:
-			next_chapter(1,"ALARME | A CONTENCAO FOI ROMPIDA")
+			chapter=1
+		announce("ALARME | A CONTENCAO FOI ROMPIDA")
 			var zone:=Rect2(1000,200,3020,2300)
 			burst_group(Vector2(1280,1290),4,"pursuer",zone)
 			actor(Vector2(2010,480),3,"courier",zone)
 			cue(Vector2(970,1500),"FUGITIVO LOCALIZADO")
+			save_checkpoint()
 		else: return
 	if chapter==1:
 		var courier=find_actor("courier")
@@ -279,6 +307,7 @@ func advance_stage(dt: float) -> void:
 			captain.mass=5
 			burst_group(Vector2(3550,1210),5 if alarm_sent else 2,"security",Rect2(3450,200,630,2280))
 			cue(captain.pos,"O COMANDANTE TRANCOU A SAIDA")
+			save_checkpoint()
 		if seen.has("security") and find_actor("captain")==null and gate_closed("security"):
 			set_gate("security",false)
 			cue(Vector2(4140,780),"ACESSO LIBERADO",Color("8ddac5"))
@@ -292,8 +321,16 @@ func advance_stage(dt: float) -> void:
 			heavy.max_hp=520
 			heavy.radius=55
 			heavy.mass=10
+			# Heavy demolition walker changes the battlefield rather than acting as another HP target.
+			var giant=actor(Vector2(5900,2180),2,"atrium_giant",zone)
+			giant.radius=94
+			giant.mass=22
+			giant.hp=760
+			giant.max_hp=760
+			giant_active=true
 			save_checkpoint()
 	if chapter==2:
+		update_giant(dt)
 		if count_role("atrium")==0 and gate_closed("atrium"):
 			set_gate("atrium",false)
 			cue(Vector2(7040,1990),"O ATRIO ESTA LIVRE",Color("8ddac5"))
@@ -314,6 +351,13 @@ func advance_stage(dt: float) -> void:
 			pos.x=8180 if pos.x<8287 else 8395
 			damage_player(24,"hazard",piston.rect.get_center(),pos)
 		update_links(crane_links)
+		if not walls[pressure_core_id].alive and not bridge_open:
+			bridge_open=true
+			walls[foundry_shutter].alive=false
+			set_gate("forge_shortcut",false)
+			cue(Vector2(9350,2010),"PRESSAO ALIVIADA | ROTA INFERIOR ABERTA",Color("91ddcf"))
+		if foundry_route=="" and pos.x>9430:
+			foundry_route="lower" if pos.y>1700 else "upper"
 		if entered("archive",Rect2(10040,180,3160,2320)):
 			next_chapter(4,"ARQUIVOS | DESCUBRA O QUE ELES ESCONDEM")
 	if chapter==4:
@@ -336,13 +380,13 @@ func advance_stage(dt: float) -> void:
 			chapter=6
 			stage=6
 			set_gate("boss_out",false)
-			cue(Vector2(16650,900),"REAT O R INSTAVEL | FUJA!")
+			cue(Vector2(16650,900),"REATOR INSTAVEL | FUJA!")
 			collapse_front=16800
 			save_checkpoint()
 		else:
 			if boss.boss_layer>boss_layers_seen:
 				boss_layers_seen=boss.boss_layer
-				var index: int=mini(boss_layers_seen-1,crane_links.size()-1)
+				var index: int=mini(boss_layers_seen+1,crane_links.size()-1)
 				var link: Vector2i=crane_links[index]
 				if walls[link.x].alive: break_wall(walls[link.x],Vector2.DOWN,1000,false)
 				cue(boss.pos,"A ESTRUTURA CEDE")
@@ -448,7 +492,12 @@ func update_boss_charge(e,dt: float) -> void:
 	if before.distance_to(e.pos)<1 or e.pos.distance_to(boss_charge_target)<10: boss_charge_left=0
 
 func enemy_motion_goal(e) -> Vector2:
-	if e.role=="courier": return (Vector2(3900,550)-e.pos).limit_length(370)
+	if e.role=="courier":
+		var points: Array[Vector2]=[Vector2(2950,480),Vector2(3000,1220),Vector2(3500,1220),Vector2(3900,550)]
+		if e.pos.distance_to(points[courier_waypoint])<45 and courier_waypoint<points.size()-1: courier_waypoint+=1
+		return (points[courier_waypoint]-e.pos).limit_length(370)
+	if e.role=="atrium_giant":
+		return Vector2(clampf(pos.x-e.pos.x,-105,105),e.vel.y)
 	if e.role=="captain":
 		var anchor:=Vector2(3760,780)+Vector2(sin(time*0.7)*170,cos(time*0.8)*240)
 		return (anchor-e.pos).limit_length(270)
@@ -466,6 +515,11 @@ func enemy_profile(e) -> Dictionary:
 		p.windup=0.6
 		p.spread=[-0.22,0.0,0.22]
 		p.recovery=1.1
+	if e.role=="atrium_giant":
+		p.range=1000.0
+		p.windup=0.9
+		p.spread=[-0.35,-0.16,0.0,0.16,0.35]
+		p.recovery=2.0
 	if e.role=="sentry":
 		p.spread=[-0.25,0.0,0.25]
 		p.windup=0.85
@@ -481,7 +535,7 @@ func dash_reflects(e) -> bool:
 	return false
 
 func can_grab_target(e) -> bool:
-	return e.role not in ["colossus","atrium_commander","captain","sentry"]
+	return e.role not in ["colossus","atrium_commander","atrium_giant","captain","sentry"]
 
 func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,source: String="generic") -> void:
 	if e.role=="colossus":
@@ -546,7 +600,7 @@ func map_region() -> Rect2:
 func save_checkpoint() -> void:
 	super.save_checkpoint()
 	if not product_ready: return
-	checkpoint["adventure"]={"chapter":chapter,"seen":seen.duplicate(true),"upper":route_upper,"alarm":alarm_sent,"mask":lock_mask,"a":clue_a,"b":clue_b,"open":lock_open,"boss":boss_started,"won":boss_won,"layers":boss_layers_seen,"front":collapse_front,"piston":piston_clock}
+	checkpoint["adventure"]={"chapter":chapter,"seen":seen.duplicate(true),"upper":route_upper,"alarm":alarm_sent,"mask":lock_mask,"a":clue_a,"b":clue_b,"open":lock_open,"boss":boss_started,"won":boss_won,"layers":boss_layers_seen,"front":collapse_front,"piston":piston_clock,"courier_wp":courier_waypoint,"foundry_route":foundry_route,"bridge_open":bridge_open,"giant_active":giant_active,"giant_clock":giant_clock}
 
 func restore_checkpoint() -> void:
 	if checkpoint.has("adventure"):
@@ -564,6 +618,30 @@ func restore_checkpoint() -> void:
 		boss_layers_seen=d.layers
 		collapse_front=d.front
 		piston_clock=d.piston
+		courier_waypoint=int(d.get("courier_wp",0))
+		foundry_route=str(d.get("foundry_route",""))
+		bridge_open=bool(d.get("bridge_open",false))
+		giant_active=bool(d.get("giant_active",false))
+		giant_clock=float(d.get("giant_clock",0))
 		lock_contact=-1
 		boss_charge_left=0
 	super.restore_checkpoint()
+
+func update_giant(dt: float) -> void:
+	var giant=find_actor("atrium_giant")
+	if giant==null: return
+	giant_clock+=dt
+	var cycle: float=fmod(giant_clock,4.8)
+	if cycle<1.15:
+		giant_target=Vector2(pos.x,giant.pos.y)
+	elif cycle<1.25 and fmod(giant_clock-dt,4.8)<1.15:
+		# Visible ground impact, limited to the vicinity of the walker.
+		ring(giant.pos,390,Color("ff9869"))
+		juice_event(giant.pos,Vector2.UP,"monument",0.9,180,2,false)
+		if pos.distance_to(giant.pos)<390: damage_player(20,"hazard",giant.pos,pos)
+		for w in walls:
+			if w.alive and not w.fixed and w.rect.get_center().distance_to(giant.pos)<420:
+				break_wall(w,Vector2.UP,1200,false)
+		for ally in enemies:
+			if ally!=giant and ally.alive and ally.pos.distance_to(giant.pos)<310:
+				ally.vel+=Vector2.UP*170
