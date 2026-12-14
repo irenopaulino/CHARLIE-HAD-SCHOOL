@@ -1,0 +1,483 @@
+extends "res://scripts/fase_01_expandida.gd"
+
+# Product candidate: authored conflicts rather than room/power gates.
+# Original campaign and P1 remain unchanged for comparison.
+const WIDTH: float=16200.0
+const TOP: float=300.0
+const DOCK:=Vector2(2800,1450)
+const FACTORY:=Vector2(4200,1370)
+const RELAY:=Vector2(6350,1110)
+const PADS: Array[Vector2]=[Vector2(8800,1100),Vector2(9190,1100),Vector2(8800,1700),Vector2(9190,1700)]
+const BOSS_AREA:=Rect2(11200,600,3000,1600)
+var product_ready: bool=false
+var act: int=0
+var courier_state: String="waiting"
+var factory_state: String="waiting"
+var factory_clock: float=0.0
+var produced: int=0
+var siege_state: String="waiting"
+var relay_health: float=100.0
+var pad_mask: int=0
+var pad_contact: int=-1
+var logic_solved: bool=false
+var logic_errors: int=0
+var boss_started: bool=false
+var last_layer: int=0
+var boss_won: bool=false
+var support_id: int=-1
+var falling_id: int=-1
+var cover_ids: Array[int]=[]
+var shelter_id: int=-1
+var siege_shots: Array[Dictionary]=[]
+var world_notice: String=""
+var checkpoint_events: int=0
+
+func reset() -> void:
+	product_ready=false
+	act=0
+	courier_state="waiting"
+	factory_state="waiting"
+	factory_clock=0
+	produced=0
+	siege_state="waiting"
+	relay_health=100
+	pad_mask=0
+	pad_contact=-1
+	logic_solved=false
+	logic_errors=0
+	boss_started=false
+	last_layer=0
+	boss_won=false
+	cover_ids.clear()
+	siege_shots.clear()
+	world_notice=""
+	checkpoint_events=0
+	super.reset()
+	# Retain original simulation/FX objects, not the room layout.
+	walls.clear()
+	enemies.clear()
+	bullets.clear()
+	gates.clear()
+	relays.clear()
+	secrets.clear()
+	discovered.clear()
+	discovery_circuits.clear()
+	demolition_chain.clear()
+	security_cores.clear()
+	room=0
+	room_done=false
+	stage=1
+	world_size=Vector2(WIDTH,2400)
+	world_floor=LEVEL_FLOOR
+	structure(Rect2(0,0,WIDTH,TOP))
+	# Hangar: objects can be thrown, smashed or ignored.
+	for i in range(9):
+		add_wall(Rect2(570+i*116,1950+float(i%3)*54,52,50),i%3,true)
+	for x in [1150,2300,3350]:
+		structure(Rect2(x,TOP,95,400))
+	# A real suspended load: cutting/breaking the support releases it.
+	add_wall(Rect2(4850,TOP,45,420),1)
+	support_id=walls.size()-1
+	add_wall(Rect2(4630,720,480,95),2)
+	falling_id=walls.size()-1
+	walls[falling_id].fixed=true
+	for i in range(5):
+		add_wall(Rect2(4660+i*88,2020,85,32),0)
+	# Siege relay grants a short high route; losing it closes only that route.
+	gate("shortcut",Rect2(6700,TOP,75,820),false)
+	structure(Rect2(6700,1120,75,470))
+	for x in [5680,7160]:
+		structure(Rect2(x,TOP,100,440))
+	# Optional sealed niche; destruction does not advance the campaign.
+	structure(Rect2(7370,1900,50,300))
+	structure(Rect2(7630,1900,50,300))
+	add_wall(Rect2(7420,1900,210,38),1)
+	secrets.append({"id":"siege_archive","room":0,"wall":walls.size()-1,"point":Vector2(7525,2060),"kind":"floor","chamber":Rect2(7420,1938,210,262)})
+	# Four physical circuit contacts with a deducible, reversible state.
+	gate("logic",Rect2(10000,TOP,78,LEVEL_FLOOR-TOP),true)
+	# Boss arena is genuinely open vertically; cover is lost in phases.
+	gate("boss_in",Rect2(11100,TOP,80,LEVEL_FLOOR-TOP),false)
+	gate("boss_out",Rect2(14250,TOP,80,LEVEL_FLOOR-TOP),true)
+	for rect in [Rect2(11850,700,80,240),Rect2(12480,1650,100,200),Rect2(13150,700,80,240)]:
+		cover_ids.append(structure(rect))
+	# Exit: two lanes around a central structural column.
+	structure(Rect2(14950,1050,220,460))
+	add_wall(Rect2(15420,1870,120,95),1,true)
+	shelter_id=structure(Rect2(15550,TOP,90,900))
+	walls[shelter_id].alive=false
+	pos=Vector2(250,1450)
+	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
+	product_ready=true
+	for i in range(6):
+		actor(Vector2(780+i*180,1050+float(i%3)*380),0 if i%2==0 else 3,"patrol",Rect2(80,TOP+40,4000,LEVEL_FLOOR-TOP-40))
+	save_checkpoint()
+	announce("ESCAPE DA INSTALACAO")
+
+func actor(at: Vector2,kind: int,role: String,region: Rect2):
+	var e=Alvo.new(at,kind)
+	e.role=role
+	e.encounter=stage
+	e.region=region
+	e.attack=0.85
+	enemies.append(e)
+	return e
+
+func world_actor(role: String):
+	for e in enemies:
+		if e.alive and e.role==role: return e
+	return null
+
+func boss_zone() -> Rect2:
+	return BOSS_AREA if product_ready else super.boss_zone()
+
+func boss_spawn_position() -> Vector2:
+	return Vector2(13400,1900) if product_ready else super.boss_spawn_position()
+
+func boss_supply_rect() -> Rect2:
+	return Rect2(11540,1850,54,48) if product_ready else super.boss_supply_rect()
+
+func exit_marker() -> Vector2:
+	return Vector2(16020,1660) if product_ready else super.exit_marker()
+
+func static_environment_actor(e) -> bool:
+	if product_ready and e.role=="fabricator": return true
+	return super.static_environment_actor(e)
+
+func can_grab_target(target) -> bool:
+	if product_ready and target.role=="fabricator": return false
+	return super.can_grab_target(target)
+
+func enemy_profile(e) -> Dictionary:
+	var profile: Dictionary=super.enemy_profile(e)
+	if product_ready and e.role in ["courier","saboteur"]:
+		profile=profile.duplicate()
+		profile["range"]=0.0
+	return profile
+
+func enemy_motion_goal(e) -> Vector2:
+	if product_ready:
+		if e.role=="courier": return (DOCK-e.pos).limit_length(580.0)
+		if e.role=="saboteur" and siege_state=="active":
+			var delta: Vector2=RELAY-e.pos
+			return delta.normalized()*clampf((delta.length()-150.0)*2.0,0,300)
+		if e.role=="escort" and factory_state=="active":
+			var target: Vector2=FACTORY+(pos-FACTORY).normalized()*180.0
+			return (target-e.pos).limit_length(300.0)
+	return super.enemy_motion_goal(e)
+
+func signal_event(at: Vector2,message: String,hue: Color) -> void:
+	world_notice=message
+	announce(message)
+	ring(at,110,hue)
+	burst(at,Vector2.UP*100,hue,12)
+	sound(zap_sound,-10,0.8)
+
+func phase_mark(value: int) -> void:
+	if value<=act: return
+	act=value
+	checkpoint_events+=1
+	save_checkpoint()
+
+func advance_stage(dt: float) -> void:
+	if not product_ready:
+		super.advance_stage(dt)
+		return
+	update_discoveries(dt)
+	if courier_state=="waiting" and pos.x>=900:
+		courier_state="flying"
+		actor(Vector2(1500,1450),3,"courier",Rect2(100,TOP+50,3100,LEVEL_FLOOR-TOP-50))
+		signal_event(Vector2(1500,1450),"INTERCEPTE O ALERTA",Color("ffb372"))
+	if courier_state=="flying":
+		var drone=world_actor("courier")
+		if drone==null:
+			courier_state="intercepted"
+			signal_event(pos,"ALERTA INTERROMPIDO",Color("83dab4"))
+		elif drone!=held and drone.pos.distance_to(DOCK)<40:
+			courier_state="sent"
+			drone.alive=false
+			signal_event(DOCK,"REFORCOS ACIONADOS",Color("ff805f"))
+	if factory_state=="waiting" and pos.x>=2700:
+		factory_state="active"
+		var f=actor(FACTORY,2,"fabricator",Rect2(3500,TOP+50,1600,LEVEL_FLOOR-TOP-50))
+		f.hp=300
+		f.max_hp=300
+		f.radius=65
+		f.mass=12
+		for i in range(3 if courier_state=="sent" else 2):
+			actor(Vector2(3720+i*180,1020+float(i%2)*650),3,"escort",Rect2(3000,TOP+50,3000,LEVEL_FLOOR-TOP-50))
+		signal_event(FACTORY,"A FABRICA ESTA PRODUZINDO ROBOS",Color("ffb372"))
+		phase_mark(1)
+	if factory_state=="active":
+		if world_actor("fabricator")==null:
+			factory_state="destroyed"
+			signal_event(FACTORY,"PRODUCAO INTERROMPIDA",Color("83dab4"))
+			save_checkpoint()
+		else:
+			factory_clock+=dt
+			if factory_clock>=1.8 and produced<10:
+				factory_clock=0
+				produced+=1
+				actor(FACTORY+Vector2(100,float(produced%3-1)*120),3,"interceptor",Rect2(3000,TOP+50,6200,LEVEL_FLOOR-TOP-50))
+				ring(FACTORY,65,Color("ffb372"))
+	# Actual physical dependency; the load falls using the inherited solver.
+	if not walls[support_id].alive and walls[falling_id].alive and walls[falling_id].fixed:
+		walls[falling_id].fixed=false
+		walls[falling_id].movable=true
+		walls[falling_id].flying=true
+		walls[falling_id].vel=Vector2.ZERO
+		walls[falling_id].throw_hits={}
+		juice_event(walls[falling_id].rect.get_center(),Vector2.DOWN,"monument",1,145,2,false)
+		landmark_event(walls[falling_id].rect.get_center(),"collapse")
+		sound(impact_sound,-7,0.65)
+	if siege_state=="waiting" and pos.x>=5200:
+		siege_state="active"
+		for i in range(4):
+			actor(Vector2(5750+i*140,800+float(i%2)*620),3,"saboteur",Rect2(5200,TOP+50,1600,LEVEL_FLOOR-TOP-50))
+		signal_event(RELAY,"ROBOS ATACAM A PONTE AEREA",Color("ffb372"))
+		phase_mark(2)
+	if siege_state=="active":
+		var attackers: int=0
+		for e in enemies:
+			if not e.alive or e.role!="saboteur": continue
+			attackers+=1
+			if e==held or e.throw_active or e.stun>0 or e.pos.distance_to(RELAY)>220 or line_blocked(e.pos,RELAY): continue
+			# These are real objective shots, not the ordinary shots aimed at Charlie.
+			if e.attack<=0:
+				e.attack=0.9
+				siege_shots.append({"pos":e.pos,"vel":(RELAY-e.pos).normalized()*500.0,"life":1.0})
+		if relay_health<=0:
+			siege_state="lost"
+			# Never materialize a solid collider on the player.
+			if not walls[gates["shortcut"]].rect.grow(PLAYER_R+10).has_point(pos): set_gate("shortcut",true)
+			signal_event(RELAY,"PONTE AEREA PERDIDA",Color("ff805f"))
+			save_checkpoint()
+		elif attackers==0:
+			siege_state="saved"
+			signal_event(RELAY,"PONTE AEREA PRESERVADA",Color("83dab4"))
+			save_checkpoint()
+	# If Charlie leaves, the result persists. No mandatory extermination.
+	if pos.x>=7900: phase_mark(3)
+	if not logic_solved:
+		update_logic()
+	if logic_solved and not boss_started and pos.x>=11240:
+		boss_started=true
+		# Let pursuing enemies remain; only the boss arena door closes behind.
+		act=4
+		start_boss()
+	if boss_started and not boss_won:
+		var boss=boss_actor()
+		if boss==null:
+			boss_won=true
+			act=5
+			stage=1
+			set_gate("boss_in",false)
+			set_gate("boss_out",false)
+			health=HEALTH_MAX
+			# Exit structure closes the upper lane, lower route remains clear.
+			walls[shelter_id].alive=true
+			signal_event(Vector2(14300,1600),"COLOSSO DESTRUIDO - EVACUE",Color("83dab4"))
+			save_checkpoint()
+		elif boss.boss_layer>last_layer:
+			for i in range(last_layer,mini(boss.boss_layer,cover_ids.size())):
+				var w: Dictionary=walls[cover_ids[i]]
+				if w.alive:
+					w.alive=false
+					burst(w.rect.get_center(),Vector2.DOWN*200,Color("e2bb87"),20)
+					landmark_event(w.rect.get_center(),"collapse")
+			last_layer=boss.boss_layer
+			save_checkpoint()
+	if boss_won and pos.x>=exit_marker().x:
+		finished=true
+		stage=7
+		vel=Vector2.ZERO
+		announce("FASE CONCLUIDA")
+
+func update_logic() -> void:
+	var contact: int=-1
+	for i in range(PADS.size()):
+		if pos.distance_to(PADS[i])<64:
+			contact=i
+			break
+	if contact>=0 and contact!=pad_contact:
+		pad_mask=pad_mask^(1<<contact)
+		var count: int=0
+		for i in range(4):
+			if pad_mask&(1<<i): count+=1
+		if pad_mask==3:
+			logic_solved=true
+			set_gate("logic",false)
+			signal_event(PADS[contact],"REDE ESTAVEL - ACESSO LIBERADO",Color("83dab4"))
+			save_checkpoint()
+		elif count>=2:
+			logic_errors+=1
+			signal_event(PADS[contact],"CONFIGURACAO INSTAVEL",Color("ff805f"))
+		else:
+			ring(PADS[contact],65,Color("83dab4"))
+	pad_contact=contact
+
+func update_bullets(dt: float) -> void:
+	super.update_bullets(dt)
+	if not product_ready: return
+	for i in range(siege_shots.size()-1,-1,-1):
+		var s: Dictionary=siege_shots[i]
+		s.life-=dt
+		var prior: Vector2=s.pos
+		var next: Vector2=prior+s.vel*dt
+		if line_blocked(prior,next):
+			siege_shots.remove_at(i)
+		elif laser and segment_distance(prior,next,beam_end)<30.0:
+			siege_shots.remove_at(i)
+		elif segment_distance(prior,next,RELAY)<34.0:
+			relay_health=maxf(0,relay_health-9)
+			ring(RELAY,45,Color("ff805f"))
+			siege_shots.remove_at(i)
+		elif s.life<=0:
+			siege_shots.remove_at(i)
+		else:
+			s.pos=next
+
+func save_checkpoint() -> void:
+	super.save_checkpoint()
+	if not product_ready: return
+	checkpoint["product"]={"act":act,"courier":courier_state,"factory":factory_state,"clock":factory_clock,"produced":produced,"siege":siege_state,"relay":relay_health,"mask":pad_mask,"solved":logic_solved,"errors":logic_errors,"boss":boss_started,"layer":last_layer,"won":boss_won,"marks":checkpoint_events}
+
+func restore_checkpoint() -> void:
+	if product_ready and checkpoint.has("product"):
+		var d: Dictionary=checkpoint.product
+		act=d.act
+		courier_state=d.courier
+		factory_state=d.factory
+		factory_clock=d.clock
+		produced=d.produced
+		siege_state=d.siege
+		relay_health=d.relay
+		pad_mask=d.mask
+		logic_solved=d.solved
+		logic_errors=d.errors
+		boss_started=d.boss
+		last_layer=d.layer
+		boss_won=d.won
+		checkpoint_events=d.marks
+		pad_contact=-1
+		siege_shots.clear()
+	super.restore_checkpoint()
+
+func objective_text() -> String:
+	if not product_ready: return super.objective_text()
+	if finished: return "FASE CONCLUIDA"
+	if boss_won: return "ESCAPE DA INSTALACAO"
+	if boss_started: return str(boss_cue().get("title","COLOSSO"))
+	if logic_solved: return "ALCANCE A CENTRAL"
+	if act>=3: return "ESTABILIZE A REDE DE CIRCUITOS"
+	if act==2: return "ATRAVESSE O SETOR DE CARGA"
+	if act==1: return "INTERROMPA A PRODUCAO OU AVANCE"
+	if courier_state=="flying": return "DRONE DE ALERTA EM FUGA"
+	return "ESCAPE DA INSTALACAO"
+
+func objective_detail() -> String:
+	if not product_ready: return super.objective_detail()
+	if finished: return "INSTALACAO SUPERADA"
+	if boss_started and not boss_won: return str(boss_cue().get("instruction",""))
+	if act>=3 and not logic_solved: return "PAINEL DE ENGENHARIA | 4 CIRCUITOS"
+	if act==2: return "PONTE AEREA: %d%%"%roundi(relay_health)
+	if act==1: return "ROBOS PRODUZIDOS: %d"%produced
+	return "ALERTA: "+courier_state.to_upper()
+
+func objective_hint() -> String:
+	if not product_ready: return super.objective_hint()
+	if boss_started and not boss_won: return str(boss_cue().get("timing",""))
+	return ""
+
+func objective_target() -> Vector2:
+	if not product_ready: return super.objective_target()
+	if boss_won: return exit_marker()
+	if boss_started: return boss_cue().get("point",boss_spawn_position())
+	if act>=3 and not logic_solved: return Vector2(-1,-1)
+	if courier_state=="flying":
+		var e=world_actor("courier")
+		if e!=null: return e.pos
+	if act==1 and factory_state=="active": return FACTORY
+	if act==2 and siege_state=="active": return RELAY
+	return Vector2(minf(WIDTH-100,pos.x+600),1450)
+
+func map_region() -> Rect2:
+	if not product_ready: return super.map_region()
+	return Rect2(clampf(pos.x-1200,0,WIDTH-2400),TOP,2400,LEVEL_FLOOR-TOP)
+
+func draw_label(at: Vector2,value: String,hue: Color,size: int=28) -> void:
+	draw_string(ThemeDB.fallback_font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,hue)
+
+func draw_environment_backdrop(visible: Rect2) -> void:
+	if not product_ready:
+		super.draw_environment_backdrop(visible)
+		return
+	var zones: Array[Dictionary]=[
+		{"x":0,"w":2700,"name":"HANGAR / CONTENCAO","c":Color("344c59")},
+		{"x":2700,"w":2500,"name":"FABRICA AUTOMATICA","c":Color("594436")},
+		{"x":5200,"w":2700,"name":"PONTE DE CARGA","c":Color("304e48")},
+		{"x":7900,"w":2200,"name":"DISTRIBUICAO DE ENERGIA","c":Color("39465f")},
+		{"x":10100,"w":4200,"name":"CENTRAL / COLOSSO","c":Color("513c47")},
+		{"x":14300,"w":1900,"name":"EVACUACAO","c":Color("514939")}]
+	for z in zones:
+		var area:=Rect2(float(z.x),TOP,float(z.w),LEVEL_FLOOR-TOP)
+		if not area.intersects(visible): continue
+		var tint: Color=z.c
+		draw_rect(area,tint.darkened(0.55))
+		for x in range(int(z.x)+100,int(float(z.x)+float(z.w)),380):
+			draw_rect(Rect2(x,TOP+35,30,LEVEL_FLOOR-TOP-35),tint.darkened(0.15))
+			draw_rect(Rect2(x+55,TOP+80,240,18),tint.lightened(0.25))
+			draw_rect(Rect2(x+80,TOP+160,190,250),tint.darkened(0.2),false,5)
+		draw_label(Vector2(float(z.x)+110,TOP+70),str(z.name),tint.lightened(0.65),38)
+	if visible.grow(200).has_point(FACTORY):
+		draw_rect(Rect2(FACTORY-Vector2(170,180),Vector2(340,360)),Color("4f443d"))
+		draw_rect(Rect2(FACTORY-Vector2(145,155),Vector2(290,310)),Color("ab8a6b"),false,10)
+		var live: Color=Color("ffae68") if factory_state=="active" else Color("677c7d")
+		for i in range(5): draw_circle(FACTORY+Vector2(-130+i*65,-135),12,live)
+		draw_label(FACTORY+Vector2(-120,210),"FABRICA",live)
+	if visible.grow(160).has_point(RELAY):
+		var tint: Color=Color("81e4b6") if relay_health>0 else Color("ff805f")
+		draw_circle(RELAY,35,tint.darkened(0.3))
+		draw_arc(RELAY,43,0,TAU*relay_health/100,32,tint,6)
+		draw_label(RELAY+Vector2(-80,-65),"PONTE",tint)
+		draw_line(RELAY,Vector2(6700,1120),tint,6)
+	if visible.intersects(Rect2(8070,500,1900,1600)):
+		var at:=Vector2(8100,650)
+		draw_rect(Rect2(at-Vector2(20,55),Vector2(665,240)),Color("202c3a"))
+		draw_label(at,"REDE: DOIS CIRCUITOS ATIVOS",Color("e5d8b6"),29)
+		draw_label(at+Vector2(0,45),"A / C: exatamente um ativo",Color("d3e5f2"),27)
+		draw_label(at+Vector2(0,85),"B / D: exatamente um ativo",Color("d3e5f2"),27)
+		draw_label(at+Vector2(0,125),"A e B: mesmo estado",Color("d3e5f2"),27)
+		draw_label(at+Vector2(0,165),"C e D: nao juntos",Color("d3e5f2"),27)
+		for i in range(PADS.size()):
+			var p: Vector2=PADS[i]
+			var on: bool=(pad_mask&(1<<i))!=0
+			var c: Color=Color("83dab4") if on else Color("8999ad")
+			draw_circle(p,63,Color(c,0.18))
+			draw_arc(p,63,0,TAU,36,c,5)
+			draw_label(p+Vector2(-13,12),["A","B","C","D"][i],c,38)
+		for i in range(4):
+			draw_line(PADS[i]+Vector2(65,0),Vector2(10000,PADS[i].y),Color(0.35,0.55,0.68,0.22),3)
+
+func _draw() -> void:
+	super._draw()
+	if not product_ready: return
+	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	for shot in siege_shots:
+		var p: Vector2=shot.pos
+		draw_line(p-shot.vel.normalized()*23,p,Color("ffb66f"),5)
+		draw_circle(p,6,Color("ffe0a3"))
+	if boss_started and not boss_won: draw_boss_cue()
+	draw_set_transform(Vector2.ZERO)
+
+func draw_enemy(e) -> void:
+	if product_ready and e.role=="fabricator":
+		var p: Vector2=e.pos
+		draw_rect(Rect2(p-Vector2(65,65),Vector2(130,130)),Color("6c7980"))
+		draw_circle(p,40,Color("df9a58"))
+		draw_arc(p,48,0,TAU*clampf(e.hp/e.max_hp,0,1),36,Color("ffe6a5"),6)
+		return
+	super.draw_enemy(e)
+	if product_ready and e.role=="courier":
+		draw_arc(e.pos,e.radius+12,0,TAU,24,Color("ffbc70"),3)
+	elif product_ready and e.role=="saboteur" and siege_state=="active":
+		draw_line(e.pos,RELAY,Color(1.0,0.5,0.2,0.15),2)
