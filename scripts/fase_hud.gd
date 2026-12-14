@@ -18,7 +18,15 @@ func _draw() -> void:
 	elif game.stage in [1, 3, 8, 10]: sub = "ONDA %d/%d   RESTAM %d" % [game.encounter_wave + 1, game.arena_wave_count(), game.remaining(game.stage)]
 	elif game.stage == 4: sub = "RELES RESTANTES %d/2" % game.relays_remaining()
 	elif game.stage == 9: sub = "CONTROLES DE MANUTENCAO"
-	elif game.stage == 5: sub = "ALVOS RESTANTES %d" % game.remaining(5)
+	elif game.stage == 5:
+		sub = "ALVOS RESTANTES %d" % game.remaining(5)
+		for actor in game.enemies:
+			if actor.alive and actor.role == "colossus":
+				var ratio: float = clampf(actor.hp / actor.max_hp, 0.0, 1.0)
+				var bar := Rect2(s.x * 0.5 - 150, 116, 300, 9)
+				draw_rect(bar, Color("303843"))
+				draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Color("ffb16e"))
+				break
 	label(Vector2(24, 100), sub, 14, Color("9eabb9"))
 	draw_rect(Rect2(s.x - 122, 12, 110, 44), Color(0.14, 0.18, 0.23, 0.95))
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")

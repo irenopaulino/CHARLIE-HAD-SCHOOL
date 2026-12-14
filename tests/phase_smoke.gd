@@ -142,6 +142,8 @@ func run() -> void:
 	check(boss != null, "colossus exists")
 	if boss != null:
 		check(not game.can_grab_target(boss) and boss.radius == 88.0, "colossus cannot be trivially grabbed")
+		boss.stun = 0.12
+		check(game.electric_damage(boss, 3.0) == 3.0 and boss.stun == 0.0, "boss takes electric damage without indefinite stun")
 	eliminate(game, 5)
 	game.advance_stage(0.016)
 	check(game.stage == 6 and not game.gate_closed("boss_out"), "boss opens exit")

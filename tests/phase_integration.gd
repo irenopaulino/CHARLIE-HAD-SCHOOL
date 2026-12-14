@@ -6,6 +6,7 @@ const DT: float = 1.0 / 60.0
 const MAX_TICKS: int = 60 * 420
 var failures: int = 0
 var route_step: int = 0
+var maintenance_leg: int = -1
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -115,26 +116,25 @@ func puzzle(game) -> void:
 		precision_route(game, [Vector2(7690, 1810), Vector2(7920, 1810), Vector2(8350, 1810)])
 
 func maintenance(game) -> void:
-	if game.gate_closed("maintenance_shutter"):
-		var center: Vector2 = game.walls[game.maintenance_relays[0]].rect.get_center()
-		var firing := Vector2(9800, 1550)
-		if game.pos.distance_to(firing) > 35.0:
-			precision_route(game, [Vector2(9700, 1800), firing])
+	var leg: int = 0 if game.gate_closed("maintenance_shutter") else (1 if game.gate_closed("maintenance_out") else 2)
+	if maintenance_leg != leg:
+		maintenance_leg = leg
+		route_step = 0
+	if leg == 0:
+		var route: Array[Vector2] = [Vector2(9700, 1800), Vector2(9700, 1550), Vector2(9800, 1550)]
+		if route_step < route.size():
+			precision_route(game, route)
 		else:
+			var center: Vector2 = game.walls[game.maintenance_relays[0]].rect.get_center()
 			drive(game, Vector2.ZERO, center - (game.pos + Vector2(game.facing * 4.0, -9.0)), false, true)
-	elif game.gate_closed("maintenance_out"):
-		var center: Vector2 = game.walls[game.maintenance_relays[1]].rect.get_center()
-		var firing := Vector2(10320, 2070)
-		if game.pos.distance_to(firing) > 40.0:
-			# Route through the shutter gap, then descend on its right.
-			# Approach the opening from the upper gallery through its left edge.
-			var target := Vector2(10080, 1790)
-			if game.pos.x < 10075.0 and game.pos.y < 1690.0: target = Vector2(10082, 1590)
-			elif game.pos.y < 1710.0: target = Vector2(10082, 1790)
-			elif game.pos.x < 10170.0: target = Vector2(10200, 1790)
-			else: target = firing
-			drive(game, ((target - game.pos) / 80.0).limit_length(1.0), target - game.pos, false, false)
+	elif leg == 1:
+		var route: Array[Vector2] = [Vector2(10082, 1550), Vector2(10082, 1790), Vector2(10200, 1790), Vector2(10320, 2070)]
+		# On checkpoint recovery the player may already be inside the gallery.
+		if route_step == 0 and game.pos.x > 10155.0: route_step = 2
+		if route_step < route.size():
+			precision_route(game, route)
 		else:
+			var center: Vector2 = game.walls[game.maintenance_relays[1]].rect.get_center()
 			drive(game, Vector2.ZERO, center - (game.pos + Vector2(game.facing * 4.0, -9.0)), false, true)
 	else:
 		fly_to(game, Vector2(11200, 2000))
@@ -160,6 +160,7 @@ func run() -> void:
 		if game.deaths != last_deaths:
 			last_deaths = game.deaths
 			route_step = 0
+			maintenance_leg = -1
 			print("INTEGRATION death=", last_deaths, " stage=", game.stage)
 		if game.finished: break
 		if game.death_timer < 0.0:

@@ -47,6 +47,7 @@ var notice: String = ""
 var notice_time: float = 0.0
 var shot_gap: float = 0.0
 var missile_clock: float = 1.0
+var boss_band: int = -1
 const MISSILE_LAUNCHER := Vector2(7550, 1790)
 const MISSILE_LIMIT: int = 3
 const MAX_WINDUPS: int = 2
@@ -180,7 +181,7 @@ func build_level() -> void:
 		add_wall(Rect2(x, 2000, 72, 68), 2)
 	# Maintenance: a raised bypass and a lower gallery. The first relay
 	# physically opens the lower access; the second opens the exit.
-	structure(Rect2(9750, 1650, 310, 25))
+	structure(Rect2(9750, 1650, 280, 25))
 	structure(Rect2(10200, 1650, 360, 25))
 	structure(Rect2(10110, 1900, 30, 300))
 	structure(Rect2(10110, BUNKER_ROOF, 30, 225))
@@ -383,6 +384,7 @@ func enter_arena(which: int) -> void:
 	save_checkpoint()
 
 func start_boss() -> void:
+	boss_band = -1
 	stage = 5
 	encounter_wave = 0
 	next_group = -1.0
@@ -475,6 +477,14 @@ func advance_stage(dt: float) -> void:
 		11:
 			if pos.x > 13130.0: start_boss()
 		5:
+			for e in enemies:
+				if not e.alive or e.role != "colossus": continue
+				var fraction: float = e.hp / e.max_hp
+				var band: int = 0 if fraction >= 0.67 else (1 if fraction >= 0.34 else 2)
+				if band != boss_band:
+					boss_band = band
+					if band == 1: announce("COLOSSO: LEQUE AMPLIADO - DESVIE")
+					elif band == 2: announce("COLOSSO: MISSEIS - INTERCEPTE")
 			if remaining(5) == 0:
 				set_gate("boss_in", false)
 				set_gate("boss_out", false)
@@ -567,6 +577,8 @@ func restore_checkpoint() -> void:
 
 func electric_damage(target, amount: float) -> float:
 	if target.role == "armored": return maxf(target.hp, amount)
+	# The boss takes full electrical damage but cannot be permanently stunned by a held beam.
+	if target.role == "colossus": target.stun = 0.0
 	return amount
 
 func can_grab_target(target) -> bool:
