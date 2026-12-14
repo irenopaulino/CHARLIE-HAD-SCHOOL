@@ -238,6 +238,9 @@ func machine_route(game) -> void:
 			drag(game,9,grip+delta.normalized()*65.0)
 			release(game,9,grip+delta.normalized()*65.0)
 		"weight","chain":
+			if n.get("physical_weight",false):
+				physical_weight_route(game,n)
+				return
 			if not n.seated:
 				if not machine_grip(game,n): return
 				var target: Vector2=game.machinery.socket(n)
@@ -625,3 +628,30 @@ func verify_boss_cues() -> void:
 	game.queue_free()
 	await process_frame
 	scene=null
+
+func physical_weight_route(game,n: Dictionary) -> void:
+	var target: Vector2=game.machinery.socket(n)
+	var w: Dictionary=game.walls[n.load]
+	var payload: Vector2=w.rect.get_center()
+	if game.held_wall!=n.load and w.alive and w.flying and absf(payload.x-target.x)<80 and payload.y<target.y+12:
+		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		return
+	if not machine_grip(game,n): return
+	# A real platform has an underside. Approach around its edge, then drop
+	# the free load onto the top; do not try to pull it through steel.
+	if game.pos.y>target.y-85:
+		if absf(game.pos.x-target.x)<182:
+			var side: float=-1.0 if game.pos.x<=target.x else 1.0
+			drive(game,Vector2(side,0),Vector2(side,0),false,false)
+		else:
+			drive(game,Vector2.UP,Vector2.UP,false,false)
+		return
+	if absf(payload.x-target.x)<60 and payload.y>=target.y-160 and payload.y<=target.y+4:
+		var grip: Vector2=game.button_center(2)
+		drive(game,Vector2.ZERO,Vector2.DOWN,false,false)
+		press(game,9,grip)
+		release(game,9,grip)
+		return
+	var goal: Vector2=target+Vector2(0,-100)
+	var delta: Vector2=goal-game.pos
+	drive(game,(delta/80.0).limit_length(1.0),delta,false,false)

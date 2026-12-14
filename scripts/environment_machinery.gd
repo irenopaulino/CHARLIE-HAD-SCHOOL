@@ -589,10 +589,14 @@ func plate_loads(n: Dictionary) -> Array[int]:
 	var r: Rect2=game.walls[n.plate].rect
 	for i in range(game.walls.size()):
 		var w: Dictionary=game.walls[i]
-		if not w.alive or w.fixed or not w.movable or w.flying or game.held_wall==i or w.vel.length()>160.0: continue
+		if not w.alive or w.fixed or not w.movable or game.held_wall==i or w.vel.length()>160.0: continue
 		var box: Rect2=w.rect
-		if absf(box.end.y-r.position.y)>13.0: continue
-		if box.get_center().x<r.position.x+10 or box.get_center().x>r.end.x-10: continue
+		if absf(box.end.y-r.position.y)>(4.0 if w.flying else 13.0): continue
+		if box.get_center().x<r.position.x+box.size.x*0.5 or box.get_center().x>r.end.x-box.size.x*0.5: continue
+		# Resolve low-speed top contact as a resting support; do not remove cargo.
+		w.rect.position.y=r.position.y-box.size.y
+		w.flying=false
+		w.vel=Vector2.ZERO
 		result.append(i)
 	return result
 
