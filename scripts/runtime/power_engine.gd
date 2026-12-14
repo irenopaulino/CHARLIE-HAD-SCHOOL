@@ -4,6 +4,7 @@ extends Node2D
 
 const Alvo = preload("res://scripts/alvo.gd")
 const CharlieArt = preload("res://scripts/runtime/charlie_art.gd")
+var charlie_visual = CharlieArt.new()
 const SIZE = Vector2(3000, 1180)
 const FLOOR = 1100.0
 var world_size: Vector2 = SIZE
@@ -2236,7 +2237,7 @@ func draw_player() -> void:
 	var mirror: float = -1.0 if facing < 0.0 else 1.0
 	draw_set_transform(sd_world_to_screen(pos + Vector2(0, hover)), angle, Vector2(mirror, 1.0) * sd_draw_scale())
 	var flight: float = clampf(vel.length() / maxf(hover_speed, 1.0), 0.0, 1.0)
-	CharlieArt.draw_pose(self, time, flight, laser)
+	charlie_visual.draw_pose(self, time, flight, laser, boost or dash_travel_protected or sd_state == 3, lightning, held != null or held_wall >= 0, clampf(vel.y / maxf(hover_speed,1.0),-1.0,1.0))
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 
 # Keep the original method signature for dash echoes and projection callers.
