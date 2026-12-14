@@ -9,7 +9,7 @@ const DEFINITIONS := {
 	12: [{"kind":"cut","x":500,"y":1820,"deps":[]},{"kind":"chain","x":1350,"y":900,"deps":[0]},{"kind":"chain","x":2200,"y":1840,"deps":[0]},{"kind":"charge","x":2800,"y":900,"deps":[1,2],"pulse":12},{"kind":"beam","x":1250,"y":1780,"deps":[1,2],"pulse":12},{"kind":"merge","x":1950,"y":1300,"deps":[3,4]},{"kind":"throw","x":2900,"y":1800,"deps":[5]}],
 	14: [{"kind":"weight","x":600,"y":850,"deps":[]},{"kind":"weight","x":1200,"y":1800,"deps":[]},{"kind":"merge","x":1500,"y":1400,"deps":[0,1]},{"kind":"throw","x":2150,"y":850,"deps":[2]},{"kind":"weight","x":2850,"y":850,"deps":[3]},{"kind":"throw","x":2850,"y":1800,"deps":[2,4]}],
 	17: [{"kind":"cut","x":500,"y":850,"deps":[]},{"kind":"cut","x":500,"y":1800,"deps":[]},{"kind":"weight","x":1350,"y":850,"deps":[0]},{"kind":"weight","x":1350,"y":1800,"deps":[1]},{"kind":"merge","x":1800,"y":1350,"deps":[2,3]},{"kind":"throw","x":2300,"y":850,"deps":[4]},{"kind":"dash","x":2870,"y":1800,"deps":[5],"axis":[0,1]}],
-	18: [{"kind":"beam","x":500,"y":1750,"deps":[]},{"kind":"dash","x":1250,"y":850,"deps":[0],"axis":[0,-1]},{"kind":"charge","x":1800,"y":1800,"deps":[1],"pulse":10},{"kind":"beam","x":2200,"y":850,"deps":[1],"pulse":10},{"kind":"merge","x":2400,"y":1350,"deps":[2,3]},{"kind":"throw","x":2850,"y":850,"deps":[4]},{"kind":"dash","x":2850,"y":1800,"deps":[5],"axis":[0,1]}],
+	18: [{"kind":"beam","x":500,"y":1750,"deps":[]},{"kind":"dash","x":1250,"y":850,"deps":[0],"axis":[0,-1]},{"kind":"charge","x":1800,"y":1800,"deps":[1],"pulse":9},{"kind":"beam","x":2200,"y":850,"deps":[1],"pulse":7},{"kind":"merge","x":2400,"y":1350,"deps":[2,3]},{"kind":"throw","x":3020,"y":1450,"deps":[4]},{"kind":"dash","x":2850,"y":1800,"deps":[5],"axis":[0,1]}],
 	20: [{"kind":"cut","x":500,"y":850,"deps":[]},{"kind":"weight","x":500,"y":1810,"deps":[]},{"kind":"chain","x":1400,"y":850,"deps":[0,1]},{"kind":"throw","x":1400,"y":1800,"deps":[0,1]},{"kind":"charge","x":2200,"y":850,"deps":[2,3],"pulse":12},{"kind":"beam","x":2200,"y":1800,"deps":[2,3],"pulse":12},{"kind":"merge","x":2600,"y":1320,"deps":[4,5]},{"kind":"dash","x":2880,"y":850,"deps":[6],"axis":[-1,0]},{"kind":"dash","x":2880,"y":1800,"deps":[7],"axis":[0,1]}]
 }
 const DONE_COLOR := Color("8ee2b4")
@@ -21,12 +21,14 @@ var nodes: Array=[]
 var current_room: int=-1
 var torque_shutter: int=-1
 var induction_shutter: int=-1
+var compressor_shutter: int=-1
 
 func build() -> void:
 	rooms.clear()
 	nodes.clear()
 	torque_shutter=-1
 	induction_shutter=-1
+	compressor_shutter=-1
 	for key in DEFINITIONS:
 		var index: int=game.room_index(key)
 		var list: Array=[]
@@ -50,6 +52,8 @@ func build() -> void:
 			n.flywheel=key==3 and n.kind=="dash" and not n.deps.is_empty()
 			n.moving_contact=(key==6 and n.kind=="charge" and n.get("pulse",0.0)>0.0) or (key==8 and n.kind=="beam")
 			n.optical=key==8 and n.kind=="beam"
+			n.crossing=key==18 and n.kind=="merge"
+			n.travel=0.0
 			if n.kind=="cut":
 				game.add_wall(Rect2(n.p-Vector2(28,35),Vector2(56,70)),2)
 				n.wall=game.walls.size()-1
@@ -75,6 +79,10 @@ func build() -> void:
 	game.structure(Rect2(x,game.TURBINE_TOP,54,1330.0-game.TURBINE_TOP))
 	game.structure(Rect2(x,1570,54,game.LEVEL_FLOOR-1570))
 	induction_shutter=game.structure(Rect2(x,1330,54,240))
+	x=game.room_start(game.room_index(18))+2580.0
+	game.structure(Rect2(x,game.TURBINE_TOP,54,1330.0-game.TURBINE_TOP))
+	game.structure(Rect2(x,1570,54,game.LEVEL_FLOOR-1570))
+	compressor_shutter=game.structure(Rect2(x,1330,54,240))
 
 func enter(index: int) -> void:
 	current_room=index
@@ -94,6 +102,10 @@ func enter(index: int) -> void:
 				w.flying=false
 	if game.room_id(index)==3: game.walls[torque_shutter].alive=true
 	if game.room_id(index)==6: game.walls[induction_shutter].alive=true
+	if game.room_id(index)==18:
+		var shutter: Dictionary=game.walls[compressor_shutter]
+		shutter.alive=true
+		shutter.rect.size.y=240.0
 	refresh()
 
 func restore(index: int,state: Array) -> void:
@@ -191,7 +203,7 @@ func refresh() -> void:
 			if n.wall>=0: game.walls[n.wall].fixed=false
 			if n.kind in ["dash","throw","fall"]: game.machine_actor(n.p,n.kind,i)
 			if n.load>=0: reset_load(n)
-		if n.kind=="merge": resolve(n)
+		if n.kind=="merge" and not n.get("crossing",false): resolve(n)
 
 func resolve(n: Dictionary) -> void:
 	if live(n): return
@@ -308,7 +320,32 @@ func tick(dt: float) -> void:
 			game.sound(game.impact_sound,-10.0,1.05)
 			if n.kind=="weight": resolve(n)
 	refresh()
+	if game.room_id(current_room)==18:
+		tick_compressor(dt)
+		refresh()
 	retire_consumed_pulses()
+
+func tick_compressor(dt: float) -> void:
+	var n: Dictionary=nodes[4]
+	var w: Dictionary=game.walls[compressor_shutter]
+	var x: float=game.room_start(current_room)+2580.0
+	var available: bool=n.done or ready(n)
+	var target: float=1.0 if available else 0.0
+	var next: float=move_toward(float(n.travel),target,dt*2.5)
+	var candidate:=Rect2(x,1330,54,maxf(0.1,240.0*(1.0-next)))
+	# A closing safety edge stalls rather than intersecting the player.
+	if next<float(n.travel) and candidate.grow(game.PLAYER_R+3).has_point(game.pos):
+		next=float(n.travel)
+		candidate=Rect2(x,1330,54,maxf(0.1,240.0*(1.0-next)))
+	n.travel=next
+	w.rect=candidate
+	w.alive=next<0.999
+	if not n.done and available and game.pos.x>x+54+game.PLAYER_R+8:
+		resolve(n)
+		game.burst(Vector2(x+27,1450),Vector2.UP*120, DONE_COLOR,16)
+
+func compressor_crossing_ready() -> bool:
+	return game.room_id(current_room)==18 and not nodes[4].done and ready(nodes[4])
 
 func electric_contact(origin: Vector2,direction: Vector2,point: Vector2) -> bool:
 	var delta: Vector2=point-origin
@@ -361,6 +398,14 @@ func draw_actor(e) -> void:
 
 func draw() -> void:
 	if nodes.is_empty(): return
+	if game.room_id(current_room)==18:
+		var x: float=game.room_start(current_room)+2580.0
+		var p: Vector2=Vector2(x+27,1330)
+		var travel: float=nodes[4].travel
+		game.draw_rect(Rect2(p-Vector2(57,80),Vector2(114,80)),Color("34424c"))
+		game.draw_line(p-Vector2(0,65),p+Vector2(0,240*(1-travel)),READY_COLOR,13)
+		for y in range(1350,1570,30):
+			game.draw_line(Vector2(x-12,y),Vector2(x-5,y),DONE_COLOR if nodes[4].done else READY_COLOR,5)
 	for n in nodes:
 		var p: Vector2=contact_point(n)
 		for dep in n.deps:
@@ -478,9 +523,10 @@ func draw() -> void:
 # Navigation helper is a test utility; the actual route is solid geometry.
 func passage_route(target: Vector2) -> Vector2:
 	var x: float=game.room_start(current_room)
-	var wall_x: float=x+(2460.0 if game.room_id(current_room)==3 else 1900.0)
-	if game.room_id(current_room) not in [3,6]: return target
-	var gap_y: float=1250.0 if game.room_id(current_room)==3 else 1450.0
+	var id: int=game.room_id(current_room)
+	if id not in [3,6,18]: return target
+	var wall_x: float=x+(2460.0 if id==3 else (1900.0 if id==6 else 2580.0))
+	var gap_y: float=1250.0 if id==3 else 1450.0
 	var clearance: float=game.PLAYER_R+8.0
 	var crossing_right: bool=target.x>wall_x+54+clearance and game.pos.x<=wall_x+54+clearance
 	var crossing_left: bool=target.x<wall_x-clearance and game.pos.x>=wall_x-clearance

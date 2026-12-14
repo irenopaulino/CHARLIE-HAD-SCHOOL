@@ -61,7 +61,9 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.06, 0.08, 0.84))
 		center_label(s * 0.5 - Vector2(0, 52), "FASE CONCLUIDA", 42, Color("a6e4c1"))
 		center_label(s * 0.5, "%d derrotados  |  %d mortes  |  %d segundos" % [game.kills, game.deaths, roundi(game.level_seconds)], 23)
-		center_label(s * 0.5 + Vector2(0, 45), "R / REINICIAR para jogar novamente", 18)
+		if game.has_method("discovery_count") and game.discovery_count()>0:
+			center_label(s * 0.5 + Vector2(0, 30), "%d descobertas" % game.discovery_count(), 18, Color("ffe19a"))
+		center_label(s * 0.5 + Vector2(0, 62), "R / REINICIAR para jogar novamente", 18)
 		draw_rect(Rect2(s.x - 122, 12, 110, 44), Color("35424e"))
 		center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	# Draw last so the control is accessible even on victory or defeat overlays.

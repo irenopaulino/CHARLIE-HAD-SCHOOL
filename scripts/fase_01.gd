@@ -1032,8 +1032,11 @@ func fire_energy(origin: Vector2, direction: Vector2, speed: float, damage: floa
 	if bullets.size() >= 150: return
 	bullets.append({"pos": origin, "vel": direction * speed, "life": 2.4, "damage": damage, "color": ENERGY, "fresh": true})
 
+func missile_emitter_powered() -> bool:
+	return stage==4 and gate_closed("puzzle")
+
 func update_missile_corridor(dt: float) -> void:
-	if stage != 4 or not gate_closed("puzzle"): return
+	if not missile_emitter_powered(): return
 	var visible: bool = presentation_attack_visible(missile_launcher())
 	var offset: Vector2 = pos - missile_launcher()
 	if not visible or pos.x < missile_start_x() or offset.length() < 140.0 or offset.length() > 850.0 or line_blocked(missile_launcher(), pos):
@@ -1198,7 +1201,7 @@ func _draw() -> void:
 		if thermal and not w.fixed:
 			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2(r.size.x - 8, 6)), RED)
 			draw_rect(Rect2(r.position + Vector2(4, 8), Vector2((r.size.x - 8) * clampf(w.hp / w.max, 0.0, 1.0), 6)), GOLD)
-	if stage == 4 and gate_closed("puzzle"):
+	if missile_emitter_powered():
 		draw_rect(Rect2(missile_launcher() - Vector2(15, 20), Vector2(30, 40)), Color("596776"))
 		draw_circle(missile_launcher(), 9.0, RED if missile_clock <= 0.65 else GOLD)
 		if missile_clock <= 0.65: draw_arc(missile_launcher(), 30.0, 0.0, TAU, 30, RED, 2.0)

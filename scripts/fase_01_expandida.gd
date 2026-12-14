@@ -500,6 +500,7 @@ func _draw() -> void:
 	if room_done or ROOMS[room].mode=="exit":
 		draw_colored_polygon(PackedVector2Array([marker+Vector2(-30,-22),marker+Vector2(8,-22),marker+Vector2(8,-36),marker+Vector2(42,0),marker+Vector2(8,36),marker+Vector2(8,22),marker+Vector2(-30,22)]),c)
 	if room_id()==0: draw_discoveries()
+	if stage==4: draw_missile_network()
 	if room_id() in [19,21]: draw_security()
 	if ROOMS[room].mode=="machine": machinery.draw()
 	if ROOMS[room].mode=="turbine": draw_turbine()
@@ -699,7 +700,16 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 	if e.encounter>=1000 and ROOMS[room].mode=="machine" and machinery.is_flywheel(e):
 		if amount>0.0 and e.alive: machinery.apply_torque(e,impulse)
 		return
+	var previous_layer: int=e.boss_layer
+	var previous_hp: float=e.hp
 	super.hurt(e,amount,impulse,from_laser,source)
+	if e.role=="colossus" and previous_hp>e.hp:
+		if not e.alive or e.boss_layer!=previous_layer:
+			var hue: Color=[Color("83ecf4"),Color("9de9ff"),Color("e2af76"),Color("ff805f")][clampi(previous_layer,0,3)]
+			ring(e.pos,e.radius+110,hue)
+			burst(e.pos,Vector2.UP*230,hue,20)
+			sound(zap_sound,-9.0,0.72+0.15*previous_layer)
+			shake=maxf(shake,9.0)
 	if e.encounter>=1000 and not e.alive and ROOMS[room].mode=="machine": machinery.resolve(machinery.nodes[e.encounter-1000])
 
 func electric_apply(e,amount: float,dt: float) -> void:
@@ -859,6 +869,9 @@ func draw_colossus(e) -> void:
 			for side in [-1,1]: draw_line(p+Vector2(side*32,-35),p+Vector2(side*65,-70),steel.lightened(0.2),10)
 	if e.attack_windup>0.0:
 		var muzzle: Vector2=p+e.attack_aim*(r+5)
+		var duration: float=0.85 if e.boss_attack_mode=="lane" else (0.70 if e.boss_attack_mode=="missile" else 0.55)
+		var ready_ratio: float=1.0-clampf(e.attack_windup/duration,0,1)
+		draw_arc(p,r+19,-PI/2,-PI/2+TAU*ready_ratio,44,Color("ffb477"),5)
 		if e.boss_attack_mode=="missile":
 			draw_line(p,muzzle,Color("ffb25c"),12)
 			draw_colored_polygon(PackedVector2Array([muzzle+e.attack_aim*18,muzzle-e.attack_aim*12+e.attack_aim.orthogonal()*10,muzzle-e.attack_aim*12-e.attack_aim.orthogonal()*10]),Color("fff1c6"))
@@ -868,6 +881,10 @@ func draw_colossus(e) -> void:
 		else:
 			draw_line(p+Vector2(-65,-145),p+Vector2(65,-145),Color("ffebbd"),12)
 		draw_circle(muzzle,12+6*absf(sin(time*22)),Color("fff0bc"))
+	elif e.attack>0.0:
+		for side in [-1,1]:
+			var vent: Vector2=p+Vector2(side*107,-93)
+			draw_line(vent,vent+Vector2(side*24,-18),Color(0.72,0.82,0.85,clampf(e.attack,0.0,0.75)),5)
 	if time-float(rejection.get(e.get_instance_id(),-100.0))<0.24:
 		draw_arc(p,r+12,0,TAU,48,Color("ebf0fa"),5)
 	var c: Color=[Color("83ecf4"),Color("8be5ff"),Color("e8b46c"),Color("ff6855")][clampi(e.boss_layer,0,3)]
@@ -1109,3 +1126,52 @@ func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: b
 			ring(at,95.0,Color("ffe19a"))
 			sound(impact_sound,-10.0,0.64)
 			break
+
+func check_precision_hazards(from: Vector2,to: Vector2) -> void:
+	if room_id()!=5:
+		super.check_precision_hazards(from,to)
+		return
+	var travel: Vector2=to-from
+	var length: float=travel.length()
+	var best: float=INF
+	var surface: Rect2=Rect2()
+	for hazard in precision_hazards():
+		var bounds: Rect2=hazard.grow(PLAYER_R)
+		var distance: float=0.0 if bounds.has_point(from) else (ray_rect(from,travel/length,bounds,length) if length>0.001 else -1.0)
+		if distance>=0.0 and distance<best:
+			best=distance
+			surface=hazard
+	if best==INF: return
+	var bounds: Rect2=surface.grow(PLAYER_R)
+	var at: Vector2=from+travel.normalized()*best
+	var faces: Array[float]=[absf(at.x-bounds.position.x),absf(at.x-bounds.end.x),absf(at.y-bounds.position.y),absf(at.y-bounds.end.y)]
+	var side: int=faces.find(faces.min())
+	var normal: Vector2=[Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN][side]
+	if side==0: at.x=bounds.position.x
+	elif side==1: at.x=bounds.end.x
+	elif side==2: at.y=bounds.position.y
+	else: at.y=bounds.end.y
+	pos=at+normal*4.0
+	vel=Vector2.ZERO
+	damage_player(24.0,"hazard",surface.get_center(),at)
+	hit_grace=maxf(hit_grace,0.45)
+
+func missile_emitter_powered() -> bool:
+	return super.missile_emitter_powered() and relays_remaining()>0
+
+func draw_missile_network() -> void:
+	if stage!=4: return
+	var p: Vector2=missile_launcher()
+	var powered: bool=missile_emitter_powered()
+	draw_rect(Rect2(p-Vector2(29,29),Vector2(58,58)),Color("303d47"),false,4)
+	for index in relays:
+		var w: Dictionary=walls[index]
+		var q: Vector2=w.rect.get_center()
+		var cable: PackedVector2Array=PackedVector2Array([q,Vector2(p.x,q.y),p])
+		draw_polyline(cable,Color(0.95,0.55,0.28,0.55) if w.alive and powered else Color(0.3,0.42,0.46,0.5),3)
+	if not powered:
+		draw_circle(p,9,Color("53656b"))
+		draw_line(p-Vector2(18,18),p+Vector2(18,18),Color("89a89e"),4)
+
+func discovery_count() -> int:
+	return discovered.size()

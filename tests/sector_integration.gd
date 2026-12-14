@@ -188,7 +188,9 @@ func machine_grip(game,n: Dictionary) -> bool:
 		release(game,9,grip)
 		return false
 	var delta: Vector2=w.rect.get_center()-game.pos
-	drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
+	if game.room_id()==18 and delta.length()>95.0:
+		machine_move(game,w.rect.get_center(),false)
+	else: drive(game,(delta/85.0).limit_length(1.0),delta,false,false)
 	if delta.length()<95.0 and game.sf.visible(game.pos,w.rect.get_center(),n.load):
 		press(game,9,grip)
 		release(game,9,grip)
@@ -197,7 +199,9 @@ func machine_grip(game,n: Dictionary) -> bool:
 func machine_route(game) -> void:
 	var i: int=game.machinery.next_index()
 	if i<0:
-		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		if game.room_id()==18 and game.machinery.compressor_crossing_ready():
+			machine_move(game,Vector2(game.room_start(game.room)+2800,1450))
+		else: drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 		return
 	var n: Dictionary=game.machinery.nodes[i]
 	var p: Vector2=game.machinery.contact_point(n)
@@ -377,6 +381,24 @@ func verify_machine_rules() -> void:
 	machine_check(weight.done and weight.seated and not m.nodes[2].done,"seated mass closes only its own branch")
 	game.restore_checkpoint()
 	machine_check(game.room_id()==14 and not game.machinery.nodes[0].done,"checkpoint restores machine state, not stale solved flags")
+	game.enter_room(game.room_index(18))
+	m.resolve(m.nodes[0])
+	m.tick(DT)
+	m.resolve(m.nodes[1])
+	m.tick(DT)
+	m.resolve(m.nodes[2])
+	m.resolve(m.nodes[3])
+	game.pos=Vector2(game.room_start(game.room)+2400,1450)
+	m.tick(0.45)
+	machine_check(not game.walls[m.compressor_shutter].alive and not m.nodes[4].done,"overlapping live energy opens actual shutter but does not solve crossing")
+	m.tick(10.0)
+	machine_check(game.walls[m.compressor_shutter].alive and not m.nodes[4].done,"expired energy recloses passage without completing puzzle")
+	m.resolve(m.nodes[2])
+	m.resolve(m.nodes[3])
+	m.tick(0.45)
+	game.pos=Vector2(game.room_start(game.room)+2800,1450)
+	m.tick(DT)
+	machine_check(m.nodes[4].done and not game.walls[m.compressor_shutter].alive,"successful physical crossing latches compressor output")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout
@@ -417,6 +439,16 @@ func verify_discoveries() -> void:
 		if game.security_actor(e): e.alive=false
 		else: optional+=1
 	machine_check(game.security_released() and optional>0,"access can open without exterminating unrelated enemies")
+	game.enter_room(game.room_index(5))
+	var gap: Vector2=game.precision_gaps()[0]
+	var wall_x: float=game.room_start(game.room)+gap.x
+	game.hit_grace=0.0
+	game.check_precision_hazards(Vector2(wall_x-160,1550),Vector2(wall_x+160,1550))
+	machine_check(game.health==76.0 and game.death_timer<0.0 and game.pos.x<wall_x,"introductory hazard stops at contact and allows recovery")
+	game.enter_room(game.room_index(22))
+	machine_check(game.missile_emitter_powered(),"live relays power real launcher")
+	for id in game.relays: game.walls[id].alive=false
+	machine_check(not game.missile_emitter_powered(),"destroyed relays cut future missile launches")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout
