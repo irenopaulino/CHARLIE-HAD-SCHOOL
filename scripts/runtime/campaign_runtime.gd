@@ -886,7 +886,7 @@ func _draw() -> void:
 		if shot.get("missile",false):
 			var n: Vector2=axis.orthogonal()
 			draw_line(at-axis*12,at-axis*39,Color("ff7843"),6)
-			draw_colored_polygon(PackedVector2Array([at+axis*16,at-axis*9+n*8,at-axis*9-n*8]),Color("ffe6b0"))
+			draw_world_polygon(PackedVector2Array([at+axis*16,at-axis*9+n*8,at-axis*9-n*8]),Color("ffe6b0"))
 			draw_arc(at,12,0,TAU,18,Color(1,0.54,0.23,0.8),2)
 		else:
 			draw_line(at-axis*18,at+axis*4,Color("b798ff"),4)
@@ -911,7 +911,7 @@ func draw_damage_cue() -> void:
 	if direction!=Vector2.ZERO:
 		var n: Vector2=direction.orthogonal()
 		var tail: Vector2=p-direction*52.0
-		draw_colored_polygon(PackedVector2Array([p,tail+n*11.0,tail-direction*10.0,tail-n*11.0]),c)
+		draw_world_polygon(PackedVector2Array([p,tail+n*11.0,tail-direction*10.0,tail-n*11.0]),c)
 	draw_circle(p,5.0,Color(1,0.94,0.82,c.a))
 
 func sd_allowed() -> bool:
