@@ -3,3 +3,6 @@ A cena principal permanece fase_01_produto.tscn. Este marco solicita uma única 
 
 ## Correção de densidade no gate final
 O primeiro percurso automatizado integral alcançou o exterior em 24–26 segundos, evidenciando que a maior parte da ação era ignorável. A correção adiciona um bloqueio físico ligado a um comandante e sua escolta, a escolha entre combate contra a bateria e um desvio por investigação, uma perseguição exterior com arquitetura própria e dano de contato dos destroços. Não há novas habilidades, HP global inflado ou quotas de poderes. Os tempos de simulação não demonstram duração humana. O gate é repetido apenas para validar esta correção de entrega, não por commit intermediário.
+
+## Correção de exportação
+Gate de jogabilidade de 26de3cf: 755 verificações, percurso completo em ambos os modos sem mortes simuladas. Corrigida configuração de importação de compressão ETC2/ASTC e S3TC/BPTC requerida pelo preset Web. A validação final deve confirmar a exportação, não apenas o percurso simulado. A duração humana e a direção artística continuam dependentes de avaliação jogável.
