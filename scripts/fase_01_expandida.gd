@@ -66,6 +66,7 @@ var turbine_previous_gap: float=900.0
 var turbine_tooth_ids: Array[int]=[]
 var precision_wall_ids: Array[int]=[]
 var hazard_stopped: bool=false
+var security_cores: Dictionary={}
 
 func room_index(id: int) -> int:
 	for i in range(ROOMS.size()):
@@ -111,6 +112,7 @@ func _ready() -> void:
 
 func reset() -> void:
 	last_material_fx=-100.0
+	security_cores.clear()
 	turbine_tooth_ids.clear()
 	precision_wall_ids.clear()
 	hazard_stopped=false
@@ -159,6 +161,7 @@ func reset() -> void:
 	machinery.build()
 	build_discoveries()
 	build_demolition_gallery()
+	build_security_networks()
 	for index in range(ROOMS.size()-1):
 		gate(room_gate(index),Rect2(room_end(index)-GATE_W,HALL_TOP,GATE_W,LEVEL_FLOOR-HALL_TOP),true)
 	# Reuse boss and missile methods with spatial hooks.
@@ -285,6 +288,7 @@ func enter_room(index: int) -> void:
 		_:
 			stage=0 if room==0 else 1
 			spawn_room_roster(room)
+	if room_id() in [19,21]: sync_security_core(false)
 	save_checkpoint()
 	announce(str(ROOMS[room].name))
 
@@ -313,6 +317,7 @@ func restore_checkpoint() -> void:
 	idle_progress=0.0
 	progress_key=""
 	super.restore_checkpoint()
+	if room_id() in [19,21]: sync_security_core(false)
 	for secret in secrets:
 		if discovered.has(secret.id): walls[secret.wall].alive=false
 	secret_flash=0.0
@@ -378,6 +383,7 @@ func advance_stage(dt: float) -> void:
 				announce("FASE CONCLUIDA")
 		_:
 			if room_id() in [19,21]:
+				sync_security_core()
 				if security_released(): finish_room()
 			elif remaining(stage)==0: finish_room()
 	var key: String="%d:%d:%d:%s" % [room,remaining(stage),relays_remaining(),objective_text()]
@@ -412,7 +418,7 @@ func objective_text() -> String:
 		var boss=boss_actor()
 		if boss!=null: return str(boss_cue().title)
 		return "ELIMINE AS ESCOLTAS"
-	if room_id() in [19,21]: return "DESATIVE A DEFESA DO ACESSO"
+	if room_id() in [19,21]: return "DESATIVE A DEFESA DO ACESSO" if security_defenders_alive() else ("ROMPA O CONTROLE DO PORTAO" if room_id()==19 else "DESTRUA A CENTRAL DE ENERGIA")
 	if mode=="puzzle" and relays_remaining()==0: return "PASSAGEM SELADA"
 	if mode=="thermal" and remaining(stage)==0: return "LASER: DERRETA A PORTA"
 	if room_id() in [13,16]:
@@ -435,7 +441,7 @@ func objective_detail() -> String:
 	if ROOMS[room].mode=="scan": return "SETOR %02d/11 | LEITOR %d/2" % [sector,scan_index+1]
 	if ROOMS[room].mode=="cargo": return "SETOR %02d/11 | REATOR" % sector
 	if ROOMS[room].mode=="puzzle": return "SETOR %02d/11 | RELES %d/%d" % [sector,relays_remaining(),relays.size()]
-	if room_id() in [19,21]: return "SETOR %02d/11 | DEFESA ATIVA" % sector
+	if room_id() in [19,21]: return "CAMPO DE PROTECAO ATIVO" if security_defenders_alive() else "CONTROLE EXPOSTO"
 	if ROOMS[room].mode in ["precision","exit","free"]: return "SETOR %02d/11 | ACESSO" % sector
 	return "SETOR %02d/11 | RESTAM %d" % [sector,remaining(stage)]
 
@@ -477,6 +483,7 @@ func objective_target() -> Vector2:
 		var id: int=int(cargo_cells[room])
 		return cargo_socket() if held_wall==id else walls[id].rect.get_center()
 	if mode=="precision": return Vector2(room_end(room)-100,TRAVEL_Y)
+	if room_id() in [19,21] and not security_defenders_alive(): return security_core_point()
 	if mode=="puzzle":
 		for id in relays:
 			if walls[id].alive: return walls[id].rect.get_center()
@@ -662,14 +669,58 @@ func combat_accepts(e,source: String) -> bool:
 func security_actor(e) -> bool:
 	return room_id() in [19,21] and e.encounter<1000 and e.role in ["armored","magnetic","ram_guard"]
 
-func security_released() -> bool:
+func security_defenders_alive() -> bool:
 	for e in enemies:
-		if e.alive and security_actor(e): return false
-	return true
+		if e.alive and security_actor(e): return true
+	return false
+
+func security_released() -> bool:
+	var id: int=int(security_cores.get(room_id(),-1))
+	return id>=0 and not walls[id].alive and not security_defenders_alive()
+
+func build_security_networks() -> void:
+	for id in [19,21]:
+		var x: float=room_end(room_index(id))-230.0
+		add_wall(Rect2(x,1580,100,96),2)
+		var index: int=walls.size()-1
+		security_cores[id]=index
+		walls[index].fixed=true
+		walls[index].laser_only=id==21
+
+func security_core_point() -> Vector2:
+	return walls[security_cores[room_id()]].rect.get_center()
+
+func sync_security_core(feedback: bool=true) -> void:
+	var w: Dictionary=walls[security_cores[room_id()]]
+	if not w.alive: return
+	var protected_now: bool=security_defenders_alive()
+	var released: bool=w.fixed and not protected_now
+	w.fixed=protected_now
+	if released and feedback:
+		var p: Vector2=w.rect.get_center()
+		ring(p,106,Color("8ee2b4"))
+		burst(p,Vector2.UP*130,Color("8ee2b4"),14)
+		sound(zap_sound,-11,0.77)
 
 func enemy_motion_goal(e) -> Vector2:
 	var desired: Vector2=super.enemy_motion_goal(e)
-	if not security_actor(e) or room_done: return desired
+	if room_id() not in [19,21] or room_done: return desired
+	if not security_actor(e):
+		if e.role not in ["drone","interceptor"] or e.attack_windup>0.0: return desired
+		var defended=null
+		var nearest: float=INF
+		for ally in enemies:
+			if not ally.alive or not security_actor(ally): continue
+			var distance: float=e.pos.distance_squared_to(ally.pos)
+			if distance<nearest:
+				nearest=distance
+				defended=ally
+		if defended==null or pos.distance_to(defended.pos)>850.0: return desired
+		var radial: Vector2=(pos-defended.pos).normalized()
+		var side: float=-1.0 if e.squad_slot%2==0 else 1.0
+		var screen: Vector2=defended.pos+radial*150+radial.orthogonal()*side*100
+		if line_blocked(e.pos,screen): return desired
+		return desired.lerp((screen-e.pos).limit_length(float(enemy_profile(e).speed)),0.45)
 	var anchor: Vector2=Vector2(room_end(room)-280.0,1740.0 if e.kind in [0,3] else e.pos.y)
 	var correction: Vector2=(anchor-e.pos).limit_length(float(enemy_profile(e).speed))
 	if absf(e.pos.x-anchor.x)>310.0: return correction
@@ -677,14 +728,26 @@ func enemy_motion_goal(e) -> Vector2:
 
 func draw_security() -> void:
 	var port: Vector2=Vector2(room_end(room)-GATE_W-16,TRAVEL_Y)
-	var active: bool=not security_released()
-	var hue: Color=Color("e8aa70") if active else Color("84dbb4")
+	var w: Dictionary=walls[security_cores[room_id()]]
+	var p: Vector2=w.rect.get_center()
+	var hue: Color=Color("e8aa70") if w.alive else Color("84dbb4")
+	draw_polyline(PackedVector2Array([p,Vector2(port.x-30,p.y),port]),Color(hue,0.65),5)
+	if w.alive:
+		draw_rect(w.rect.grow(7),hue,false,4)
+		for y in range(int(w.rect.position.y)+12,int(w.rect.end.y)-6,21):
+			draw_line(Vector2(w.rect.position.x+12,y),Vector2(w.rect.end.x-12,y),hue,4)
+		if w.fixed:
+			draw_rect(w.rect.grow(20),Color(0.34,0.78,0.88,0.19))
+			draw_rect(w.rect.grow(20),Color("86dfff"),false,5)
+		else:
+			for side in [-1,1]:
+				draw_polyline(PackedVector2Array([p+Vector2(side*80,-16),p+Vector2(side*64,0),p+Vector2(side*80,16)]),hue,5)
 	draw_rect(Rect2(port-Vector2(16,75),Vector2(16,150)),Color("303b45"))
 	for y in range(-60,61,30): draw_rect(Rect2(port+Vector2(-12,y),Vector2(8,15)),hue)
 	for e in enemies:
 		if not e.alive or not security_actor(e): continue
 		var q: Vector2=e.pos
-		draw_polyline(PackedVector2Array([q,Vector2(port.x-30,q.y),port]),Color(0.9,0.62,0.34,0.35),3)
+		draw_polyline(PackedVector2Array([q,Vector2(p.x,q.y),p]),Color(0.40,0.76,0.9,0.48),4)
 		draw_arc(q,e.radius+12,0,TAU,24,hue,2)
 
 func combat_stage_active() -> bool:

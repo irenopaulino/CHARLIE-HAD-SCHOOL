@@ -58,6 +58,8 @@ func run_expanded(instant: bool) -> void:
 						target=game.walls[id].rect.get_center()
 						break
 				fire_at(game,target)
+			elif game.room_id() in [19,21] and not game.security_defenders_alive():
+				machine_fire(game,game.security_core_point(),true)
 			elif mode=="thermal" and game.remaining(game.stage)==0:
 				fire_at(game,Vector2(game.room_end(game.room)-game.GATE_W*0.5,game.TRAVEL_Y))
 			else:
@@ -476,7 +478,24 @@ func verify_discoveries() -> void:
 	for e in game.enemies:
 		if game.security_actor(e): e.alive=false
 		else: optional+=1
-	machine_check(game.security_released() and optional>0,"access can open without exterminating unrelated enemies")
+	var control: Dictionary=game.walls[game.security_cores[19]]
+	game.break_wall(control,Vector2.RIGHT,4500,true)
+	machine_check(control.alive,"protected control rejects impact before operators are defeated and field drops")
+	game.sync_security_core(false)
+	machine_check(not control.fixed and not game.security_released(),"defender defeat exposes physical control without opening exit")
+	game.break_wall(control,Vector2.RIGHT,4500,true)
+	machine_check(game.security_released() and optional>0,"physical control destruction opens access without exterminating unrelated enemies")
+	game.enter_room(game.room_index(21))
+	for e in game.enemies:
+		if game.security_actor(e): e.alive=false
+	game.sync_security_core(false)
+	var reactor: Dictionary=game.walls[game.security_cores[21]]
+	game.break_wall(reactor,Vector2.RIGHT,4500,true)
+	machine_check(reactor.alive and reactor.laser_only,"central bus has thermal-only material")
+	game.break_wall(reactor,Vector2.RIGHT,0,false)
+	machine_check(game.security_released(),"thermal destruction releases central access")
+	game.restore_checkpoint()
+	machine_check(game.security_defenders_alive() and game.walls[game.security_cores[21]].alive and game.walls[game.security_cores[21]].fixed,"checkpoint restores protected central bus")
 	game.enter_room(game.room_index(5))
 	var gap: Vector2=game.precision_gaps()[0]
 	var wall_x: float=game.room_start(game.room)+gap.x
