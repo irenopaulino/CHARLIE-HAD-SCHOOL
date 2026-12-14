@@ -8,6 +8,7 @@ func run() -> void:
 	await verify_extra_discoveries()
 	await verify_physical_hazards()
 	await verify_boss_cues()
+	await verify_juice()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -780,6 +781,41 @@ func verify_extra_discoveries() -> void:
 	machine_check(game.discovered.has(chain.id) and game.discovered.has(overlook.id),"optional discoveries persist across checkpoint")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
+	await create_timer(0.1).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
+
+func verify_juice() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	var voices: Array[int]=[0,1,1,1,-1,-1]
+	machine_check(game.juice_voice_slot(voices,0)==-1 and game.juice_voice_slot(voices,3)==4,"routine audio cannot occupy reserved warning voices")
+	voices.assign([1,1,1,1,2,3])
+	machine_check(game.juice_voice_slot(voices,3)==0,"priority warning can replace routine effect at saturation")
+	machine_check(game.juice_sounds.size()==4 and game.juice_sounds[3].data.size()>0,"four distinct procedural sound layers generated")
+	var p: Vector2=game.pos
+	var hp: float=game.health
+	var walls_before: int=game.walls.size()
+	seed(712)
+	var expected: int=randi()
+	seed(712)
+	for i in range(3): game.juice_event(p+Vector2(i*20,0),Vector2.RIGHT,"dash",0.4,20,0,true)
+	machine_check(randi()==expected,"presentation events do not consume gameplay RNG")
+	machine_check(game.juice_chain==3 and game.juice_events[-1].tier==2,"third nearby destruction receives chain-level visual")
+	machine_check(game.pos==p and game.health==hp and game.walls.size()==walls_before,"juice never alters player or geometry state")
+	for i in range(40): game.juice_event(p,Vector2.UP,"laser",0.8,30,2,false)
+	machine_check(game.juice_events.size()<=game.JUICE_LIMIT and game.juice_recoil.length()<=18.001,"bounded effect and camera budgets")
+	game.tick_juice(1.0)
+	machine_check(game.juice_events.is_empty() and game.juice_chain==0 and game.juice_duck==0,"visual events and audio duck expire")
+	game.juice_event(p,Vector2.UP,"monument",1.0,180,2,false)
+	game.restore_checkpoint()
+	machine_check(game.juice_events.is_empty() and game.juice_recoil==Vector2.ZERO,"checkpoint clears presentation effects")
+	for p_audio in game.audio: p_audio.stop()
+	for p_audio in game.power_loops: p_audio.stop()
 	await create_timer(0.1).timeout
 	game.queue_free()
 	await process_frame

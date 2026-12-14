@@ -369,6 +369,9 @@ func setup_power_audio() -> void:
 		add_child(p)
 		power_loops.append(p)
 
+func power_audio_duck() -> float:
+	return 0.0
+
 func update_power_audio(dt: float) -> void:
 	if not audio_output_enabled: return
 	var speed_ratio: float = clampf(vel.length() / active_dash_speed(), 0.0, 1.0)
@@ -380,7 +383,7 @@ func update_power_audio(dt: float) -> void:
 			p.stop()
 			p.volume_db = -60.0
 			continue
-		var target: float = levels[i] if continuous_audio else -60.0
+		var target: float = maxf(-60.0,levels[i]-power_audio_duck()) if continuous_audio else -60.0
 		if target > -59.0 and not p.playing:
 			p.volume_db = -60.0
 			p.play()
@@ -2079,6 +2082,9 @@ func draw_dash_visuals() -> void:
 			draw_colored_polygon(PackedVector2Array([at + d * size * 2.4, at + n * size, at - d * size * 1.5, at - n * size]), Color(hot, fade * 0.8))
 			draw_colored_polygon(PackedVector2Array([at + d * size * 1.4, at + n * size * 0.45, at - d * size, at - n * size * 0.45]), core)
 
+func draw_environment_feedback() -> void:
+	pass
+
 func _draw() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
@@ -2107,6 +2113,7 @@ func _draw() -> void:
 		if w.heat > 0.01:
 			draw_circle(w.heat_pos, 4.0 + 7.0 * w.heat, Color(1.0, 0.26, 0.06, w.heat * 0.7))
 			draw_circle(w.heat_pos, 2.0, Color(1.0, 0.83, 0.45, w.heat))
+	draw_environment_feedback()
 	for d in debris:
 		var p: Vector2 = d.pos
 		var size: float = d.size

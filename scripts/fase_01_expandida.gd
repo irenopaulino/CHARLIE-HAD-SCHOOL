@@ -57,6 +57,17 @@ var demolition_chain: Dictionary={}
 var secret_flash: float=0.0
 var feedback_sounds: Array[AudioStreamWAV]=[]
 var last_material_fx: float=-100.0
+const JUICE_LIMIT: int=24
+var juice_events: Array[Dictionary]=[]
+var juice_chain: int=0
+var juice_last: float=-100.0
+var juice_last_point: Vector2=Vector2.INF
+var juice_recoil: Vector2=Vector2.ZERO
+var juice_duck: float=0.0
+var juice_sounds: Array[AudioStreamWAV]=[]
+var juice_priority_override: int=-1
+var juice_clock: float=0.0
+var juice_last_audio: float=-100.0
 const TURBINE_TOP: float=420.0
 const TURBINE_Y: float=900.0
 const TURBINE_WINDOW: float=1.25
@@ -115,8 +126,10 @@ func exit_marker() -> Vector2:
 func _ready() -> void:
 	super._ready()
 	for kind in range(5): feedback_sounds.append(make_feedback_sound(kind))
+	for kind in range(4): juice_sounds.append(make_juice_sound(kind))
 
 func reset() -> void:
+	reset_juice()
 	last_material_fx=-100.0
 	security_cores.clear()
 	reset_security_attack()
@@ -314,6 +327,7 @@ func save_checkpoint() -> void:
 	if ROOMS[room].mode=="machine": checkpoint["machine"]=machinery.nodes.duplicate(true)
 
 func restore_checkpoint() -> void:
+	reset_juice()
 	if checkpoint.is_empty():
 		reset()
 		return
@@ -364,6 +378,7 @@ func finish_room() -> void:
 	burst(exit_point,Vector2.UP*110.0,Color("a6d8ba"),10)
 	sound(zap_sound,-12.0,0.84)
 	play_feedback(4,-17.0)
+	juice_event(exit_point,Vector2.UP,"release",0.45,58,1,false)
 	save_checkpoint()
 	announce("PASSAGEM LIBERADA")
 
@@ -813,7 +828,13 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 		return
 	var previous_layer: int=e.boss_layer
 	var previous_hp: float=e.hp
+	var previously_alive: bool=e.alive
+	var previous_seal: float=e.seal_hp
 	super.hurt(e,amount,impulse,from_laser,source)
+	if previously_alive and (not e.alive or (previous_seal>0.0 and e.seal_hp<=0.0)):
+		var kind: String=channel if channel in ["dash","laser","electric"] else "mass"
+		var direction: Vector2=impulse.normalized() if impulse.length_squared()>0.01 else (e.pos-pos).normalized()
+		juice_event(e.pos,direction,kind,clampf(e.mass/4.0,0.35,1.0),e.radius,2,true)
 	if e.role=="colossus" and previous_layer==3 and previous_hp>e.hp:
 		e.boss_core_impacts+=1
 		e.boss_core_ready=false
@@ -824,6 +845,7 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 			burst(e.pos,Vector2.UP*230,hue,20)
 			sound(zap_sound,-9.0,0.72+0.15*previous_layer)
 			shake=maxf(shake,9.0)
+			if e.alive: juice_event(e.pos,Vector2.UP,"monument",1.0,e.radius,2,false)
 	if e.encounter>=1000 and not e.alive and ROOMS[room].mode=="machine": machinery.resolve(machinery.nodes[e.encounter-1000])
 
 func electric_apply(e,amount: float,dt: float) -> void:
@@ -1217,6 +1239,7 @@ func collect_along(from: Vector2,to: Vector2) -> void:
 		secret_flash=0.65
 		ring(point,110,Color("ffe19a"))
 		burst(point,Vector2.UP*140.0,Color("ffe19a"),20)
+		juice_event(point,Vector2.UP,"discovery",0.5,24,1,false)
 		play_feedback(3,-10.0)
 		sound(impact_sound,-17.0,1.25)
 
@@ -1256,6 +1279,10 @@ func break_wall(w: Dictionary,direction: Vector2,force: float,kinetic_contact: b
 	super.break_wall(w,direction,force,kinetic_contact)
 	if not was_alive or w.alive: return
 	var at: Vector2=w.rect.get_center()
+	var kind: String="mass" if kinetic_contact else "laser"
+	if kinetic_contact and boost: kind="dash"
+	var strength: float=clampf(0.25+float(w.material)*0.14+minf(force/4500.0,1.0)*0.32+minf(w.rect.size.length()/350.0,1.0)*0.22,0.25,1.0)
+	juice_event(at,direction,kind,strength,minf(w.rect.size.length()*0.5,130.0),int(w.material),true)
 	if time-last_material_fx>=0.075:
 		last_material_fx=time
 		play_feedback(2 if w.get("laser_only",false) else int(w.material),-19.0)
@@ -1371,6 +1398,7 @@ func uses_solid_hazards() -> bool:
 	return true
 
 func _physics_process(dt: float) -> void:
+	if not presentation_open: tick_juice(dt)
 	hazard_stopped=false
 	if not presentation_open and not finished and death_timer<0.0 and room_id()==TURBINE_ID and not room_done:
 		# Evaluate the moving edge before movement; the same rectangles are
@@ -1567,7 +1595,7 @@ func update_security_launcher(dt: float) -> void:
 	if security_recovery>0.0 or offset.length()<150.0 or offset.length()>800.0 or line_blocked(p,pos): return
 	security_aim=offset.normalized()
 	security_windup=SECURITY_WARNING
-	sound(zap_sound,-17,0.78)
+	priority_sound(zap_sound,-17,0.78,3)
 
 func draw_security_launcher(core: Vector2,hue: Color) -> void:
 	var p: Vector2=security_muzzle()
@@ -1660,6 +1688,7 @@ func update_demolition_chain() -> void:
 		load.vel=Vector2.ZERO
 		load.throw_hits={}
 		ring(load.rect.get_center(),78,Color("ffba82"))
+		juice_event(load.rect.get_center(),Vector2.DOWN,"mass",0.65,52,2,false)
 		sound(impact_sound,-12,0.72)
 
 func draw_demolition_chain() -> void:
@@ -1700,3 +1729,204 @@ func draw_discovery_artifact(p: Vector2,kind: String) -> void:
 		_:
 			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-17),p+Vector2(14,0),p+Vector2(0,17),p+Vector2(-14,0)]),c)
 			draw_line(p+Vector2(0,-17),p+Vector2(0,17),Color("fff3c8"),3)
+
+# Presentation-only, no global RNG or physics state mutation. Bounded and
+# deterministic: important events use a different silhouette, not more noise.
+func reset_juice() -> void:
+	juice_events.clear()
+	juice_chain=0
+	juice_last=-100.0
+	juice_last_point=Vector2.INF
+	juice_recoil=Vector2.ZERO
+	juice_duck=0.0
+	juice_clock=0.0
+	juice_last_audio=-100.0
+	juice_priority_override=-1
+	for voice in audio:
+		voice.stop()
+		voice.set_meta("juice_priority",-1)
+
+func tick_juice(dt: float) -> void:
+	juice_clock+=dt
+	juice_recoil*=exp(-dt*12.0)
+	juice_duck=move_toward(juice_duck,0.0,dt*20.0)
+	for i in range(juice_events.size()-1,-1,-1):
+		juice_events[i].age+=dt
+		if juice_events[i].age>=juice_events[i].life: juice_events.remove_at(i)
+	if juice_clock-juice_last>0.24: juice_chain=0
+
+func juice_event(at: Vector2,direction: Vector2,kind: String,strength: float,extent: float,material: int,count_chain: bool) -> void:
+	var d: Vector2=direction.normalized() if direction.length_squared()>0.001 else Vector2.UP
+	var power: float=clampf(strength,0.15,1.0)
+	if count_chain:
+		juice_chain=mini(juice_chain+1,6) if juice_clock-juice_last<=0.24 and juice_last_point.distance_to(at)<420 else 1
+		juice_last=juice_clock
+		juice_last_point=at
+	var tier: int=0
+	if power>=0.65: tier=1
+	if count_chain and juice_chain>=3: tier=2
+	if kind=="monument": tier=3
+	var lifetime: float=0.25+0.11*tier+0.10*power
+	var radius: float=clampf(extent*0.65+30+power*55+float(tier)*24,34,270)
+	if juice_events.size()>=JUICE_LIMIT:
+		var weakest: int=0
+		for i in range(1,juice_events.size()):
+			if int(juice_events[i].tier)<int(juice_events[weakest].tier): weakest=i
+		if int(juice_events[weakest].tier)>tier: return
+		juice_events.remove_at(weakest)
+	juice_events.append({"pos":at,"dir":d,"kind":kind,"power":power,"radius":radius,"tier":tier,"material":clampi(material,0,2),"age":0.0,"life":lifetime})
+	if kind not in ["release","discovery"]:
+		var kick: float=2.0+power*5.0+float(tier)*3.0
+		juice_recoil=(juice_recoil-d*kick).limit_length(18.0)
+	if tier>=1:
+		juice_duck=maxf(juice_duck,3.0+float(tier)*1.5)
+		if juice_clock-juice_last_audio>0.085 and juice_sounds.size()==4:
+			juice_last_audio=juice_clock
+			var id: int=1 if kind=="laser" else (2 if kind=="electric" else (3 if tier>=2 else 0))
+			priority_sound(juice_sounds[id],-17.0+float(tier)*2.0,1.0,2 if tier<3 else 3)
+
+func draw_environment_feedback() -> void:
+	# Heat and structural damage follow actual contact/HP. Never paint a
+	# fake opening or move the collider for presentation.
+	var visible: Rect2=Rect2(presentation_origin(),screen_size()/maxf(sd_draw_scale(),0.01)).grow(180)
+	for w in walls:
+		if not w.alive or w.fixed or not visible.intersects(w.rect): continue
+		var r: Rect2=w.rect
+		var wear: float=1.0-clampf(w.hp/maxf(w.max,1.0),0,1)
+		if wear>0.20 and r.size.x>18 and r.size.y>18:
+			var p: Vector2=r.position+r.size*Vector2(0.25,0.25)
+			var q: Vector2=r.position+r.size*Vector2(0.74,0.76)
+			var mid: Vector2=p.lerp(q,0.48)
+			var points:=PackedVector2Array([p,mid+Vector2(-r.size.x*0.10,0),mid+Vector2(r.size.x*0.09,r.size.y*0.12),q])
+			draw_polyline(points,Color(0.17,0.12,0.10,0.8),2.0+wear*2.0)
+			if w.heat>0.20: draw_polyline(points,Color(1.0,0.37,0.10,w.heat*0.68),2.0)
+		if w.heat>0.05:
+			var p: Vector2=w.heat_pos
+			var radius: float=7+minf(r.size.length()*0.18,36)*w.heat
+			draw_circle(p,radius,Color(1.0,0.27,0.08,0.13*w.heat))
+			draw_arc(p,radius,0,TAU,24,Color(1.0,0.61,0.24,0.45*w.heat),2)
+	for event in juice_events:
+		if not visible.grow(float(event.radius)).has_point(event.pos): continue
+		draw_juice_event(event)
+
+func draw_juice_event(event: Dictionary) -> void:
+	var u: float=clampf(float(event.age)/float(event.life),0,1)
+	var fade: float=pow(1.0-u,1.6)
+	var p: Vector2=event.pos
+	var d: Vector2=event.dir
+	var n: Vector2=d.orthogonal()
+	var r: float=event.radius
+	var kind: String=event.kind
+	var tier: int=event.tier
+	var palette: Array[Color]=[Color("d1a779"),Color("c2d0db"),Color("8a9ba8")]
+	var c: Color=palette[event.material]
+	match kind:
+		"laser": c=Color("ff9253")
+		"electric": c=Color("8be5ff")
+		"dash": c=Color("ff7659")
+		"monument": c=Color("ffe1ac")
+		"release": c=Color("82dcb0")
+		"discovery": c=Color("ffda84")
+	c.a=fade*0.77
+	var count: int=5+2*tier if not touch_mode else 4+tier
+	if kind=="laser":
+		# Molten streaks fall away from the contact, not a generic explosion.
+		for i in range(count):
+			var side: float=sin(i*2.39)*r*0.36
+			var a: Vector2=p+n*side*u+Vector2.DOWN*r*u*u*0.8-d*r*u*0.15
+			draw_line(a,a+Vector2.UP*(9+18*fade),c,2.0+fade*2)
+	elif kind=="electric":
+		for i in range(count):
+			var axis: Vector2=Vector2.from_angle(i*TAU/count+0.25)
+			var a: Vector2=p+axis*r*u*0.30
+			var b: Vector2=p+axis*r*(0.28+0.72*u)
+			draw_polyline(PackedVector2Array([a,a.lerp(b,0.4)+axis.orthogonal()*9*fade,a.lerp(b,0.7)-axis.orthogonal()*5*fade,b]),c,2.5)
+	elif kind in ["release","discovery"]:
+		draw_arc(p,r*(0.4+u),0,TAU,32,c,2.5)
+		draw_arc(p,r*(0.22+u*0.6),0,TAU,24,c,1.8)
+	else:
+		# Directional wedges and material splinters, behind actors and shots.
+		for i in range(count):
+			var spread: float=(float(i)/maxf(count-1,1)-0.5)*2.2
+			var axis: Vector2=d.rotated(spread)
+			var a: Vector2=p+axis*r*(0.18+u*0.82)
+			var tail: Vector2=a-axis*(10+23*fade)
+			draw_colored_polygon(PackedVector2Array([a,tail+axis.orthogonal()*4*fade,tail-axis.orthogonal()*4*fade]),c)
+		draw_arc(p,r*(0.16+u*0.95),d.angle()-1.15,d.angle()+1.15,24,c,2+2*fade)
+	if tier>=2:
+		var wave: Color=c
+		wave.a*=0.45
+		draw_arc(p,r*(0.22+u),0,TAU,32,wave,3)
+		if tier>=3: draw_arc(p,r*(0.10+u*0.72),0,TAU,32,wave,5)
+
+func sd_draw_offset() -> Vector2:
+	var original: Vector2=super.sd_draw_offset()
+	if sd_state==2: return original
+	var origin: Vector2=-presentation_origin().lerp(sd_origin,sd_mix)*sd_draw_scale()
+	# Keep existing camera components but cap their combined displacement.
+	# While aiming, a tighter bound protects the point of contact.
+	var budget: float=(52.0 if touch_mode else 76.0)
+	if laser or lightning: budget=24.0 if touch_mode else 34.0
+	return origin+(original-origin+juice_recoil*camera_fx_scale).limit_length(budget)
+
+func power_audio_duck() -> float:
+	return juice_duck
+
+# Six existing voices. Reserve the last two for warnings/major events;
+# a high-priority event can replace a lower-priority busy voice.
+func juice_voice_slot(priorities: Array[int],priority: int) -> int:
+	var limit: int=priorities.size() if priority>=2 else maxi(0,priorities.size()-2)
+	var weakest: int=-1
+	for i in range(limit):
+		if priorities[i]<0: return i
+		if priorities[i]<priority and (weakest<0 or priorities[i]<priorities[weakest]): weakest=i
+	return weakest
+
+func priority_sound(stream: AudioStreamWAV,volume: float,pitch: float,priority: int) -> void:
+	if not audio_output_enabled or stream==null: return
+	var priorities: Array[int]=[]
+	for voice in audio:
+		priorities.append(int(voice.get_meta("juice_priority",0)) if voice.playing else -1)
+	var slot: int=juice_voice_slot(priorities,priority)
+	if slot<0: return
+	var voice: AudioStreamPlayer=audio[slot]
+	voice.stop()
+	voice.stream=stream
+	voice.volume_db=clampf(volume,-50.0,-6.0)
+	voice.pitch_scale=pitch
+	voice.set_meta("juice_priority",priority)
+	voice.play()
+
+func sound(stream: AudioStreamWAV,volume: float=-12.0,pitch: float=1.0) -> void:
+	var priority: int=0 if volume<=-18 else (2 if volume>=-9 else 1)
+	if juice_priority_override>=0: priority=juice_priority_override
+	priority_sound(stream,volume,pitch,priority)
+
+func damage_player(amount: float,kind: String="unknown",source: Vector2=Vector2.INF,contact: Vector2=Vector2.INF) -> void:
+	juice_priority_override=3
+	super.damage_player(amount,kind,source,contact)
+	juice_priority_override=-1
+
+func make_juice_sound(kind: int) -> AudioStreamWAV:
+	var rate: int=22050
+	var duration: float=0.38 if kind==3 else 0.24
+	var count: int=roundi(rate*duration)
+	var bytes:=PackedByteArray()
+	bytes.resize(count*2)
+	for i in range(count):
+		var t: float=float(i)/rate
+		var u: float=t/duration
+		var envelope: float=minf(t/0.004,1.0)*pow(1-u,2.5)
+		var noise: float=sin(i*12.9898)*sin(i*78.233)
+		var sample: float=0.0
+		match kind:
+			0: sample=sin(TAU*(115*t-80*t*t))*0.62+noise*0.27
+			1: sample=sin(TAU*(740*t-850*t*t))*0.30+noise*0.48
+			2: sample=sin(TAU*(230*t+650*t*t))*0.35+noise*(0.25+0.22*sin(TAU*43*t))
+			_: sample=sin(TAU*(78*t-45*t*t))*0.68+sin(TAU*152*t)*0.15+noise*0.13
+		bytes.encode_s16(i*2,roundi(clampf(sample*envelope,-1,1)*23000))
+	var stream:=AudioStreamWAV.new()
+	stream.format=AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate=rate
+	stream.data=bytes
+	return stream
