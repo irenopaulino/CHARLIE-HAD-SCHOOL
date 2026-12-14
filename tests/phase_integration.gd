@@ -3,7 +3,7 @@ extends SceneTree
 # Integration test drives the actual touch input, movement, collisions, weapons and AI.
 # It never edits health, enemy HP, player position, gates or stage.
 const DT: float = 1.0 / 60.0
-const MAX_TICKS: int = 60 * 240
+const MAX_TICKS: int = 60 * 420
 var failures: int = 0
 var route_step: int = 0
 
@@ -114,6 +114,31 @@ func puzzle(game) -> void:
 	else:
 		precision_route(game, [Vector2(7690, 1810), Vector2(7920, 1810), Vector2(8350, 1810)])
 
+func maintenance(game) -> void:
+	if game.gate_closed("maintenance_shutter"):
+		var center: Vector2 = game.walls[game.maintenance_relays[0]].rect.get_center()
+		var firing := Vector2(9800, 1550)
+		if game.pos.distance_to(firing) > 35.0:
+			precision_route(game, [Vector2(9700, 1800), firing])
+		else:
+			drive(game, Vector2.ZERO, center - (game.pos + Vector2(game.facing * 4.0, -9.0)), false, true)
+	elif game.gate_closed("maintenance_out"):
+		var center: Vector2 = game.walls[game.maintenance_relays[1]].rect.get_center()
+		var firing := Vector2(10320, 2070)
+		if game.pos.distance_to(firing) > 40.0:
+			# Route through the shutter gap, then descend on its right.
+			# Approach the opening from the upper gallery through its left edge.
+			var target := Vector2(10080, 1790)
+			if game.pos.x < 10075.0 and game.pos.y < 1690.0: target = Vector2(10082, 1590)
+			elif game.pos.y < 1710.0: target = Vector2(10082, 1790)
+			elif game.pos.x < 10170.0: target = Vector2(10200, 1790)
+			else: target = firing
+			drive(game, ((target - game.pos) / 80.0).limit_length(1.0), target - game.pos, false, false)
+		else:
+			drive(game, Vector2.ZERO, center - (game.pos + Vector2(game.facing * 4.0, -9.0)), false, true)
+	else:
+		fly_to(game, Vector2(11200, 2000))
+
 func run() -> void:
 	seed(42)
 	var scene: PackedScene = load("res://scenes/fase_01.tscn")
@@ -140,14 +165,16 @@ func run() -> void:
 		if game.death_timer < 0.0:
 			match game.stage:
 				0: fly_to(game, Vector2(1475, 530))
-				1, 3, 5: combat(game)
+				1, 3, 5, 8, 10: combat(game)
 				2:
 					precision_route(game, [Vector2(4300, 600), Vector2(4440, 1050), Vector2(4440, 1230), Vector2(4160, 1330), Vector2(4160, 1510), Vector2(4450, 1770), Vector2(4880, 1810)])
 				4: puzzle(game)
-				6: precision_route(game, [Vector2(10420, 1800), Vector2(10600, 1800), Vector2(10750, 1800)])
+				9: maintenance(game)
+				11: fly_to(game, Vector2(13200, 1810))
+				6: precision_route(game, [Vector2(15420, 1800), Vector2(15600, 1800), Vector2(15750, 1800)])
 		game._physics_process(DT)
 		if tick % 120 == 0: await process_frame
-	if not game.finished or reached.size() < 7:
+	if not game.finished or reached.size() < 11:
 		failures += 1
 		printerr("FAIL: integration did not reach victory; stage=", game.stage, " pos=", game.pos, " hp=", game.health, " remaining=", game.remaining(game.stage), " deaths=", game.deaths)
 	else:

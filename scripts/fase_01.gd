@@ -1,7 +1,7 @@
 extends "res://scripts/laboratorio.gd"
 
 # Campaign is isolated from the approved sandbox. All flight and power math is inherited.
-const LEVEL_SIZE := Vector2(11000, 2400)
+const LEVEL_SIZE := Vector2(16000, 2400)
 const LEVEL_FLOOR: float = 2200.0
 const SURFACE: float = 930.0
 const BUNKER_ROOF: float = 1450.0
@@ -9,14 +9,20 @@ const INTRO_ZONE := Rect2(80, 80, 1110, 850)
 const ARENA_A := Rect2(1300, 65, 1800, 865)
 const SHAFT_ZONE := Rect2(4000, 970, 580, 1230)
 const ARENA_B := Rect2(4700, 1500, 1850, 700)
-const BOSS_ZONE := Rect2(8050, 1500, 2250, 700)
+const FACTORY_ZONE := Rect2(8050, 1500, 1500, 700)
+const SECURITY_ZONE := Rect2(11050, 1500, 1800, 700)
+const BOSS_ZONE := Rect2(13050, 1500, 2250, 700)
+const FACTORY_WAVES := [[1, 1, 0, 0, 3, 2], [2, 1, 0, 3, 3, 0, 1]]
+const SECURITY_WAVES := [[3, 3, 0, 0, 1, 2], [2, 2, 0, 3, 1, 0, 3]]
+const MAINTENANCE_LABELS := ["ABRA O ACESSO SUPERIOR", "DESTRUA O CONTROLADOR INFERIOR", "ATRAVESSE A MANUTENCAO"]
+var maintenance_relays: Array[int] = []
 const ENERGY := Color("b798ff")
 const HEALTH_MAX: float = 100.0
 # Standing silhouette: y=-20 to y=24 in draw_charlie_body.
 const CHARLIE_HEIGHT: float = 44.0
 const FRAME_PLAYER: float = 0.17
 const FRAME_FLOOR: float = 0.95
-const SECRET_LOCATIONS := [Vector2(3400, 1210), Vector2(3560, 205)]
+const SECRET_LOCATIONS := [Vector2(3400, 1210), Vector2(3560, 205), Vector2(10080, 1530)]
 var secrets_found: Array[int] = []
 const ARMOR_HP: float = 780.0
 const BOSS_HP: float = 2350.0
@@ -55,6 +61,7 @@ func reset() -> void:
 	enemies.clear()
 	gates.clear()
 	relays.clear()
+	maintenance_relays.clear()
 	secrets_found.clear()
 	checkpoint.clear()
 	stage = 0
@@ -136,8 +143,13 @@ func build_level() -> void:
 	gate("b_out", Rect2(6600, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
 	gate("puzzle", Rect2(7700, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
 	walls[gates["puzzle"]].laser_only = true
-	gate("boss_in", Rect2(8000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
-	gate("boss_out", Rect2(10350, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("factory_in", Rect2(8000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
+	gate("factory_out", Rect2(9600, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("maintenance_out", Rect2(10880, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("security_in", Rect2(11000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
+	gate("security_out", Rect2(12900, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
+	gate("boss_in", Rect2(13000, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), false)
+	gate("boss_out", Rect2(15350, BUNKER_ROOF, 48, LEVEL_FLOOR - BUNKER_ROOF), true)
 	# Authored destructible modules leave at least one wide flight lane in every space.
 	for x in [650, 1050, 1780, 2400, 2850, 3550]:
 		for j in range(3):
@@ -159,7 +171,34 @@ func build_level() -> void:
 	relays.append(walls.size() - 1)
 	add_wall(Rect2(6870, LEVEL_FLOOR - 48, 65, 46), 0, true)
 	add_wall(Rect2(7520, LEVEL_FLOOR - 48, 65, 46), 0, true)
-	for x in [8400, 10100]:
+	# Factory: split combat lanes, smashable machinery and throwables.
+	for x in [8350, 8890, 9340]:
+		add_wall(Rect2(x, 1860, 110, 24), 1)
+		add_wall(Rect2(x - 90, 2150, 50, 48), 0, true)
+	for x in [8540, 9140]:
+		structure(Rect2(x, 2070, 72, 130))
+		add_wall(Rect2(x, 2000, 72, 68), 2)
+	# Maintenance: a raised bypass and a lower gallery. The first relay
+	# physically opens the lower access; the second opens the exit.
+	structure(Rect2(9750, 1650, 310, 25))
+	structure(Rect2(10200, 1650, 360, 25))
+	structure(Rect2(10110, 1900, 30, 300))
+	structure(Rect2(10110, BUNKER_ROOF, 30, 225))
+	gate("maintenance_shutter", Rect2(10110, 1675, 30, 225), true)
+	add_wall(Rect2(9910, 1510, 55, 60), 1)
+	maintenance_relays.append(walls.size() - 1)
+	add_wall(Rect2(10520, 2050, 65, 65), 2)
+	maintenance_relays.append(walls.size() - 1)
+	add_wall(Rect2(9800, 2150, 52, 48), 0, true)
+	add_wall(Rect2(10430, 2150, 52, 48), 0, true)
+	# Security hall: alternate narrow lower paths and upper cover.
+	for x in [11400, 12030, 12550]:
+		add_wall(Rect2(x, 1720, 145, 24), 1)
+		add_wall(Rect2(x - 80, 2150, 55, 48), 0, true)
+	for x in [11650, 12350]:
+		structure(Rect2(x, 2090, 78, 110))
+		add_wall(Rect2(x, 2020, 78, 68), 2)
+	for x in [13400, 15100]:
 		add_wall(Rect2(x, LEVEL_FLOOR - 48, 65, 46), 0, true)
 
 # Fixed gameplay scale, derived from viewport height rather than resolution.
@@ -245,6 +284,12 @@ func remaining(group: int) -> int:
 
 func objective_text() -> String:
 	if stage == 2: return "ENCONTRE A DESCIDA / EXPLORE OS SEGREDOS"
+	if stage == 8: return "FABRICA: ELIMINE A RESISTENCIA"
+	if stage == 9:
+		var step: int = 0 if walls[maintenance_relays[0]].alive else (1 if walls[maintenance_relays[1]].alive else 2)
+		return MAINTENANCE_LABELS[step]
+	if stage == 10: return "SEGURANCA: LIBERE O COMANDO"
+	if stage == 11: return "ALCANCE A SALA DO COLOSSO"
 	if stage == 4 and relays_remaining() == 0 and gate_closed("puzzle"): return "DERRETA A PORTA TERMICA"
 	if stage == 5:
 		for e in enemies:
@@ -298,7 +343,7 @@ func spawn_group(kinds: Array, region: Rect2, group: int, armored_index: int = -
 			e.max_hp = ARMOR_HP
 			e.mass = 7.0
 			e.radius = 43.0
-		if group == 1 and encounter_wave == 1 and i == 0:
+		if group in [1, 10] and encounter_wave == 1 and i == 0:
 			e.role = "magnetic"
 			e.hp = 180.0
 			e.max_hp = e.hp
@@ -314,14 +359,25 @@ func spawn_arena_group() -> void:
 		spawn_group(A_WAVES[encounter_wave], ARENA_A, 1)
 	elif stage == 3:
 		spawn_group(B_WAVES[encounter_wave], ARENA_B, 3, 0 if encounter_wave == 1 else -1)
+	elif stage == 8:
+		spawn_group(FACTORY_WAVES[encounter_wave], FACTORY_ZONE, 8, 0 if encounter_wave == 1 else -1)
+	elif stage == 10:
+		spawn_group(SECURITY_WAVES[encounter_wave], SECURITY_ZONE, 10, 1 if encounter_wave == 1 else -1)
 	wave = encounter_wave + 1
-	announce("ONDA %d / 3" % wave)
+	announce("ONDA %d / %d" % [wave, arena_wave_count()])
+
+func arena_wave_count() -> int:
+	return 2 if stage in [8, 10] else 3
+
+func arena_gate(which: int, entrance: bool) -> String:
+	var name: String = "a" if which == 1 else ("b" if which == 3 else ("factory" if which == 8 else "security"))
+	return name + ("_in" if entrance else "_out")
 
 func enter_arena(which: int) -> void:
 	stage = which
 	encounter_wave = 0
 	next_group = -1.0
-	set_gate("a_in" if which == 1 else "b_in", true)
+	set_gate(arena_gate(which, true), true)
 	health = HEALTH_MAX
 	spawn_arena_group()
 	save_checkpoint()
@@ -333,11 +389,11 @@ func start_boss() -> void:
 	wave = 1
 	set_gate("boss_in", true)
 	health = HEALTH_MAX
-	var e = Alvo.new(Vector2(9630, 1995), 2)
+	var e = Alvo.new(Vector2(14630, 2097), 2)
 	e.role = "colossus"
 	e.region = BOSS_ZONE
 	e.encounter = 5
-	e.radius = 180.0
+	e.radius = 88.0
 	e.mass = 32.0
 	e.hp = BOSS_HP
 	e.max_hp = BOSS_HP
@@ -351,11 +407,11 @@ func advance_stage(dt: float) -> void:
 	match stage:
 		0:
 			if pos.x > 1380.0: enter_arena(1)
-		1, 3:
+		1, 3, 8, 10:
 			if remaining(stage) > 0:
 				next_group = -1.0
 				return
-			if encounter_wave < 2:
+			if encounter_wave < arena_wave_count() - 1:
 				if next_group < 0.0: next_group = 1.15
 				next_group -= dt
 				if next_group <= 0.0:
@@ -373,7 +429,7 @@ func advance_stage(dt: float) -> void:
 					health = HEALTH_MAX
 					save_checkpoint()
 					announce("CUIDADO: CORROSAO - USE O VOO PRECISO")
-				else:
+				elif stage == 3:
 					set_gate("b_in", false)
 					set_gate("b_out", false)
 					stage = 4
@@ -382,6 +438,14 @@ func advance_stage(dt: float) -> void:
 					save_checkpoint()
 					missile_clock = 1.0
 					announce("DESTRUA OS RELES - ATENCAO AOS MISSEIS")
+				else:
+					set_gate(arena_gate(stage, true), false)
+					set_gate(arena_gate(stage, false), false)
+					stage = 9 if stage == 8 else 11
+					bullets.clear()
+					health = HEALTH_MAX
+					save_checkpoint()
+					announce("MANUTENCAO - SIGA OS CIRCUITOS" if stage == 9 else "SALA DE COMANDO LIBERADA")
 		2:
 			if pos.x > 4780.0 and pos.y > BUNKER_ROOF + 50.0: enter_arena(3)
 		4:
@@ -397,7 +461,19 @@ func advance_stage(dt: float) -> void:
 				bullets.clear()
 				save_checkpoint()
 				announce("PASSAGEM ABERTA")
-			if not gate_closed("puzzle") and pos.x > 8130.0: start_boss()
+			if not gate_closed("puzzle") and pos.x > 8130.0: enter_arena(8)
+		9:
+			if not walls[maintenance_relays[0]].alive and gate_closed("maintenance_shutter"):
+				set_gate("maintenance_shutter", false)
+				save_checkpoint()
+				announce("ACESSO INFERIOR LIBERADO")
+			if not gate_closed("maintenance_shutter") and not walls[maintenance_relays[1]].alive and gate_closed("maintenance_out"):
+				set_gate("maintenance_out", false)
+				save_checkpoint()
+				announce("SISTEMA DE SEGURANCA DESATIVADO")
+			if not gate_closed("maintenance_out") and pos.x > 11130.0: enter_arena(10)
+		11:
+			if pos.x > 13130.0: start_boss()
 		5:
 			if remaining(5) == 0:
 				set_gate("boss_in", false)
@@ -408,7 +484,7 @@ func advance_stage(dt: float) -> void:
 				save_checkpoint()
 				announce("COLOSSO DESTRUIDO")
 		6:
-			if pos.x > 10650.0:
+			if pos.x > 15650.0:
 				stage = 7
 				finished = true
 				vel = Vector2.ZERO
@@ -502,11 +578,11 @@ func electric_reachable(origin: Vector2, destination: Vector2) -> bool:
 func update_weapons(dt: float) -> void:
 	super.update_weapons(dt)
 	# Campaign relay receptors accept direct lightning as well as impacts and laser.
-	if not lightning or stage != 4: return
+	if not lightning or stage not in [4, 9]: return
 	var origin: Vector2 = pos + Vector2(facing * 4.0, -9.0)
 	var best: int = -1
 	var best_distance: float = 700.0
-	for id in relays:
+	for id in (relays if stage == 4 else maintenance_relays):
 		var w: Dictionary = walls[id]
 		if not w.alive: continue
 		var center: Vector2 = w.rect.get_center()
@@ -585,7 +661,7 @@ func precision_hazards() -> Array[Rect2]:
 			if not gate_closed("puzzle"):
 				result.assign([Rect2(7830, BUNKER_ROOF, 45, 285), Rect2(7830, 1885, 45, LEVEL_FLOOR - 1885)])
 		6:
-			result.assign([Rect2(10510, BUNKER_ROOF, 45, 280), Rect2(10510, 1870, 45, LEVEL_FLOOR - 1870)])
+			result.assign([Rect2(15510, BUNKER_ROOF, 45, 280), Rect2(15510, 1870, 45, LEVEL_FLOOR - 1870)])
 	return result
 
 func check_precision_hazards(from: Vector2, to: Vector2) -> void:
@@ -620,7 +696,7 @@ func damage_player(amount: float) -> void:
 # Same pursuit and stun rules as v0.2, but each authored encounter has physical bounds.
 # Axis separation avoids ground enemies becoming stuck when gravity pushes into a floor.
 func update_enemies(dt: float) -> void:
-	if stage in [2, 4, 6]:
+	if stage in [2, 4, 6, 9, 11]:
 		for actor in enemies: actor.attack_windup = 0.0
 		return
 	shot_gap = maxf(0.0, shot_gap - dt)
@@ -831,7 +907,8 @@ func draw_enemy(e) -> void:
 		draw_line(muzzle, muzzle + e.attack_aim * 112.0, Color(0.77, 0.60, 1.0, 0.75), 2.0)
 		draw_circle(muzzle, 6.0 + 3.0 * sin(time * 32.0), GOLD if e.role == "colossus" and e.hp / e.max_hp < 0.34 else ENERGY)
 	if e.role == "colossus":
-		var p: Vector2 = e.pos
+		draw_set_transform(sd_world_to_screen(e.pos), 0.0, Vector2.ONE * sd_draw_scale() * (e.radius / 180.0))
+		var p: Vector2 = Vector2.ZERO
 		var c: Color = Color("6c7680").lerp(Color("b86138"), e.heat * 0.6)
 		if e.flash > 0.0: c = Color("c7bbc0")
 		draw_rect(Rect2(p + Vector2(-113, -135), Vector2(226, 192)), c)
@@ -846,6 +923,7 @@ func draw_enemy(e) -> void:
 		draw_rect(Rect2(p + Vector2(-130, -202), Vector2(260 * clampf(e.hp / e.max_hp, 0.0, 1.0), 7)), GOLD)
 		if e.electric > 0.01:
 			draw_arc(p, 135, time * 9.0, time * 9.0 + 2.4, 24, BLUE, 3)
+		draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
 		return
 	super.draw_enemy(e)
 	if e.role == "magnetic":
@@ -880,7 +958,7 @@ func _draw() -> void:
 		draw_rect(Rect2(MISSILE_LAUNCHER - Vector2(15, 20), Vector2(30, 40)), Color("596776"))
 		draw_circle(MISSILE_LAUNCHER, 9.0, RED if missile_clock <= 0.65 else GOLD)
 		if missile_clock <= 0.65: draw_arc(MISSILE_LAUNCHER, 30.0, 0.0, TAU, 30, RED, 2.0)
-	for id in relays:
+	for id in relays + maintenance_relays:
 		var w: Dictionary = walls[id]
 		if w.alive:
 			var r: Rect2 = w.rect
@@ -892,13 +970,13 @@ func _draw() -> void:
 		var p: Vector2 = SECRET_LOCATIONS[i]
 		draw_circle(p, 12.0, Color("e6c37c"))
 		draw_arc(p, 20.0 + sin(time * 3.0) * 3.0, 0.0, TAU, 24, GOLD, 2.0)
-	var marker: Vector2 = Vector2(10680, 1790)
+	var marker: Vector2 = Vector2(15680, 1790)
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
 	draw_set_transform(Vector2.ZERO)
 
 func sd_allowed() -> bool:
-	return not finished and death_timer < 0.0 and stage in [0, 1, 3, 5]
+	return not finished and death_timer < 0.0 and stage in [0, 1, 3, 5, 8, 10]
 
 func sd_candidate(e) -> bool:
 	return super.sd_candidate(e) and e.encounter == stage

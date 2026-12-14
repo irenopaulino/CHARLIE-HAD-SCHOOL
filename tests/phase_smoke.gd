@@ -16,7 +16,7 @@ func eliminate(game, group: int) -> void:
 		if e.alive and e.encounter == group: game.hurt(e, e.hp + 1.0, Vector2.ZERO, e.role == "magnetic")
 
 func complete_arena(game, group: int) -> void:
-	for i in range(3):
+	for i in range(game.arena_wave_count()):
 		check(game.remaining(group) > 0, "finite authored wave %d/%d" % [group, i])
 		eliminate(game, group)
 		game.advance_stage(1.3)
@@ -27,7 +27,7 @@ func run() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	check(game.stage == 0 and game.remaining(0) == 4 and game.health == 100.0, "intro")
-	check(game.world_size == Vector2(11000, 2400), "campaign bounds")
+	check(game.world_size == Vector2(16000, 2400), "campaign bounds")
 	check(game.gate_closed("a_out") and not game.gate_closed("a_in"), "initial gates")
 	# Exact standing framing at the default calibration.
 	game.presentation_camera = 1
@@ -116,17 +116,36 @@ func run() -> void:
 	check(game.stage == 4 and game.relays_remaining() == 0 and not game.gate_closed("puzzle"), "puzzle progress persists across checkpoint")
 	game.pos = Vector2(8180, 1810)
 	game.advance_stage(0.016)
+	check(game.stage == 8 and game.gate_closed("factory_in"), "factory arena closes")
+	complete_arena(game, 8)
+	check(game.stage == 9 and not game.gate_closed("factory_out"), "factory opens maintenance")
+	check(game.gate_closed("maintenance_shutter") and game.gate_closed("maintenance_out"), "maintenance gates initially closed")
+	game.break_wall(game.walls[game.maintenance_relays[0]], Vector2.RIGHT, 1800.0)
+	game.advance_stage(0.016)
+	check(not game.gate_closed("maintenance_shutter") and game.gate_closed("maintenance_out"), "first relay opens lower access")
+	game.break_wall(game.walls[game.maintenance_relays[1]], Vector2.RIGHT, 1800.0)
+	game.advance_stage(0.016)
+	check(not game.gate_closed("maintenance_out"), "second relay opens maintenance exit")
+	game.restore_checkpoint()
+	check(not game.gate_closed("maintenance_out"), "maintenance checkpoint persists")
+	game.pos = Vector2(11180, 1800)
+	game.advance_stage(0.016)
+	check(game.stage == 10 and game.gate_closed("security_in"), "security arena closes")
+	complete_arena(game, 10)
+	check(game.stage == 11 and not game.gate_closed("security_out"), "security opens boss approach")
+	game.pos = Vector2(13180, 1810)
+	game.advance_stage(0.016)
 	check(game.stage == 5 and game.remaining(5) == 5 and game.gate_closed("boss_in"), "boss and escorts")
 	var boss = null
 	for e in game.enemies:
 		if e.alive and e.role == "colossus": boss = e
 	check(boss != null, "colossus exists")
 	if boss != null:
-		check(not game.can_grab_target(boss) and boss.radius == 180.0, "colossus cannot be trivially grabbed")
+		check(not game.can_grab_target(boss) and boss.radius == 88.0, "colossus cannot be trivially grabbed")
 	eliminate(game, 5)
 	game.advance_stage(0.016)
 	check(game.stage == 6 and not game.gate_closed("boss_out"), "boss opens exit")
-	game.pos = Vector2(10700, 1850)
+	game.pos = Vector2(15700, 1850)
 	game.advance_stage(0.016)
 	check(game.finished and game.stage == 7, "victory")
 	game.reset()

@@ -15,8 +15,9 @@ func _draw() -> void:
 	label(Vector2(294, 79), "VIDA %d" % ceili(game.health), 14)
 	var sub: String = "DERROTADOS %d    MORTES %d" % [game.kills, game.deaths]
 	if game.stage == 2: sub = "SEGREDOS %d/%d" % [game.secrets_found.size(), game.SECRET_LOCATIONS.size()]
-	elif game.stage == 1 or game.stage == 3: sub = "ONDA %d/3   RESTAM %d" % [game.encounter_wave + 1, game.remaining(game.stage)]
+	elif game.stage in [1, 3, 8, 10]: sub = "ONDA %d/%d   RESTAM %d" % [game.encounter_wave + 1, game.arena_wave_count(), game.remaining(game.stage)]
 	elif game.stage == 4: sub = "RELES RESTANTES %d/2" % game.relays_remaining()
+	elif game.stage == 9: sub = "CONTROLES DE MANUTENCAO"
 	elif game.stage == 5: sub = "ALVOS RESTANTES %d" % game.remaining(5)
 	label(Vector2(24, 100), sub, 14, Color("9eabb9"))
 	draw_rect(Rect2(s.x - 122, 12, 110, 44), Color(0.14, 0.18, 0.23, 0.95))
