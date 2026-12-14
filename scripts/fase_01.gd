@@ -258,13 +258,8 @@ func update_camera(dt: float) -> void:
 	shake_offset = (camera_kick + Vector2(sin(time * 89.0), cos(time * 113.0)) * shake * 0.35).limit_length(14.0) * camera_fx_scale
 
 func draw_player() -> void:
-	# Keep the standing feet at the existing collision floor without changing physics.
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and campaign_floor_at(pos) - pos.y > PLAYER_R + 3.0 else 0.0
-	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
-	var offset: Vector2 = Vector2(0, PLAYER_R - 24.0 + hover).rotated(visual_angle)
-	draw_set_transform(sd_world_to_screen(pos + offset), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09) * sd_draw_scale())
-	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
-	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+	# Retain the campaign floor alignment with the shared articulated rig.
+	draw_charlie_visual(Vector2(0, PLAYER_R - 24.0).rotated(visual_angle), campaign_floor_at(pos) - pos.y > PLAYER_R + 3.0)
 
 func discover_secrets() -> void:
 	for i in range(SECRET_LOCATIONS.size()):
