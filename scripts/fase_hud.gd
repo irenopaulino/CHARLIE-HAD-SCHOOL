@@ -17,6 +17,10 @@ func _draw() -> void:
 	label(Vector2(24, 100), sub, 14, Color("9eabb9"))
 	var hint: String=game.objective_hint()
 	if hint!="": label(Vector2(24, 120),hint,13,Color("ffc079"))
+	var boss_guide: Dictionary={}
+	if game.has_method("boss_cue"): boss_guide=game.boss_cue()
+	if not boss_guide.is_empty():
+		game.draw_boss_glyph(self,Vector2(386,100),int(boss_guide.layer),0.72,boss_guide.color)
 	draw_rect(Rect2(s.x - 122, 12, 110, 44), Color(0.14, 0.18, 0.23, 0.95))
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")
 	var map := Rect2(s.x - 252, 66, 240, 59)
@@ -46,6 +50,13 @@ func _draw() -> void:
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
 		center_label(Vector2(s.x * 0.5, s.y - 27), "WASD: levitar  |  SHIFT: meteoro  |  MOUSE E: laser / swipe: rajada | D: raio  |  E: agarrar/largar; E + mover mouse: lancar  |  R: reiniciar", 14)
+	if not boss_guide.is_empty() and game.touch_mode and boss_guide.open and game.death_timer<0.0:
+		var control: int=int(boss_guide.control)
+		var center: Vector2=game.right_center() if control==3 else game.button_center(control)
+		var radius: float=(82.0 if control==3 else 49.0)*game.presentation_controls
+		var c: Color=boss_guide.color
+		draw_arc(center,radius+6.0,0,TAU,48,c,4)
+		game.draw_boss_glyph(self,center+Vector2(0,-radius-24),control,0.72,c)
 	if game.sf.message_left > 0.0 and game.death_timer < 0.0 and not game.finished:
 		center_label(Vector2(s.x / 2, 118), game.sf.message, 15, Color("ffc079"))
 	if game.notice_time > 0.0 and game.death_timer < 0.0 and not game.finished:

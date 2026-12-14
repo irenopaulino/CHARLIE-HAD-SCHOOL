@@ -6,6 +6,7 @@ func run() -> void:
 	await verify_discoveries()
 	await verify_discovery_inputs()
 	await verify_physical_hazards()
+	await verify_boss_cues()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -556,6 +557,41 @@ func verify_physical_hazards() -> void:
 		machine_check(game.objective_target()==defender.pos,"security objective identifies defender rather than optional enemy")
 	for p_audio in game.audio: p_audio.stop()
 	for p_audio in game.power_loops: p_audio.stop()
+	await create_timer(0.1).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
+
+func verify_boss_cues() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	game.enter_room(game.room_index(24))
+	var boss=game.boss_actor()
+	machine_check(game.boss_cue().layer==0 and game.boss_cue().open and game.boss_cue().control==0,"shield cue identifies laser and current opportunity")
+	game.hurt(boss,450,Vector2.ZERO,true)
+	machine_check(game.boss_cue().layer==1 and game.boss_cue().point==boss.pos+Vector2(0,-56),"electric cue uses actual arc destination")
+	game.hurt(boss,300,Vector2.ZERO,false,"electric")
+	game.update_boss_supply(2.0)
+	machine_check(game.boss_cue().layer==2 and game.boss_cue().control==2 and game.boss_cue().open,"armor cue points to actual available payload")
+	game.hurt(boss,550,Vector2.ZERO,false,"throw")
+	var before: float=boss.hp
+	game.hurt(boss,405,Vector2.ZERO,false,"dash")
+	machine_check(not game.boss_cue().open and boss.hp==before and game.dash_reflects(boss),"closed core rejects dash and guide says wait")
+	boss.boss_attack_mode="spread"
+	game.boss_fire(boss)
+	machine_check(game.boss_cue().open and game.boss_cue().window>0.99 and game.actor_hit_radius(boss,"dash")==48.0,"real fired attack opens same visible 48-unit core")
+	game.hurt(boss,405,Vector2.ZERO,false,"dash")
+	machine_check(boss.hp<before and boss.boss_core_impacts==1 and not game.boss_cue().open,"successful core impact closes shutters immediately")
+	var after: float=boss.hp
+	game.hurt(boss,405,Vector2.ZERO,false,"dash")
+	machine_check(boss.hp==after,"repeating dash cannot damage a closed core")
+	game.restore_checkpoint()
+	machine_check(game.boss_cue().layer==0 and game.boss_actor().hp==2350.0,"checkpoint restores shield and matching guidance")
+	for p in game.audio: p.stop()
+	for p in game.power_loops: p.stop()
 	await create_timer(0.1).timeout
 	game.queue_free()
 	await process_frame

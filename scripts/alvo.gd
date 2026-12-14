@@ -34,6 +34,8 @@ var boss_layer_hp: float = 0.0
 var boss_pattern: int = 0
 var boss_attack_mode: String = ""
 var boss_lane_y: float = 0.0
+var boss_core_ready: bool = false
+var boss_core_impacts: int = 0
 var encounter: int = -1
 # Authored formation metadata; no references to other actors are retained.
 var squad_id: int = -1

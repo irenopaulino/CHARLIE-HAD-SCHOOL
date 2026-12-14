@@ -117,22 +117,27 @@ func combat(game) -> void:
 		drive(game, ((next - game.pos) / 90.0).limit_length(1.0), aim, false, true)
 
 func boss_combat(game,boss) -> void:
-	var delta: Vector2 = boss.pos-game.pos
-	var aim: Vector2 = boss.pos-game.laser_eye()
+	var channel: String=["laser","electric","throw","dash"][clampi(boss.boss_layer,0,3)]
+	var target: Vector2=game.actor_hit_center(boss,channel)
+	var delta: Vector2=target-game.pos
+	var aim: Vector2=target-game.laser_eye()
 	# Explicitly dodge the locked lane. No health/position/HP writes.
 	if boss.boss_attack_mode=="lane" and boss.attack_windup>0.0 and absf(game.pos.y-boss.boss_lane_y)<95.0:
 		var direction: Vector2 = Vector2.UP if game.pos.y>1650.0 else Vector2.DOWN
 		drive(game,direction,aim,false,boss.boss_layer<2)
 		return
 	if boss.boss_layer==3:
-		drive(game,delta.normalized(),aim,true,false)
+		if game.dash_reflects(boss):
+			var wait_at: Vector2=(boss.pos+Vector2(-320,-150)).clamp(game.boss_zone().position+Vector2(55,55),game.boss_zone().end-Vector2(55,55))
+			drive(game,((wait_at-game.pos)/80.0).limit_length(1.0),aim,false,false)
+		else: drive(game,delta.normalized(),aim,true,false)
 		return
 	if boss.boss_layer==2:
 		var grip: Vector2=game.button_center(2)
 		if game.sf.holding():
 			drive(game,Vector2.ZERO,aim,false,false)
 			press(game,9,grip)
-			var throw_dir: Vector2 = (boss.pos-Vector2(game.sf.payload().pos)).normalized()
+			var throw_dir: Vector2 = (target-Vector2(game.sf.payload().pos)).normalized()
 			drag(game,9,grip+throw_dir*65.0)
 			release(game,9,grip+throw_dir*65.0)
 			return

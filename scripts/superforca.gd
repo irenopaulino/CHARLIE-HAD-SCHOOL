@@ -410,10 +410,12 @@ func smash_step(before: Dictionary, player_motion: Vector2) -> void:
 		if not e.alive or e == game.held or not game.combat_accepts(e,"smash") or e.impact_lock > 0.0 or smash_contacts.has(e.get_instance_id()): continue
 		var at: float
 		if after.wall >= 0:
-			var bounds := Rect2(e.pos - half - Vector2.ONE * e.radius, (half + Vector2.ONE * e.radius) * 2.0)
+			var center: Vector2=game.actor_hit_center(e,"smash")
+			var radius: float=game.actor_hit_radius(e,"smash")
+			var bounds:=Rect2(center-half-Vector2.ONE*radius,(half+Vector2.ONE*radius)*2.0)
 			at = 0.0 if bounds.has_point(before.pos) else game.ray_rect(before.pos, axis, bounds, length)
 		else:
-			at = game.ray_circle(before.pos, axis, e.pos, extent + e.radius, length)
+			at = game.ray_circle(before.pos,axis,game.actor_hit_center(e,"smash"),extent+game.actor_hit_radius(e,"smash"),length)
 		if at < 0.0: continue
 		var contact_pos: Vector2 = before.pos + axis * at
 		if not visible(contact_pos, e.pos, after.wall) or not visible(game.pos, e.pos, after.wall): continue
@@ -524,12 +526,14 @@ func trace(start: Vector2, motion: Vector2, half: Vector2, source, source_wall: 
 		var hit: float
 		if source_wall >= 0:
 			# Rectangular modules use separate horizontal/vertical extents.
-			var bounds := Rect2(e.pos-half-Vector2.ONE*e.radius,(half+Vector2.ONE*e.radius)*2.0)
+			var center: Vector2=game.actor_hit_center(e,"throw")
+			var radius: float=game.actor_hit_radius(e,"throw")
+			var bounds:=Rect2(center-half-Vector2.ONE*radius,(half+Vector2.ONE*radius)*2.0)
 			hit = game.ray_rect(start,motion/length,bounds,length)
 		else:
-			hit = game.ray_circle(start,motion/length,e.pos,e.radius+maxf(half.x,half.y),length)
+			hit = game.ray_circle(start,motion/length,game.actor_hit_center(e,"throw"),game.actor_hit_radius(e,"throw")+maxf(half.x,half.y),length)
 		if hit >= 0.0 and hit / length < result.fraction:
-			var normal: Vector2 = (start + motion * (hit / length) - e.pos).normalized()
+			var normal: Vector2 = (start+motion*(hit/length)-game.actor_hit_center(e,"throw")).normalized()
 			if normal == Vector2.ZERO: normal = -motion.normalized()
 			result = {"fraction": hit / length, "kind": "robot", "normal": normal, "actor": e}
 	return result

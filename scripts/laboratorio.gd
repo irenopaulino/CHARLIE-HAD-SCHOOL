@@ -1097,7 +1097,7 @@ func _physics_process(delta: float) -> void:
 				var direction: Vector2 = (pos - prior).normalized()
 				for e in enemies:
 					if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and not dash_reflects(e)): continue
-					var hit: float = ray_circle(prior, direction, e.pos, e.radius + PLAYER_R, prior.distance_to(pos))
+					var hit: float = ray_circle(prior,direction,actor_hit_center(e,"dash"),actor_hit_radius(e,"dash")+PLAYER_R,prior.distance_to(pos))
 					if hit >= 0.0 and hit < nearest:
 						nearest = hit
 						first = e
@@ -1122,7 +1122,7 @@ func _physics_process(delta: float) -> void:
 			var reflected: bool = false
 			for e in enemies:
 				if not e.alive or e == held or sf.smash_contacts.has(e.get_instance_id()) or (e.impact_lock > 0 and not dash_reflects(e)): continue
-				if segment_distance(prior, pos, e.pos) <= e.radius + PLAYER_R:
+				if segment_distance(prior,pos,actor_hit_center(e,"dash"))<=actor_hit_radius(e,"dash")+PLAYER_R:
 					if dash_reflects(e):
 						reflect_magnetic(e, (pos - prior).normalized(), prior)
 						reflected = true
@@ -1335,6 +1335,12 @@ func reflect_magnetic(e, direction: Vector2, safe_pos: Vector2) -> void:
 	ring(e.pos, e.radius + 22.0, BLUE)
 	impact(e.pos, 0.65, BLUE, 0.0, null, -direction)
 	dash_emit(e.pos, direction, 0.8, 3)
+
+func actor_hit_center(e,_source: String) -> Vector2:
+	return e.pos
+
+func actor_hit_radius(e,_source: String) -> float:
+	return e.radius
 
 func combat_accepts(e, source: String) -> bool:
 	match e.role:
@@ -1773,10 +1779,11 @@ func electric_candidate(e) -> bool:
 
 func electric_score(e, origin: Vector2, direction: Vector2) -> float:
 	if not electric_candidate(e): return INF
-	var offset: Vector2 = e.pos - origin
-	var distance: float = offset.length()
+	var target_point: Vector2=actor_hit_center(e,"electric")
+	var offset: Vector2=target_point-origin
+	var distance: float=offset.length()
 	var alignment: float = offset.normalized().dot(direction) if distance > 0.001 else 1.0
-	if distance > ELECTRIC_RANGE or alignment < ELECTRIC_CONE_DOT or not electric_reachable(origin,e.pos): return INF
+	if distance > ELECTRIC_RANGE or alignment < ELECTRIC_CONE_DOT or not electric_reachable(origin,target_point): return INF
 	# Direction is the primary intention; distance resolves nearby alternatives.
 	return distance + (1.0-alignment)*450.0
 
@@ -1799,8 +1806,10 @@ func electric_next(current, visited: Array):
 	var distance: float = ELECTRIC_JUMP
 	for e in enemies:
 		if not electric_candidate(e) or e in visited: continue
-		var d: float = e.pos.distance_to(current.pos)
-		if d < distance and electric_reachable(current.pos,e.pos):
+		var from: Vector2=actor_hit_center(current,"electric")
+		var to: Vector2=actor_hit_center(e,"electric")
+		var d: float=to.distance_to(from)
+		if d < distance and electric_reachable(from,to):
 			distance = d
 			nearest = e
 	return nearest
@@ -1846,7 +1855,7 @@ func update_electric(origin: Vector2, dt: float) -> void:
 	for index in range(ELECTRIC_MAX_TARGETS):
 		if current == null: break
 		electric_chain.append(current)
-		arcs.append(current.pos)
+		arcs.append(actor_hit_center(current,"electric"))
 		current = electric_next(current,electric_chain)
 	for index in range(electric_chain.size()):
 		var e = electric_chain[index]
@@ -2719,9 +2728,11 @@ func sd_tick(dt: float) -> void:
 			sd_finish()
 			return
 		var e = sd_targets[sd_index]
-		var direction: Vector2 = (e.pos - pos).normalized()
-		var travel: float = minf(SD_SPEED * dt, pos.distance_to(e.pos))
-		var contact: float = maxf(0.0, pos.distance_to(e.pos) - e.radius - PLAYER_R)
+		var target_point: Vector2=actor_hit_center(e,"dash")
+		var target_radius: float=actor_hit_radius(e,"dash")
+		var direction: Vector2=(target_point-pos).normalized()
+		var travel: float=minf(SD_SPEED*dt,pos.distance_to(target_point))
+		var contact: float=maxf(0.0,pos.distance_to(target_point)-target_radius-PLAYER_R)
 		var reach: float = minf(travel, contact)
 		var blocked: float = INF
 		var wall_hit: Dictionary = {}
@@ -2762,7 +2773,7 @@ func sd_tick(dt: float) -> void:
 		dash_travel_protected = before.distance_to(pos) > 0.001
 		visual_angle = wrapf(direction.angle() + PI / 2.0, -PI, PI)
 		sd_add_trail()
-		if pos.distance_to(e.pos) <= e.radius + PLAYER_R + 0.5:
+		if pos.distance_to(target_point)<=target_radius+PLAYER_R+0.5:
 			e.impact_lock = 0.22
 			hurt(e, SD_DAMAGE, direction * 1720.0 / maxf(e.mass, 0.1),false,"dash")
 			sd_hits += 1

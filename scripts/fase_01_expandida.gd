@@ -387,6 +387,7 @@ func advance_stage(dt: float) -> void:
 	else: idle_progress+=dt
 
 func boss_choose_attack(e) -> void:
+	e.boss_core_ready=false
 	# Pick from visible spatial conditions, not hidden player input.
 	# Alternate if the same threat would otherwise repeat indefinitely.
 	var distance: Vector2=pos-e.pos
@@ -409,7 +410,7 @@ func objective_text() -> String:
 	if mode=="cargo": return "ENCAIXE A CELULA" if held_wall==cargo_cells.get(room,-2) else "AGARRE A CELULA DE ENERGIA"
 	if mode=="boss":
 		var boss=boss_actor()
-		if boss!=null: return ["COLOSSO / ESCUDO","COLOSSO / CIRCUITO","COLOSSO / BLINDAGEM","COLOSSO / NUCLEO"][clampi(boss.boss_layer,0,3)]
+		if boss!=null: return str(boss_cue().title)
 		return "ELIMINE AS ESCOLTAS"
 	if room_id() in [19,21]: return "DESATIVE A DEFESA DO ACESSO"
 	if mode=="puzzle" and relays_remaining()==0: return "PASSAGEM SELADA"
@@ -428,6 +429,7 @@ func objective_detail() -> String:
 	var sector: int=int(ROOMS[room].sector)+1
 	if finished: return "11/11 SETORES CONCLUIDOS"
 	if room_done: return "SETOR %02d/11 | SAIDA ABERTA" % sector
+	if ROOMS[room].mode=="boss" and boss_actor()!=null: return str(boss_cue().instruction)
 	if ROOMS[room].mode=="machine": return "SETOR %02d/11 | SISTEMA %d/%d" % [sector,machinery.progress(),machinery.nodes.size()]
 	if ROOMS[room].mode=="turbine": return "SETOR %02d/11 | TURBINA" % sector
 	if ROOMS[room].mode=="scan": return "SETOR %02d/11 | LEITOR %d/2" % [sector,scan_index+1]
@@ -482,8 +484,7 @@ func objective_target() -> Vector2:
 	if mode=="boss":
 		var boss=boss_actor()
 		if boss!=null:
-			if boss.boss_layer==2 and not sf.holding(): return boss_supply_rect().get_center()
-			return boss.pos
+			return boss_cue().point
 	var target: Vector2=Vector2(room_end(room)-100.0,TRAVEL_Y)
 	var nearest: float=INF
 	for e in enemies:
@@ -497,6 +498,7 @@ func objective_target() -> Vector2:
 
 func objective_hint() -> String:
 	if room_done: return "SIGA A SETA VERDE"
+	if ROOMS[room].mode=="boss" and boss_actor()!=null: return str(boss_cue().timing)
 	if idle_progress<7.0: return ""
 	var mode: String=ROOMS[room].mode
 	if mode in ["machine","turbine","boss","free","precision"] or room_id() in [19,21]: return ""
@@ -526,6 +528,7 @@ func _draw() -> void:
 	if room_id()==0: draw_discoveries()
 	if stage==4: draw_missile_network()
 	if room_id() in [19,21]: draw_security()
+	if ROOMS[room].mode=="boss" and not room_done: draw_boss_cue()
 	if ROOMS[room].mode=="machine": machinery.draw()
 	if ROOMS[room].mode=="turbine": draw_turbine()
 	if not room_done and ROOMS[room].mode=="scan": draw_scan()
@@ -634,6 +637,7 @@ func mark_rejection(e, source: String) -> void:
 	sound(impact_sound,-18.0,0.55)
 
 func dash_reflects(e) -> bool:
+	if e.role=="colossus" and e.boss_layer==3: return not boss_core_exposed(e)
 	# Static directional axles must actually reject an invalid approach,
 	# not play a successful golden impact with zero damage.
 	if e.encounter>=1000 and ROOMS[room].mode=="machine":
@@ -641,6 +645,7 @@ func dash_reflects(e) -> bool:
 	return super.dash_reflects(e) or e.role in ["armored","ram_guard"]
 
 func combat_accepts(e,source: String) -> bool:
+	if e.role=="colossus" and e.boss_layer==3: return source=="dash" and boss_core_exposed(e)
 	if e.encounter>=1000 and ROOMS[room].mode=="machine":
 		var i: int=e.encounter-1000
 		if i<0 or i>=machinery.nodes.size(): return false
@@ -727,6 +732,9 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 	var previous_layer: int=e.boss_layer
 	var previous_hp: float=e.hp
 	super.hurt(e,amount,impulse,from_laser,source)
+	if e.role=="colossus" and previous_layer==3 and previous_hp>e.hp:
+		e.boss_core_impacts+=1
+		e.boss_core_ready=false
 	if e.role=="colossus" and previous_hp>e.hp:
 		if not e.alive or e.boss_layer!=previous_layer:
 			var hue: Color=[Color("83ecf4"),Color("9de9ff"),Color("e2af76"),Color("ff805f")][clampi(previous_layer,0,3)]
@@ -862,6 +870,7 @@ func draw_colossus(e) -> void:
 	match e.boss_layer:
 		0:
 			draw_circle(p,r*0.48,dark)
+			draw_arc(p,r+4,0,TAU,64,Color(0.36,0.60,0.66,0.6),3)
 			for segment in range(8):
 				var start: float=segment*TAU/8.0
 				var integrity: float=clampf(ratio*8.0-segment,0,1)
@@ -882,15 +891,25 @@ func draw_colossus(e) -> void:
 				draw_rect(Rect2(p+Vector2(side*50-38,-82),Vector2(76,135)),steel.lightened(0.30))
 				draw_line(p+Vector2(side*50-23,-50),p+Vector2(side*50+23,20),dark,5)
 				if ratio<0.75: draw_polyline(PackedVector2Array([p+Vector2(side*50-25,-72),p+Vector2(side*50+12,-35),p+Vector2(side*50-15,5),p+Vector2(side*50+26,48)]),Color("422b2b"),6)
-			draw_rect(Rect2(p-Vector2(26,22),Vector2(52,44)),Color("e8b46c"))
+			var plate: Vector2=p+Vector2(0,-16)
+			draw_circle(plate,76,steel.lightened(0.22))
+			draw_arc(plate,76,0,TAU,40,Color("e8b46c"),5)
+			draw_polyline(PackedVector2Array([plate+Vector2(-42,-28),plate+Vector2(0,5),plate+Vector2(40,42)]),dark,6)
 		3:
-			draw_circle(p,73,dark)
-			draw_circle(p,48+5*sin(time*6),Color("ff5444"))
-			for i in range(4):
-				var axis: Vector2=Vector2.from_angle(i*PI/2)
-				draw_line(p+axis*65,p+axis*92,Color("e9b26e"),8)
-			draw_circle(p,24,Color("fff0a5"))
-			for side in [-1,1]: draw_line(p+Vector2(side*32,-35),p+Vector2(side*65,-70),steel.lightened(0.2),10)
+			var core: Vector2=p+Vector2(0,-62)
+			draw_circle(core,73,dark)
+			if boss_core_exposed(e):
+				draw_circle(core,48,Color("ff5444"))
+				draw_circle(core,24+3*sin(time*6),Color("fff0a5"))
+				draw_arc(core,48,0,TAU,40,Color("ffe19a"),4)
+				for side in [-1,1]:
+					draw_rect(Rect2(core+Vector2(side*83-22,-47),Vector2(44,94)),steel)
+			else:
+				draw_circle(core,61,steel)
+				draw_rect(Rect2(core-Vector2(4,55),Vector2(8,110)),dark)
+				for side in [-1,1]:
+					draw_line(core+Vector2(side*12,-42),core+Vector2(side*45,32),dark,5)
+				draw_arc(p,r,0,TAU,64,Color("9aabba"),5)
 	if e.attack_windup>0.0:
 		var muzzle: Vector2=p+e.attack_aim*(r+5)
 		var duration: float=0.85 if e.boss_attack_mode=="lane" else (0.70 if e.boss_attack_mode=="missile" else 0.55)
@@ -1304,3 +1323,113 @@ func player_frame_interrupted() -> bool:
 func player_motion_segment(from: Vector2,to: Vector2) -> void:
 	if room_id()==0: collect_along(from,to)
 	elif room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)
+
+# The actual gameplay state drives every instruction, icon, and target.
+const BOSS_CORE_WINDOW: float=2.1
+
+func boss_core_exposed(e) -> bool:
+	return e.boss_layer==3 and e.boss_core_ready and e.attack>0.0 and e.attack_windup<=0.0
+
+func actor_hit_center(e,source: String) -> Vector2:
+	if e.role=="colossus" and e.boss_layer>=0:
+		if e.boss_layer==1 and source=="electric": return e.pos+Vector2(0,-56)
+		if e.boss_layer==2 and source in ["throw","smash"]: return e.pos+Vector2(0,-16)
+		if e.boss_layer==3 and source=="dash" and boss_core_exposed(e): return e.pos+Vector2(0,-62)
+	return super.actor_hit_center(e,source)
+
+func actor_hit_radius(e,source: String) -> float:
+	if e.role=="colossus":
+		if e.boss_layer==2 and source in ["throw","smash"]: return 76.0
+		if e.boss_layer==3 and source=="dash" and boss_core_exposed(e): return 48.0
+	return super.actor_hit_radius(e,source)
+
+func boss_fire(e) -> void:
+	super.boss_fire(e)
+	if e.boss_layer==3:
+		e.attack=BOSS_CORE_WINDOW
+		e.boss_core_ready=true
+		ring(actor_hit_center(e,"dash"),82,Color("ffe19a"))
+		play_feedback(4,-16.0)
+
+func boss_cue() -> Dictionary:
+	var e=boss_actor()
+	if e==null: return {}
+	var layer: int=clampi(e.boss_layer,0,3)
+	var channel: String=["laser","electric","throw","dash"][layer]
+	var c: Color=[Color("ff8172"),Color("9be8ff"),Color("ffd39a"),Color("ffe19a")][layer]
+	var data: Dictionary={"layer":layer,"control":layer,"point":actor_hit_center(e,channel),"radius":actor_hit_radius(e,channel),"color":c,"open":true,"window":1.0,"title":"","instruction":"","timing":""}
+	match layer:
+		0:
+			data.title="COLOSSO 1/4 | ESCUDO"
+			data.instruction="LASER: mire no campo e mantenha"
+			data.timing="ABERTO AO LASER AGORA"
+		1:
+			data.title="COLOSSO 2/4 | CIRCUITO"
+			data.instruction="RAIO: mire nos terminais azuis"
+			data.timing="TERMINAIS EXPOSTOS AGORA"
+			data.radius=66.0
+		2:
+			data.title="COLOSSO 3/4 | BLINDAGEM"
+			var index: int=boss_supply_index()
+			if sf.holding():
+				data.instruction="Deslize AGARRAR rumo ao alvo"
+				data.timing="ARREMESSE A CARGA AGORA"
+			else:
+				data.point=boss_supply_rect().get_center()
+				data.radius=37.0
+				if index>=0 and walls[index].alive and not walls[index].flying:
+					data.point=walls[index].rect.get_center()
+					data.instruction="Aproxime-se da carga e AGARRE"
+					data.timing="CARGA DISPONIVEL"
+				else:
+					data.open=false
+					data.instruction="A carga sera reposta no suporte"
+					data.timing="AGUARDE A CARGA"
+		3:
+			data.title="COLOSSO 4/4 | NUCLEO"
+			data.point=e.pos+Vector2(0,-62)
+			data.radius=48.0
+			data.open=boss_core_exposed(e)
+			data.window=clampf(e.attack/BOSS_CORE_WINDOW,0,1) if data.open else 0.0
+			data.instruction="DASH: atravesse o nucleo aberto" if data.open else "Desvie do ataque; espere abrir"
+			data.timing="AGORA! NUCLEO EXPOSTO" if data.open else ("ATAQUE IMINENTE - DESVIE" if e.attack_windup>0.0 else "NUCLEO FECHADO")
+	return data
+
+# Glyphs are geometric and distinct even without color. Same helper draws in HUD and world.
+func draw_boss_glyph(canvas: Node2D,at: Vector2,layer: int,scale_factor: float,c: Color) -> void:
+	canvas.draw_circle(at,20*scale_factor,Color("26323d"))
+	canvas.draw_arc(at,20*scale_factor,0,TAU,32,c,2.5*scale_factor)
+	match layer:
+		0:
+			canvas.draw_line(at+Vector2(-12,9)*scale_factor,at+Vector2(12,-9)*scale_factor,c,5*scale_factor)
+			canvas.draw_line(at+Vector2(-10,12)*scale_factor,at+Vector2(14,-6)*scale_factor,Color.WHITE,2*scale_factor)
+		1:
+			canvas.draw_polyline(PackedVector2Array([at+Vector2(4,-13)*scale_factor,at+Vector2(-8,1)*scale_factor,at+Vector2(2,1)*scale_factor,at+Vector2(-3,13)*scale_factor,at+Vector2(10,-3)*scale_factor,at+Vector2(0,-3)*scale_factor]),c,3.5*scale_factor)
+		2:
+			canvas.draw_rect(Rect2(at-Vector2(7,7)*scale_factor,Vector2(14,14)*scale_factor),c,false,2.5*scale_factor)
+			canvas.draw_line(at+Vector2(-14,0)*scale_factor,at+Vector2(-8,0)*scale_factor,c,3*scale_factor)
+			canvas.draw_line(at+Vector2(8,0)*scale_factor,at+Vector2(14,0)*scale_factor,c,3*scale_factor)
+		3:
+			for j in range(2):
+				var off: Vector2=Vector2(-9+j*10,0)*scale_factor
+				canvas.draw_polyline(PackedVector2Array([at+off+Vector2(-5,-8)*scale_factor,at+off+Vector2(4,0)*scale_factor,at+off+Vector2(-5,8)*scale_factor]),c,3*scale_factor)
+
+func draw_boss_cue() -> void:
+	var cue: Dictionary=boss_cue()
+	if cue.is_empty(): return
+	var p: Vector2=cue.point
+	var r: float=float(cue.radius)+8
+	var c: Color=cue.color if cue.open else Color("a5aeb8")
+	for i in range(4):
+		var angle: float=PI*0.25+i*PI*0.5
+		draw_arc(p,r,angle-0.28,angle+0.28,14,c,5)
+	var icon_point: Vector2=p+Vector2(0,-r-28)
+	draw_boss_glyph(self,icon_point,int(cue.layer),1.1,c)
+	draw_line(icon_point+Vector2(0,22),p+Vector2(0,-r),c,3)
+	if int(cue.layer)==3:
+		draw_rect(Rect2(p+Vector2(-49,r+12),Vector2(98,10)),Color("26323d"))
+		draw_rect(Rect2(p+Vector2(-49,r+12),Vector2(98*float(cue.window),10)),c)
+	if int(cue.layer)==2 and not sf.holding() and cue.open:
+		var e=boss_actor()
+		var target: Vector2=actor_hit_center(e,"throw")
+		draw_arc(target,84,0,TAU,48,Color("ffd39a"),3)
