@@ -398,8 +398,8 @@ func verify_machine_rules() -> void:
 	m.resolve(m.nodes[2])
 	m.resolve(m.nodes[3])
 	m.tick(0.45)
-	var center: float=game.room_start(game.room)+2607
-	game.pos=Vector2(center-3,1450)
+	var crossing_center: float=game.room_start(game.room)+2607
+	game.pos=Vector2(crossing_center-3,1450)
 	m.observe_compressor_crossing(game.pos,game.pos+Vector2(6,0))
 	m.nodes[2].left=0.0001
 	m.tick(DT)

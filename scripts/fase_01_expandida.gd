@@ -1298,6 +1298,9 @@ func player_wall_contact(w: Dictionary,normal: Vector2) -> bool:
 func player_motion_interrupted() -> bool:
 	return hazard_stopped or death_timer>=0.0
 
+func player_frame_interrupted() -> bool:
+	return death_timer>=0.0
+
 func player_motion_segment(from: Vector2,to: Vector2) -> void:
 	if room_id()==0: collect_along(from,to)
 	elif room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)

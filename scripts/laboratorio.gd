@@ -1152,7 +1152,7 @@ func _physics_process(delta: float) -> void:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
 	elif not trail.is_empty(): trail.pop_back()
-	if player_motion_interrupted():
+	if player_frame_interrupted():
 		queue_redraw()
 		return
 	update_enemies(delta)
@@ -1221,6 +1221,9 @@ func player_wall_contact(_wall: Dictionary,_normal: Vector2) -> bool:
 	return false
 
 func player_motion_interrupted() -> bool:
+	return false
+
+func player_frame_interrupted() -> bool:
 	return false
 
 func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damaged_walls: Dictionary) -> Vector2:
