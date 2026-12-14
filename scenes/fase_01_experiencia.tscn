@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/fase_01_experiencia.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/fase_hud.gd" id="2"]
+
+[node name="Fase01Experiencia" type="Node2D"]
+script = ExtResource("1")
+instant_dash = true
+
+[node name="Interface" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="Node2D" parent="Interface"]
+script = ExtResource("2")
