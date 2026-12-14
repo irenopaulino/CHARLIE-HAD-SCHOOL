@@ -1585,7 +1585,7 @@ func draw_laser_pressure() -> void:
 			draw_polyline(points, Color(1.0, 0.93, 0.76, fade), 1.5, true)
 		if t < 0.32:
 			var size: float = 16.0 * (1.0 - t / 0.32)
-			draw_colored_polygon(PackedVector2Array([at + d * size * 2.2, at + n * size, at - d * size, at - n * size]), Color(1.0, 0.93, 0.76, fade))
+			draw_world_polygon(PackedVector2Array([at + d * size * 2.2, at + n * size, at - d * size, at - n * size]), Color(1.0, 0.93, 0.76, fade))
 
 func update_laser_bolts(dt: float) -> void:
 	for i in range(laser_pending.size() - 1, -1, -1):
@@ -2057,12 +2057,12 @@ func draw_dash_visuals() -> void:
 			var start: Vector2 = at + ray * radius * (0.25 + t * 0.5)
 			var tip: Vector2 = start + ray * (26.0 + 75.0 * fade) * p
 			var width: float = 2.0 + fade * 4.0 * p
-			draw_colored_polygon(PackedVector2Array([start + ray.orthogonal() * width, tip, start - ray.orthogonal() * width]), Color(hot, fade * 0.75))
+			draw_world_polygon(PackedVector2Array([start + ray.orthogonal() * width, tip, start - ray.orthogonal() * width]), Color(hot, fade * 0.75))
 			if i % 3 == 0: draw_line(start, start.lerp(tip, 0.7), core, 1.5)
 		if t < 0.23:
 			var size: float = (20.0 if kind < 2 else 32.0) * p * (1.0 - t / 0.23)
-			draw_colored_polygon(PackedVector2Array([at + d * size * 2.4, at + n * size, at - d * size * 1.5, at - n * size]), Color(hot, fade * 0.8))
-			draw_colored_polygon(PackedVector2Array([at + d * size * 1.4, at + n * size * 0.45, at - d * size, at - n * size * 0.45]), core)
+			draw_world_polygon(PackedVector2Array([at + d * size * 2.4, at + n * size, at - d * size * 1.5, at - n * size]), Color(hot, fade * 0.8))
+			draw_world_polygon(PackedVector2Array([at + d * size * 1.4, at + n * size * 0.45, at - d * size, at - n * size * 0.45]), core)
 
 func draw_environment_feedback() -> void:
 	pass
@@ -2124,7 +2124,7 @@ func _draw() -> void:
 		if b.get("missile", false):
 			var d: Vector2 = b.vel.normalized()
 			var n: Vector2 = d.orthogonal()
-			draw_colored_polygon(PackedVector2Array([b.pos + d * 12.0, b.pos - d * 7.0 + n * 6.0, b.pos - d * 7.0 - n * 6.0]), Color("ffad52"))
+			draw_world_polygon(PackedVector2Array([b.pos + d * 12.0, b.pos - d * 7.0 + n * 6.0, b.pos - d * 7.0 - n * 6.0]), Color("ffad52"))
 			draw_line(b.pos - d * 8.0, b.pos - d * 22.0, RED, 4.0)
 		else:
 			draw_circle(b.pos, 4.5 if b.has("damage") else 3.0, shot_color)
@@ -2209,7 +2209,7 @@ func draw_enemy(e) -> void:
 	if e.electric > 0.01:
 		p += Vector2(sin(time * 104.0 + e.phase), cos(time * 91.0 + e.phase)) * e.electric * 2.0
 	if e.kind == 0 or e.kind == 3:
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-r, 0), p + Vector2(-r * 0.45, -r * 0.65), p + Vector2(r * 0.45, -r * 0.65), p + Vector2(r, 0), p + Vector2(r * 0.5, r * 0.6), p + Vector2(-r * 0.5, r * 0.6)]), c)
+		draw_world_polygon(PackedVector2Array([p + Vector2(-r, 0), p + Vector2(-r * 0.45, -r * 0.65), p + Vector2(r * 0.45, -r * 0.65), p + Vector2(r, 0), p + Vector2(r * 0.5, r * 0.6), p + Vector2(-r * 0.5, r * 0.6)]), c)
 		draw_line(p + Vector2(-r, 0), p + Vector2(-r * 1.5, 4), c, 5)
 		draw_line(p + Vector2(r, 0), p + Vector2(r * 1.5, 4), c, 5)
 	else:
@@ -2987,3 +2987,16 @@ func sd_draw_energy() -> void:
 		for i in range(7):
 			var x: float = float(i - 3) * 48.0
 			draw_polyline(PackedVector2Array([sd_crater + Vector2(x, 0), sd_crater + Vector2(x + 15, 7), sd_crater + Vector2(x + 4, 14)]), Color(0.17, 0.12, 0.09, (1.0 - progress) * 0.85), 3.0)
+
+# At large map coordinates, triangulate relative to the first vertex. This
+# preserves the exact world shape and avoids catastrophic area cancellation
+# in Godot's polygon tessellator. Only truly degenerate effects are skipped.
+func draw_world_polygon(points: PackedVector2Array, hue: Color) -> void:
+	if points.size()<3: return
+	var anchor: Vector2=points[0]
+	var local:=PackedVector2Array()
+	for p in points: local.append(p-anchor)
+	if Geometry2D.triangulate_polygon(local).is_empty(): return
+	draw_set_transform(sd_world_to_screen(anchor),0.0,Vector2.ONE*sd_draw_scale())
+	draw_colored_polygon(local,hue)
+	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
