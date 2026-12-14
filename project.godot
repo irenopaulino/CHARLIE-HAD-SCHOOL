@@ -1,9 +1,9 @@
-; CHARLIE HAD SCHOOL — laboratório de mecânica, Godot 4.5
+; CHARLIE HAD SCHOOL — A Inocência, Godot 4.5
 config_version=5
 
 [application]
 config/name="CHARLIE HAD SCHOOL"
-run/main_scene="res://scenes/fase_01_produto.tscn"
+run/main_scene="res://scenes/fase_01_inocencia.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
 [display]
