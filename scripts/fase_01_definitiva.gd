@@ -19,20 +19,24 @@ const EVENTS = [
 	[4,"drop","CARGA SOBRE A PASSAGEM"],
 	[5,"swarm","A SEGURANCA PERDEU O CONTROLE"],
 	[6,"convoy","UM COMBOIO ESTA EVACUANDO"],
+	[7,"collapse","A CARGA DO EIXO PERDEU SUSTENTACAO"],
 	[8,"carrier","TRANSPORTADORA EM MOVIMENTO"],
 	[9,"duel","UM INTERCEPTADOR ACOMPANHA CHARLIE"],
+	[10,"crossfire","O INTERCEPTADOR ATRAIU A DEMOLIDORA"],
 	[11,"drop","O GUINDASTE ESTA SOBRE A ESCOLTA"],
 	[13,"escort","A ESCOLTA PROTEGE A CARGA"],
 	[15,"retreat","OS SOBREVIVENTES CORREM PARA O HANGAR"],
 	[16,"swarm","A FROTA ESTA SENDO MOBILIZADA"],
 	[18,"titan","A MAQUINA DE DEMOLICAO DESPERTOU"],
 	[20,"crossfire","DUAS MAQUINAS DISPUTAM O ESPACO"],
+	[21,"collapse","O HANGAR ESTA DESABANDO"],
 	[22,"carrier","REFORCOS ESTAO ABANDONANDO O HANGAR"],
 	[24,"duel","O INTERCEPTADOR CORTA O CAMINHO"],
 	[25,"drop","A PASSARELA ESTA SOB PRESSAO"],
 	[26,"patrol","A USINA AINDA ESTA EM OPERACAO"],
 	[28,"pressure","REFRIGERACAO: OBSERVE O CIRCUITO"],
 	[30,"titan","A DEMOLIDORA DEFENDE A TURBINA"],
+	[31,"convoy","A CARGA EMERGE DA USINA"],
 	[32,"ambush","OS GUARDAS PERDERAM A COBERTURA"],
 	[34,"escort","A ENERGIA DO COLOSSO SEGUE PARA A TORRE"],
 	[36,"drop","O DUTO DE MANUTENCAO ESTA EXPOSTO"],
@@ -40,9 +44,11 @@ const EVENTS = [
 	[39,"counter","O CONTRAPESO SUSTENTA A PLATAFORMA"],
 	[41,"patrol","AS CAMARAS ESTAO SENDO ESVAZIADAS"],
 	[43,"record","PROTOCOLO DE RASTREAMENTO"],
+	[44,"collapse","O EIXO DE PESQUISA CEDEU"],
 	[45,"duel","A ULTIMA UNIDADE DE INTERCEPCAO"],
 	[46,"convoy","A CENTRAL ESTA EVACUANDO"],
 	[48,"carrier","A ULTIMA TRANSPORTADORA"],
+	[49,"duel","A ESCOLTA CORTA O ESPACO AEREO"],
 	[50,"crossfire","O COMPLEXO ESTA EM CONFLITO"],
 	[52,"swarm","A DEFESA FOI MOBILIZADA"],
 	[54,"escort","A TORRE ESTA PREPARANDO O COLOSSO"],
@@ -56,6 +62,7 @@ var anchors: Dictionary = {}
 var equipment: Dictionary = {}
 var machinery: Dictionary = {}
 var falling: Array[Dictionary] = []
+var rival_runs: Dictionary = {}
 var alarms: int = 0
 var shipments: int = 0
 var research_found: bool = false
@@ -117,6 +124,7 @@ func reset() -> void:
 	equipment.clear()
 	machinery.clear()
 	falling.clear()
+	rival_runs.clear()
 	alarms=0
 	shipments=0
 	research_found=false
@@ -203,12 +211,19 @@ func build_map() -> void:
 		var cell: int=int(entry[0])
 		var kind: String=str(entry[1])
 		var q: Vector2=safe_point(cell,2750)
-		if kind=="drop":
+		if kind in ["drop","collapse"]:
 			var support: int=breakable(Rect2(q.x-20,q.y-700,40,280),1)
 			var load: int=breakable(Rect2(q.x-285,q.y-420,570,125),2)
 			walls[load].fixed=true
 			var cover: int=breakable(Rect2(q.x-285,q.y+580,570,110),1)
 			machinery[str(cell)]={"type":"crane","support":support,"load":load,"cover":cover,"released":false,"landing":q.y+580,"p":q}
+			if kind=="collapse":
+				var second: Vector2=q+Vector2(1080,200)
+				var s2: int=breakable(Rect2(second.x-20,second.y-920,40,280),1)
+				var l2: int=breakable(Rect2(second.x-340,second.y-640,680,150),2)
+				walls[l2].fixed=true
+				var c2: int=breakable(Rect2(second.x-340,second.y+710,680,110),1)
+				machinery[str(cell)+"b"]={"type":"crane","support":s2,"load":l2,"cover":c2,"released":false,"landing":second.y+710,"p":second,"offset":640.0}
 		elif kind in ["convoy","carrier","escort"]:
 			equipment["cargo_%d"%cell]=breakable(Rect2(q.x+390,q.y+490,105,75),1,true)
 		elif kind in ["titan","crossfire","ambush","swarm"]:
@@ -292,14 +307,23 @@ func activate(cell: int, kind: String, message: String) -> void:
 			spawn_flock(cell,2,at+Vector2(300,260),"intercept_%d"%cell,r)
 		"swarm":
 			spawn_flock(cell,9,at,"swarm_%d"%cell,r)
-		"drop":
+		"drop","collapse":
 			var m: Dictionary=machinery[id]
 			var q: Vector2=m.p
 			spawn_flock(cell,4,q+Vector2(0,380),"guard_%d"%cell,r)
+			if kind=="collapse":
+				# A failing industrial module changes the fight even if Charlie does nothing.
+				m["release_at"]=time+1.0
+				machinery[id+"b"]["release_at"]=time+3.2
+				spawn_flock(cell,3,q+Vector2(1100,300),"intercept_%d"%cell,r)
 		"convoy","carrier","escort":
 			var transport=actor(at+Vector2(270,-120),3,"transport_%d"%cell,r,620 if kind=="carrier" else 360,98 if kind=="carrier" else 65)
 			transport.mass=8.0
 			anchors[id]={"role":transport.role,"last":transport.pos,"end":r.end.x-240.0,"kind":"carrier" if kind=="carrier" else "convoy"}
+			if kind=="carrier":
+				var engine=actor(transport.pos+Vector2(-130,30),3,"propulsor_%d"%cell,r,190,42)
+				engine.mass=6.0
+				anchors[id]["engine"]=engine.role
 			spawn_flock(cell,5 if kind=="carrier" else 3,at+Vector2(-20,-130),"escort_%d"%cell,r)
 		"duel":
 			var e=actor(at,3,"rival_%d"%cell,r,540,32)
@@ -326,13 +350,30 @@ func update_transports(_dt: float) -> void:
 		var e=find_actor(str(a.role))
 		if e!=null:
 			a.last=e.pos
+			if a.has("engine"):
+				var engine=find_actor(str(a.engine))
+				if engine==null:
+					hurt(e,e.hp,Vector2.DOWN*250.0,false,"environment")
+					continue
+				engine.pos=e.pos+Vector2(-130,30)
+				engine.impact_lock=maxf(0.0,engine.impact_lock-_dt)
+				engine.flash=maxf(0.0,engine.flash-_dt)
+				engine.hit_pause=0.0
+				engine.stun=maxf(0.0,engine.stun-_dt)
+				electric_tick_recovery(engine,_dt)
 			if e.pos.x>=float(a.end)-60.0:
 				e.alive=false
 				shipments+=1
 				resolved[id]="escaped"
+				if a.has("engine"):
+					var engine=find_actor(str(a.engine))
+					if engine!=null: engine.alive=false
 				announce("A CARGA ALCANCOU A TORRE")
 		else:
 			resolved[id]="destroyed"
+			if a.has("engine"):
+				var engine=find_actor(str(a.engine))
+				if engine!=null: engine.alive=false
 			var point: Vector2=a.last
 			if a.kind=="carrier":
 				var cell: int=cell_at(point.x)
@@ -359,10 +400,21 @@ func update_falling(dt: float) -> void:
 		var f: Dictionary=falling[i]
 		var p: Vector2=f.p
 		var v: Vector2=f.v
+		var previous: Vector2=p
 		v.y+=720.0*dt
 		p+=v*dt
 		f.p=p
 		f.v=v
+		var hits: Dictionary=f.get("hits",{})
+		for e in enemies:
+			if not e.alive or hits.has(e.get_instance_id()): continue
+			if segment_distance(previous,p,e.pos)<float(f.radius)*0.75+e.radius:
+				hits[e.get_instance_id()]=true
+				hurt(e,180.0,Vector2.DOWN*500.0,false,"environment")
+		f["hits"]=hits
+		if not f.get("player_hit",false) and segment_distance(previous,p,pos)<float(f.radius)*0.65+PLAYER_R:
+			f["player_hit"]=true
+			hazard_damage(18.0,p)
 		if p.y>=float(f.landing):
 			shock_world(p,float(f.radius)+220.0,270.0,null)
 			if pos.distance_to(p)<float(f.radius)+130.0: hazard_damage(18.0,p)
@@ -379,11 +431,13 @@ func update_machinery(dt: float) -> void:
 		var p: Vector2=m.p
 		match str(m.type):
 			"crane":
+				if m.has("release_at") and time>=float(m.release_at) and intact(int(m.support)):
+					break_wall(walls[int(m.support)],Vector2.DOWN,1300.0,false)
 				if not m.released and not intact(int(m.support)):
 					m.released=true
 					walls[int(m.load)].fixed=false
 					walls[int(m.load)].alive=false
-					falling.append({"p":p+Vector2(0,-420),"v":Vector2.ZERO,"landing":float(m.landing),"radius":290.0,"id":id})
+					falling.append({"p":p+Vector2(0,-float(m.get("offset",420.0))),"v":Vector2.ZERO,"landing":float(m.landing),"radius":290.0,"id":id})
 					announce("A CARGA PERDEU SUSTENTACAO")
 			"pressure":
 				if m.mode=="":
@@ -436,6 +490,7 @@ func advance_stage(dt: float) -> void:
 		if absf(pos.x-trigger)<1550.0 or (player_before_tick.x<trigger and pos.x>=trigger):
 			activate(c,str(event[1]),str(event[2]))
 	update_transports(dt)
+	update_rivals(dt)
 	update_falling(dt)
 	update_machinery(dt)
 	update_discoveries(dt)
@@ -469,7 +524,7 @@ func advance_stage(dt: float) -> void:
 		music_player.volume_db=move_toward(music_player.volume_db,target,dt*4.0)
 
 func static_environment_actor(e) -> bool:
-	return prefix(e,"boss_part_") or (absf(e.pos.x-pos.x)>4600.0 and not prefix(e,"transport_") and not prefix(e,"courier_") and e.role!="colossus")
+	return prefix(e,"boss_part_") or prefix(e,"propulsor_") or (absf(e.pos.x-pos.x)>4600.0 and not prefix(e,"transport_") and not prefix(e,"courier_") and e.role!="colossus")
 
 func update_enemies(dt: float) -> void:
 	# The inherited scheduler counts windups before skipping inactive actors.
@@ -486,7 +541,7 @@ func dash_reflects(_e) -> bool:
 	return false
 
 func can_grab_target(e) -> bool:
-	return e.role!="colossus" and not prefix(e,"boss_part_") and not prefix(e,"titan") and not prefix(e,"transport_")
+	return e.role!="colossus" and not prefix(e,"boss_part_") and not prefix(e,"titan") and not prefix(e,"transport_") and not prefix(e,"propulsor_")
 
 func enemy_motion_goal(e) -> Vector2:
 	if prefix(e,"transport_") or prefix(e,"courier_"):
@@ -501,10 +556,11 @@ func enemy_motion_goal(e) -> Vector2:
 	if prefix(e,"retreat_"):
 		return (Vector2(e.region.end.x-120.0,e.region.get_center().y)-e.pos).limit_length(480.0)
 	if prefix(e,"rival_"):
+		if rival_runs.has(e.role): return Vector2.ZERO
 		# Predict current motion only. Move between intercept and lateral retreat.
 		var direction: Vector2=(pos-e.pos).normalized()
 		var target: Vector2=pos+vel.limit_length(900.0)*0.32+direction.orthogonal()*sin(time*2.0+e.phase)*240.0
-		return (target.clamp(e.region.position+Vector2.ONE*70,e.region.end-Vector2.ONE*70)-e.pos).limit_length(1550.0)
+		return (target.clamp(e.region.position+Vector2.ONE*70,e.region.end-Vector2.ONE*70)-e.pos).limit_length(2100.0)
 	if prefix(e,"titan"):
 		return (pos-e.pos).limit_length(290.0)
 	if prefix(e,"swarm_"):
@@ -540,6 +596,12 @@ func enemy_profile(e) -> Dictionary:
 	return p
 
 func enemy_fire_profile(e, profile: Dictionary) -> void:
+	if prefix(e,"rival_"):
+		rival_runs[e.role]={"direction":e.attack_aim,"left":0.38,"hit":false,"hits":{}}
+		e.attack=2.0
+		e.attack_wait=0.0
+		e.attack_windup=0.0
+		return
 	if prefix(e,"titan"):
 		var direction: Vector2=e.attack_aim
 		var at: Vector2=e.pos+direction*240.0
@@ -550,6 +612,32 @@ func enemy_fire_profile(e, profile: Dictionary) -> void:
 		e.attack_windup=0.0
 		return
 	super.enemy_fire_profile(e,profile)
+
+func update_rivals(dt: float) -> void:
+	for id in rival_runs.keys():
+		var run: Dictionary=rival_runs[id]
+		var e=find_actor(str(id))
+		if e==null or e.stun>0.0 or e==held or e.throw_active:
+			rival_runs.erase(id)
+			continue
+		var previous: Vector2=e.pos
+		var direction: Vector2=run.direction
+		e.vel=direction*3100.0
+		move_actor(e,dt)
+		if not run.hit and segment_distance(previous,e.pos,pos)<e.radius+PLAYER_R:
+			run.hit=true
+			hazard_damage(16.0,e.pos)
+		for other in enemies:
+			if other==e or not other.alive or run.hits.has(other.get_instance_id()): continue
+			if segment_distance(previous,e.pos,other.pos)<e.radius+other.radius:
+				run.hits[other.get_instance_id()]=true
+				hurt(other,105.0,direction*350.0,false,"environment")
+		for w in walls:
+			if w.alive and not w.fixed and w.rect.grow(e.radius+18.0).has_point(e.pos):
+				break_wall(w,direction,1550.0,false)
+		run.left=float(run.left)-dt
+		if run.left<=0.0 or previous.distance_to(e.pos)<1.0:
+			rival_runs.erase(id)
 
 func boss_zone() -> Rect2:
 	return Rect2(BOSS_START,0,MAP_W-BOSS_START,GROUND)
@@ -717,6 +805,7 @@ func restore_checkpoint() -> void:
 		discovered=s.discovered.duplicate(true)
 		boss_charge_left=0.0
 		boss_recovery=0.0
+		rival_runs.clear()
 	super.restore_checkpoint()
 
 func inscription(at: Vector2, value: String, hue: Color, size: int=26) -> void:
@@ -753,7 +842,7 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 			draw_line(p+Vector2(-460,-700),p+Vector2(460,-700),Color("8797a1"),14)
 
 func draw_enemy(e) -> void:
-	if e.role=="colossus" or prefix(e,"titan") or prefix(e,"transport_") or prefix(e,"boss_part_"):
+	if e.role=="colossus" or prefix(e,"titan") or prefix(e,"transport_") or prefix(e,"boss_part_") or prefix(e,"propulsor_"):
 		var r: float=e.radius
 		var p: Vector2=e.pos
 		var c: Color=Color("b6c2c9") if e.flash>0.0 else Color("798e9e")
@@ -770,6 +859,11 @@ func draw_enemy(e) -> void:
 			draw_arc(p+e.attack_aim*240.0,230.0,0,TAU,40,Color("ed9873"),4)
 		return
 	super.draw_enemy(e)
+	if prefix(e,"rival_") and e.attack_windup>0.0:
+		draw_line(e.pos,e.pos+e.attack_aim*1100.0,Color(1,0.5,0.28,0.35),45)
+		draw_line(e.pos,e.pos+e.attack_aim*1100.0,Color("ffd299"),3)
+	elif prefix(e,"rival_") and rival_runs.has(e.role):
+		draw_line(e.pos,e.pos-Vector2(rival_runs[e.role].direction)*180.0,Color("ffab71"),12)
 
 func _draw() -> void:
 	super._draw()
