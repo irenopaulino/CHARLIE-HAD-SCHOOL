@@ -334,15 +334,31 @@ func tick_compressor(dt: float) -> void:
 	var next: float=move_toward(float(n.travel),target,dt*2.5)
 	var candidate:=Rect2(x,1330,54,maxf(0.1,240.0*(1.0-next)))
 	# A closing safety edge stalls rather than intersecting the player.
-	if next<float(n.travel) and candidate.grow(game.PLAYER_R+3).has_point(game.pos):
+	var blocks_payload: bool=false
+	if game.held_wall>=0:
+		var payload: Dictionary=game.walls[game.held_wall]
+		blocks_payload=payload.alive and candidate.intersects(payload.rect)
+	if next<float(n.travel) and (candidate.grow(game.PLAYER_R+3).has_point(game.pos) or blocks_payload):
 		next=float(n.travel)
 		candidate=Rect2(x,1330,54,maxf(0.1,240.0*(1.0-next)))
 	n.travel=next
 	w.rect=candidate
 	w.alive=next<0.999
-	if not n.done and available and game.pos.x>x+54+game.PLAYER_R+8:
-		resolve(n)
-		game.burst(Vector2(x+27,1450),Vector2.UP*120, DONE_COLOR,16)
+
+func observe_compressor_crossing(from: Vector2,to: Vector2) -> void:
+	if game.room_id(current_room)!=18 or nodes.size()<5: return
+	var n: Dictionary=nodes[4]
+	if n.done: return
+	var x: float=game.room_start(current_room)+2580.0+27.0
+	if from.x>=x or to.x<x or to.x<=from.x: return
+	var y: float=lerpf(from.y,to.y,(x-from.x)/(to.x-from.x))
+	var w: Dictionary=game.walls[compressor_shutter]
+	var top: float=w.rect.end.y if w.alive else 1330.0
+	# Crossing the real aperture during the closing stroke is valid too.
+	# The safety edge stalls for an overlapping player, so no timer race.
+	if y<top+game.PLAYER_R-0.01 or y>1570-game.PLAYER_R+0.01: return
+	resolve(n)
+	game.burst(Vector2(x,1450),Vector2.UP*120,DONE_COLOR,16)
 
 func compressor_crossing_ready() -> bool:
 	return game.room_id(current_room)==18 and not nodes[4].done and ready(nodes[4])

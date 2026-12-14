@@ -622,6 +622,9 @@ func update_weapons(dt: float) -> void:
 	if relay.hp <= 0.0:
 		break_wall(relay, direction, 300.0, false)
 
+func uses_solid_hazards() -> bool:
+	return false
+
 func _physics_process(dt: float) -> void:
 	if presentation_open:
 		queue_redraw()
@@ -652,7 +655,7 @@ func _physics_process(dt: float) -> void:
 	player_before_tick = pos
 	super._physics_process(raw_dt)
 	if death_timer < 0.0:
-		check_precision_hazards(player_before_tick, pos)
+		if not uses_solid_hazards(): check_precision_hazards(player_before_tick, pos)
 		if death_timer < 0.0:
 			update_missile_corridor(dt)
 			update_boss_supply(dt)

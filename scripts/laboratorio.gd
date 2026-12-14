@@ -1079,6 +1079,7 @@ func _physics_process(delta: float) -> void:
 		var prior: Vector2 = pos
 		var payload_before: Dictionary = sf.payload()
 		step_motion = move_player_surface_step(step_motion, contacts, damaged_walls)
+		if player_motion_interrupted(): break
 		if sf.holding():
 			sf.ram_walls(payload_before,pos-prior,damaged_walls)
 			sf.carry()
@@ -1151,6 +1152,9 @@ func _physics_process(delta: float) -> void:
 		trail.push_front(pos)
 		if trail.size() > 15: trail.pop_back()
 	elif not trail.is_empty(): trail.pop_back()
+	if player_motion_interrupted():
+		queue_redraw()
+		return
 	update_enemies(delta)
 	update_weapons(delta)
 	update_held(delta)
@@ -1210,6 +1214,15 @@ func player_wall_hit(start: Vector2, motion: Vector2, bounds: Rect2) -> Vector3:
 			normal = escape
 	return Vector3(best, normal.x, normal.y)
 
+func player_motion_segment(_from: Vector2,_to: Vector2) -> void:
+	pass
+
+func player_wall_contact(_wall: Dictionary,_normal: Vector2) -> bool:
+	return false
+
+func player_motion_interrupted() -> bool:
+	return false
+
 func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damaged_walls: Dictionary) -> Vector2:
 	var remaining: Vector2 = step_motion
 	var next_motion: Vector2 = step_motion
@@ -1245,12 +1258,16 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 			var grabbed: Dictionary = sf.dash_capture(pos, remaining, fraction, hit_wall)
 			if not grabbed.is_empty():
 				var capture_fraction: float = grabbed.fraction
+				var before_capture: Vector2=pos
 				pos += remaining * capture_fraction
+				player_motion_segment(before_capture,pos)
 				remaining *= 1.0 - capture_fraction
 				sf.acquire(grabbed)
 				continue
 		if fraction > 1.0:
+			var before_free: Vector2=pos
 			pos += remaining
+			player_motion_segment(before_free,pos)
 			break
 		if hit_wall >= 0:
 			var w: Dictionary = walls[hit_wall]
@@ -1263,7 +1280,11 @@ func move_player_surface_step(step_motion: Vector2, contacts: Dictionary, damage
 					break_wall(w, vel.normalized(), vel.length())
 					if not instant_dash: vel *= 0.87 if w.material == 2 else 0.96
 					continue
+		var before_contact: Vector2=pos
 		pos += remaining * fraction
+		player_motion_segment(before_contact,pos)
+		if hit_wall>=0 and player_wall_contact(walls[hit_wall],normal):
+			return Vector2.ZERO
 		var normal_speed: float = maxf(0.0, -vel.dot(normal))
 		if boost and normal_speed > 750.0 and not surface_contacts.has(key) and not contacts.has(key):
 			impact(pos, 0.7, RED, 2.0 / 60.0, null, -normal)

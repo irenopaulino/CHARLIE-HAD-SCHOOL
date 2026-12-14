@@ -63,6 +63,9 @@ var turbine_shutter: int=-1
 var turbine_window: float=0.0
 var turbine_state: int=0 # 0 locked, 1 released, 2 return/rearm, 3 broken
 var turbine_previous_gap: float=900.0
+var turbine_tooth_ids: Array[int]=[]
+var precision_wall_ids: Array[int]=[]
+var hazard_stopped: bool=false
 
 func room_index(id: int) -> int:
 	for i in range(ROOMS.size()):
@@ -108,6 +111,9 @@ func _ready() -> void:
 
 func reset() -> void:
 	last_material_fx=-100.0
+	turbine_tooth_ids.clear()
+	precision_wall_ids.clear()
+	hazard_stopped=false
 	secrets.clear()
 	discovered.clear()
 	secret_flash=0.0
@@ -149,6 +155,7 @@ func reset() -> void:
 			structure(Rect2(roof_x,top,48,HALL_TOP-top))
 			structure(Rect2(room_end(index)-48,top,48,HALL_TOP-top))
 	build_turbine()
+	build_precision_walls()
 	machinery.build()
 	build_discoveries()
 	build_demolition_gallery()
@@ -251,6 +258,8 @@ func enter_room(index: int) -> void:
 	var mode: String=ROOMS[room].mode
 	match mode:
 		"precision","scan": stage=2
+			if mode=="precision":
+				for id in precision_wall_ids: walls[id].alive=true
 		"machine":
 			stage=2
 			machinery.enter(room)
@@ -307,7 +316,10 @@ func restore_checkpoint() -> void:
 		if discovered.has(secret.id): walls[secret.wall].alive=false
 	secret_flash=0.0
 	if ROOMS[room].mode=="machine": machinery.restore(room,checkpoint.get("machine",[]))
-	if ROOMS[room].mode=="turbine": turbine_previous_gap=turbine_gap()
+	if ROOMS[room].mode=="turbine" and not room_done:
+		turbine_previous_gap=turbine_gap()
+		for i in range(turbine_tooth_ids.size()):
+			walls[turbine_tooth_ids[i]].rect=turbine_teeth(turbine_previous_gap)[i]
 
 func unlock_thermal() -> void:
 	var w: Dictionary=walls[gates[room_gate(room)]]
@@ -320,6 +332,8 @@ func unlock_thermal() -> void:
 
 func finish_room() -> void:
 	room_done=true
+	if room_id()==5:
+		for id in precision_wall_ids: walls[id].alive=false
 	elapsed_rooms[room]=level_seconds-room_started_at
 	if room<ROOMS.size()-1: set_gate(room_gate(room),false)
 	bullets.clear()
@@ -473,6 +487,7 @@ func objective_target() -> Vector2:
 	var nearest: float=INF
 	for e in enemies:
 		if not e.alive: continue
+		if room_id() in [19,21] and not security_actor(e): continue
 		var distance: float=pos.distance_squared_to(e.pos)
 		if distance<nearest:
 			nearest=distance
@@ -914,6 +929,11 @@ func build_turbine() -> void:
 	walls[turbine_latch].hp=180.0
 	walls[turbine_latch].max=180.0
 	turbine_shutter=structure(Rect2(x+1486,750,44,300))
+	for tooth in turbine_teeth(TURBINE_Y):
+		var id: int=structure(tooth)
+		walls[id]["hazard_kind"]="turbine"
+		walls[id].alive=false
+		turbine_tooth_ids.append(id)
 
 func turbine_axis() -> Vector2:
 	return Vector2(room_start(room_index(TURBINE_ID))+1710,TURBINE_Y)
@@ -922,6 +942,10 @@ func reset_turbine() -> void:
 	turbine_state=0
 	turbine_window=0.0
 	turbine_previous_gap=turbine_gap()
+	for i in range(turbine_tooth_ids.size()):
+		var w: Dictionary=walls[turbine_tooth_ids[i]]
+		w.rect=turbine_teeth(turbine_previous_gap)[i]
+		w.alive=true
 	var latch: Dictionary=walls[turbine_latch]
 	latch.alive=true
 	latch.hp=latch.max
@@ -948,6 +972,7 @@ func update_turbine(dt: float) -> void:
 		turbine_state=3
 		walls[turbine_latch].alive=false
 		walls[turbine_shutter].alive=false
+		for id in turbine_tooth_ids: walls[id].alive=false
 		ring(turbine_axis(),200.0,Color("75d9a6"))
 		sound(impact_sound,-5.0,0.6)
 		finish_room()
@@ -972,20 +997,6 @@ func update_turbine(dt: float) -> void:
 		walls[turbine_latch].hp=walls[turbine_latch].max
 		walls[turbine_latch].heat=0.0
 		turbine_state=0
-	# Sweep relative to the translating teeth. Vertical displacement of each
-	# moving edge is bounded by the previous/current gap; no tunnelling at dash speed.
-	var gap: float=turbine_gap()
-	var previous: Array[Rect2]=turbine_teeth(turbine_previous_gap)
-	var current: Array[Rect2]=turbine_teeth(gap)
-	turbine_previous_gap=gap
-	for i in range(2):
-		var bounds: Rect2=previous[i].merge(current[i]).grow(PLAYER_R)
-		var travel: Vector2=pos-player_before_tick
-		var hit: float=ray_rect(player_before_tick,travel.normalized(),bounds,travel.length()) if travel.length()>0.001 else -1.0
-		if bounds.has_point(player_before_tick) or bounds.has_point(pos) or hit>=0.0:
-			var contact: Vector2=player_before_tick if bounds.has_point(player_before_tick) else (player_before_tick+travel.normalized()*hit if hit>=0.0 else pos)
-			damage_player(30.0,"turbine",current[i].get_center(),contact)
-			break
 
 func draw_turbine_axis(e) -> void:
 	var p: Vector2=e.pos
@@ -1022,7 +1033,7 @@ func draw_turbine() -> void:
 	for i in range(5):
 		draw_line(rail+Vector2(-94+i*47,-9),rail+Vector2(-94+i*47,9),Color("53636a"),2)
 	if turbine_state==3: return
-	var gap: float=turbine_gap()
+	var gap: float=turbine_previous_gap
 	for tooth in turbine_teeth(gap):
 		draw_rect(tooth,Color("5a3431"))
 		draw_rect(tooth,Color("f5a85a"),false,3)
@@ -1087,11 +1098,17 @@ func build_demolition_gallery() -> void:
 
 func update_discoveries(dt: float) -> void:
 	secret_flash=maxf(0.0,secret_flash-dt)
+	collect_along(pos,pos)
+
+func collect_along(from: Vector2,to: Vector2) -> void:
 	if room_id()!=0: return
 	for secret in secrets:
 		if discovered.has(secret.id) or walls[secret.wall].alive: continue
 		var point: Vector2=secret.point
-		if pos.distance_to(point)>39.0 or line_blocked(pos,point): continue
+		var movement: Vector2=to-from
+		var fraction: float=clampf((point-from).dot(movement)/movement.length_squared(),0.0,1.0) if movement.length_squared()>0.00001 else 0.0
+		var contact: Vector2=from+movement*fraction
+		if contact.distance_to(point)>39.0 or line_blocked(contact,point): continue
 		discovered[secret.id]=true
 		secret_flash=0.65
 		ring(point,110,Color("ffe19a"))
@@ -1226,3 +1243,60 @@ func make_feedback_sound(kind: int) -> AudioStreamWAV:
 func play_feedback(kind: int,db: float) -> void:
 	if kind>=0 and kind<feedback_sounds.size():
 		sound(feedback_sounds[kind],db,1.0)
+
+# Physical hazards are authored as solid walls, not an after-the-fact rewind.
+func build_precision_walls() -> void:
+	var x: float=room_start(room_index(5))
+	for gap in [Vector2(440,1940),Vector2(1000,1640)]:
+		for rect in [Rect2(x+gap.x,HALL_TOP,48,gap.y-85-HALL_TOP),Rect2(x+gap.x,gap.y+85,48,LEVEL_FLOOR-gap.y-85)]:
+			var id: int=structure(rect)
+			walls[id]["hazard_kind"]="hazard"
+			walls[id].alive=false
+			precision_wall_ids.append(id)
+
+func uses_solid_hazards() -> bool:
+	return true
+
+func _physics_process(dt: float) -> void:
+	hazard_stopped=false
+	if not presentation_open and not finished and death_timer<0.0 and room_id()==TURBINE_ID and not room_done:
+		# Evaluate the moving edge before movement; the same rectangles are
+		# rendered and queried by the ordinary swept collision solver.
+		var gap: float=TURBINE_Y+sin((time+dt)*1.65)*66.0
+		var teeth: Array[Rect2]=turbine_teeth(gap)
+		for i in range(turbine_tooth_ids.size()):
+			var w: Dictionary=walls[turbine_tooth_ids[i]]
+			w.rect=teeth[i]
+		turbine_previous_gap=gap
+		# A moving edge may reach a stationary player. Displace only by
+		# the local overlap into the existing clear gap, never through x.
+		for tooth in teeth:
+			if tooth.grow(PLAYER_R).has_point(pos):
+				var at: Vector2=pos
+				pos.y=clampf(pos.y,gap-68+PLAYER_R+0.1,gap+68-PLAYER_R-0.1)
+				vel.y=0.0
+				apply_hazard_contact("turbine",tooth.get_center(),at)
+				break
+	super._physics_process(dt)
+
+func apply_hazard_contact(kind: String,origin: Vector2,at: Vector2) -> void:
+	var was_health: float=health
+	damage_player(30.0 if kind=="turbine" else 24.0,kind,origin,at)
+	if health<was_health: hit_grace=maxf(hit_grace,0.45)
+
+func player_wall_contact(w: Dictionary,normal: Vector2) -> bool:
+	var kind: String=w.get("hazard_kind","")
+	if kind=="": return false
+	var at: Vector2=pos
+	pos+=normal*0.1
+	vel=Vector2.ZERO
+	apply_hazard_contact(kind,w.rect.get_center(),at)
+	hazard_stopped=true
+	return true
+
+func player_motion_interrupted() -> bool:
+	return hazard_stopped or death_timer>=0.0
+
+func player_motion_segment(from: Vector2,to: Vector2) -> void:
+	if room_id()==0: collect_along(from,to)
+	elif room_id()==18 and not room_done: machinery.observe_compressor_crossing(from,to)

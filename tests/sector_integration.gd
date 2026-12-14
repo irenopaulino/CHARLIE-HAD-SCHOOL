@@ -5,6 +5,7 @@ func run() -> void:
 	await verify_machine_rules()
 	await verify_discoveries()
 	await verify_discovery_inputs()
+	await verify_physical_hazards()
 	await run_expanded(false)
 	await run_expanded(true)
 	call_deferred("finish")
@@ -397,9 +398,12 @@ func verify_machine_rules() -> void:
 	m.resolve(m.nodes[2])
 	m.resolve(m.nodes[3])
 	m.tick(0.45)
-	game.pos=Vector2(game.room_start(game.room)+2800,1450)
+	var center: float=game.room_start(game.room)+2607
+	game.pos=Vector2(center-3,1450)
+	m.observe_compressor_crossing(game.pos,game.pos+Vector2(6,0))
+	m.nodes[2].left=0.0001
 	m.tick(DT)
-	machine_check(m.nodes[4].done and not game.walls[m.compressor_shutter].alive,"successful physical crossing latches compressor output")
+	machine_check(m.nodes[4].done and not game.walls[m.compressor_shutter].alive,"physical crossing latches before capacitor expiry on same tick")
 	for p in game.audio: p.stop()
 	for p in game.power_loops: p.stop()
 	await create_timer(0.15).timeout
@@ -499,3 +503,60 @@ func verify_discovery_inputs() -> void:
 		game.queue_free()
 		await process_frame
 		scene=null
+
+# P0 regression fixtures: authored starting poses, actual motion solver.
+func verify_physical_hazards() -> void:
+	var scene: PackedScene=load("res://scenes/fase_01_expandida.tscn")
+	var game=scene.instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.continuous_audio=false
+	game.enemies.clear()
+	var secret: Dictionary=game.secrets[0]
+	game.break_wall(game.walls[secret.wall],Vector2.DOWN,4500,true)
+	var p: Vector2=secret.point
+	game.collect_along(p-Vector2(0,70),p+Vector2(0,70))
+	machine_check(game.discovered.has(secret.id),"swept reward detected when both sampled endpoints miss")
+	game.enter_room(game.room_index(5))
+	var x: float=game.room_start(game.room)+440
+	game.pos=Vector2(x-65,1550)
+	game.vel=Vector2.RIGHT*18000
+	game.boost=true
+	game.hit_grace=0
+	game.hazard_stopped=false
+	game.move_player_surface_step(Vector2(300,0),{}, {})
+	machine_check(game.pos.x<x and game.health==76.0,"solid corrosion blocks high-speed sweep before later interactions")
+	game.hit_grace=0.2
+	game.hazard_stopped=false
+	game.vel=Vector2.RIGHT*18000
+	game.move_player_surface_step(Vector2(300,0),{}, {})
+	machine_check(game.pos.x<x and game.health==76.0,"damage grace cannot bypass solid corrosion")
+	game.enter_room(game.room_index(4))
+	var tooth: Rect2=game.walls[game.turbine_tooth_ids[0]].rect
+	game.pos=Vector2(tooth.position.x-55,tooth.get_center().y)
+	game.vel=Vector2.RIGHT*18000
+	game.boost=true
+	game.hit_grace=0
+	game.hazard_stopped=false
+	game.move_player_surface_step(Vector2(300,0),{}, {})
+	machine_check(game.pos.x<tooth.position.x and game.health==70.0,"turbine tooth is solid even at maximum dash speed")
+	game.pos=Vector2(tooth.position.x-55,game.turbine_previous_gap)
+	game.vel=Vector2.RIGHT*4500
+	game.hazard_stopped=false
+	game.move_player_surface_step(Vector2(140,0),{}, {})
+	machine_check(game.pos.x>tooth.end.x,"aligned dash passes through real turbine gap")
+	game.enter_room(game.room_index(19))
+	var optional_actor=null
+	var defender=null
+	for e in game.enemies:
+		if game.security_actor(e): defender=e
+		else: optional_actor=e
+	if optional_actor!=null and defender!=null:
+		game.pos=optional_actor.pos
+		machine_check(game.objective_target()==defender.pos,"security objective identifies defender rather than optional enemy")
+	for p_audio in game.audio: p_audio.stop()
+	for p_audio in game.power_loops: p_audio.stop()
+	await create_timer(0.1).timeout
+	game.queue_free()
+	await process_frame
+	scene=null
