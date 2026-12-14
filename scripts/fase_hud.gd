@@ -19,7 +19,7 @@ func _draw() -> void:
 	if hint!="": label(Vector2(24, 120),hint,13,Color("ffc079"))
 	var boss_guide: Dictionary={}
 	if game.has_method("boss_cue"): boss_guide=game.boss_cue()
-	if not boss_guide.is_empty():
+	if not boss_guide.is_empty() and boss_guide.get("show_power",true):
 		game.draw_boss_glyph(self,Vector2(386,100),int(boss_guide.layer),0.72,boss_guide.color)
 	draw_rect(Rect2(s.x - 122, 12, 110, 44), Color(0.14, 0.18, 0.23, 0.95))
 	center_label(Vector2(s.x - 67, 34), "REINICIAR")
@@ -50,7 +50,7 @@ func _draw() -> void:
 	else:
 		draw_rect(Rect2(12, s.y - 43, s.x - 24, 31), Color(0.04, 0.06, 0.09, 0.9))
 		center_label(Vector2(s.x * 0.5, s.y - 27), "WASD: levitar  |  SHIFT: meteoro  |  MOUSE E: laser / swipe: rajada | D: raio  |  E: agarrar/largar; E + mover mouse: lancar  |  R: reiniciar", 14)
-	if not boss_guide.is_empty() and game.touch_mode and boss_guide.open and game.death_timer<0.0:
+	if not boss_guide.is_empty() and boss_guide.get("show_power",true) and game.touch_mode and boss_guide.open and game.death_timer<0.0:
 		var control: int=int(boss_guide.control)
 		var center: Vector2=game.right_center() if control==3 else game.button_center(control)
 		var radius: float=(82.0 if control==3 else 49.0)*game.presentation_controls
@@ -78,6 +78,8 @@ func _draw() -> void:
 	elif game.finished:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.06, 0.08, 0.84))
 		center_label(s * 0.5 - Vector2(0, 52), "FASE CONCLUIDA", 42, Color("a6e4c1"))
+		if game.get("product_ready")==true:
+			center_label(s * 0.5 - Vector2(0, 87), "CHARLIE ESCAPOU DA INSTALACAO", 18, Color("d4e4eb"))
 		center_label(s * 0.5, "%d derrotados  |  %d mortes  |  %d segundos" % [game.kills, game.deaths, roundi(game.level_seconds)], 23)
 		if game.has_method("discovery_count") and game.discovery_count()>0:
 			center_label(s * 0.5 + Vector2(0, 30), "%d descobertas" % game.discovery_count(), 18, Color("ffe19a"))

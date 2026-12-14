@@ -21,7 +21,7 @@ func run() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio=false
-	check_product(game.product_ready and game.gates.size()==4,"new adventure not 25 sequential gates")
+	check_product(game.product_ready and game.gates.size()==5,"new adventure not 25 sequential gates")
 	# Verify real actors, falling structure and checkpoint restoration.
 	game.pos=Vector2(1900,1600)
 	game.advance_stage(0.016)
@@ -59,7 +59,18 @@ func run() -> void:
 	check_product(game.logic_solved and not game.gate_closed("logic"),"deduced A+B unlocks physical gate")
 	game.restore_checkpoint()
 	check_product(game.logic_solved and not game.gate_closed("logic"),"logic state checkpoint")
+	# Isolated reversible torque fixture; full route below uses only touch input.
+	game.pos=Vector2(10480,1900)
+	game.update_balance(0.016)
+	for i in range(90): game.update_balance(0.016)
+	check_product(not game.balance_solved and game.gate_closed("balance"),"unbalanced moment does not open gate")
+	game.pos=Vector2(10480,1700)
+	for i in range(120): game.update_balance(0.016)
+	check_product(game.balance_solved and not game.gate_closed("balance"),"equal moments open physical gate")
+	game.restore_checkpoint()
+	check_product(game.balance_solved and not game.gate_closed("balance"),"balance persists across checkpoint")
 	game.reset()
+	check_product(not game.balance_solved and game.gate_closed("balance"),"balance resets")
 	check_product(not game.logic_solved and game.pad_mask==0 and game.gate_closed("logic"),"puzzle resets")
 	game.pos=Vector2(3000,1450)
 	game.advance_stage(0.016)
@@ -118,6 +129,13 @@ func full_route(instant: bool) -> void:
 		await travel(game,p,900)
 		if game.pos.distance_to(p)>80: print("PRODUCT route blocked at ",game.pos," target ",p)
 	check_product(game.logic_solved,"full route solved logic with input mode=%s"%instant)
+	await travel(game,Vector2(10390,1820),900)
+	await travel(game,Vector2(10480,1700),900)
+	for tick in range(100):
+		drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
+		game._physics_process(DT)
+		if tick%30==0: await process_frame
+	check_product(game.balance_solved and not game.gate_closed("balance"),"full route balances real gate mode=%s"%instant)
 	await travel(game,Vector2(10800,1820),900)
 	await travel(game,Vector2(11500,1820),900)
 	check_product(game.boss_started,"full route reached boss mode=%s"%instant)
