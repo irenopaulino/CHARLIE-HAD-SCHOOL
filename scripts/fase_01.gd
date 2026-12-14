@@ -12,6 +12,12 @@ const ARENA_B := Rect2(4700, 1500, 1850, 700)
 const BOSS_ZONE := Rect2(8050, 1500, 2250, 700)
 const ENERGY := Color("b798ff")
 const HEALTH_MAX: float = 100.0
+# Standing silhouette: y=-20 to y=24 in draw_charlie_body.
+const CHARLIE_HEIGHT: float = 44.0
+const FRAME_PLAYER: float = 0.17
+const FRAME_FLOOR: float = 0.95
+const SECRET_LOCATIONS := [Vector2(3400, 1210), Vector2(3560, 205)]
+var secrets_found: Array[int] = []
 const ARMOR_HP: float = 780.0
 const BOSS_HP: float = 2350.0
 const STAGE_TITLES := ["AVANCE ATE A PRIMEIRA ARENA", "DESTRUA OS ROBOS DA ARENA", "DESCA PELO BUNKER", "ELIMINE A RESISTENCIA DO BUNKER", "DESTRUA OS DOIS RELES", "DERROTE O COLOSSO", "ALCANCE A SAIDA", "FASE CONCLUIDA"]
@@ -49,6 +55,7 @@ func reset() -> void:
 	enemies.clear()
 	gates.clear()
 	relays.clear()
+	secrets_found.clear()
 	checkpoint.clear()
 	stage = 0
 	encounter_wave = 0
@@ -62,9 +69,9 @@ func reset() -> void:
 	deaths = 0
 	level_seconds = 0.0
 	finished = false
-	pos = Vector2(250, 600)
-	cam = (pos - PRESENTATION_REF * 0.5).clamp(Vector2.ZERO, (world_size - PRESENTATION_REF).max(Vector2.ZERO))
+	pos = Vector2(250, SURFACE - PLAYER_R)
 	build_level()
+	cam = campaign_camera_target()
 	spawn_group([0, 1, 0, 3], INTRO_ZONE, 0)
 	save_checkpoint()
 	announce("CHARLIE HAD SCHOOL - FASE 01")
@@ -94,7 +101,34 @@ func gate_closed(id: String) -> bool:
 
 func build_level() -> void:
 	# Solid rock and bunker roof make the descent physical, not an invisible trigger.
-	structure(Rect2(0, SURFACE, 3950, LEVEL_FLOOR - SURFACE))
+	# School foundations, with an isolated optional maintenance basement.
+	structure(Rect2(0, SURFACE, 3300, LEVEL_FLOOR - SURFACE))
+	structure(Rect2(3300, 1320, 550, LEVEL_FLOOR - 1320))
+	structure(Rect2(3850, SURFACE, 100, LEVEL_FLOOR - SURFACE))
+	structure(Rect2(3300, SURFACE, 350, 22))
+	structure(Rect2(3770, SURFACE, 80, 22))
+	add_wall(Rect2(3650, SURFACE, 120, 22), 1)
+	# Low school room, with an open side and an overhead flight route.
+	structure(Rect2(80, 805, 300, 16))
+	structure(Rect2(80, 821, 16, SURFACE - 821))
+	add_wall(Rect2(380, 825, 22, 105), 0)
+	# Optional attic: access from either side through breakable panels.
+	structure(Rect2(3290, 115, 530, 18))
+	structure(Rect2(3290, 310, 530, 18))
+	add_wall(Rect2(3290, 133, 20, 177), 0)
+	add_wall(Rect2(3800, 133, 20, 177), 1)
+	# Basement shelves create an S-shaped path, without blocking the main shaft.
+	structure(Rect2(3480, 1020, 210, 16))
+	structure(Rect2(3300, 1130, 190, 16))
+	add_wall(Rect2(3490, 1130, 95, 16), 1)
+	add_wall(Rect2(3740, 1270, 48, 48), 0, true)
+	# Destructible cover changes the arena's air lanes; all edges remain open.
+	for x in [1720, 2490]:
+		add_wall(Rect2(x, 245, 132, 22), 1)
+	for x in [1880, 2590]:
+		add_wall(Rect2(x, 705, 124, 22), 0)
+	for x in [5270, 5890]:
+		add_wall(Rect2(x, 1605, 120, 22), 1)
 	structure(Rect2(4650, 0, LEVEL_SIZE.x - 4650, BUNKER_ROOF))
 	gate("a_in", Rect2(1250, 0, 48, SURFACE), false)
 	gate("a_out", Rect2(3150, 0, 48, SURFACE), true)
@@ -110,7 +144,7 @@ func build_level() -> void:
 			add_wall(Rect2(x, SURFACE - 48.0 * (j + 1), 44, 46), j % 3)
 	for x in [1580, 2150, 2680, 3350]:
 		add_wall(Rect2(x, 410, 135, 26), 1)
-	for x in [500, 1650, 2200, 2950, 3650]:
+	for x in [500, 1650, 2200, 2950, 3580]:
 		add_wall(Rect2(x, SURFACE - 46, 54, 44), 0, true)
 	# Enemy-free precision traversal with alternating hazard gaps.
 	for x in [5050, 5600, 6150]:
@@ -128,6 +162,77 @@ func build_level() -> void:
 	for x in [8400, 10100]:
 		add_wall(Rect2(x, LEVEL_FLOOR - 48, 65, 46), 0, true)
 
+# Fixed gameplay scale, derived from viewport height rather than resolution.
+# The original user calibration remains available as an explicit override.
+func presentation_apply() -> void:
+	super.presentation_apply()
+	if not presentation_camera_chosen:
+		presentation_camera = 1
+		presentation_zoom = 1.0
+
+func campaign_zoom() -> float:
+	return screen_size().y * FRAME_PLAYER / CHARLIE_HEIGHT * presentation_zoom
+
+func presentation_visible_size() -> Vector2:
+	return screen_size() / campaign_zoom()
+
+func campaign_floor_at(p: Vector2) -> float:
+	var floor_y: float = world_floor
+	for w in walls:
+		if not w.alive or not w.fixed or w.flying: continue
+		var r: Rect2 = w.rect
+		if r.size.x <= r.size.y and r.size.x < 100.0: continue
+		if p.x >= r.position.x and p.x <= r.end.x and r.position.y >= p.y + PLAYER_R - 1.0:
+			floor_y = minf(floor_y, r.position.y)
+	return floor_y
+
+func campaign_camera_target() -> Vector2:
+	var s: Vector2 = presentation_visible_size()
+	var ground: float = campaign_floor_at(pos)
+	var y: float = minf(pos.y - s.y * 0.5 + camera_lead.y, ground - s.y * FRAME_FLOOR)
+	return Vector2(pos.x - s.x * 0.5 + camera_lead.x, y).clamp(Vector2.ZERO, (world_size - s).max(Vector2.ZERO))
+
+func presentation_origin() -> Vector2:
+	var s: Vector2 = presentation_visible_size()
+	var limit: Vector2 = (world_size - s).max(Vector2.ZERO)
+	var low: Vector2 = (pos - s * Vector2(0.85, 0.91)).clamp(Vector2.ZERO, limit)
+	var high: Vector2 = (pos - s * Vector2(0.15, 0.12)).clamp(Vector2.ZERO, limit)
+	return cam.clamp(low, high)
+
+func presentation_attack_visible(at: Vector2) -> bool:
+	return Rect2(presentation_origin(), presentation_visible_size()).grow(-12.0).has_point(at)
+
+func sd_draw_scale() -> float:
+	if sd_state == 2: return sd_zoom
+	return lerpf(campaign_zoom(), sd_zoom, sd_mix)
+
+func update_camera(dt: float) -> void:
+	var s: Vector2 = presentation_visible_size()
+	var lead_limit: float = 0.04 if instant_dash and boost else 0.18
+	var lead: Vector2 = (vel * 0.12).clamp(-s * lead_limit, s * lead_limit) * camera_fx_scale
+	camera_lead = camera_lead.lerp(lead, 1.0 - exp(-dt * 10.0))
+	cam = cam.lerp(campaign_camera_target(), 1.0 - exp(-dt * (11.0 if boost else 8.0)))
+	cam = presentation_origin()
+	shake = move_toward(shake, 0.0, dt * 72.0)
+	camera_kick *= exp(-dt * 20.0)
+	shake_offset = (camera_kick + Vector2(sin(time * 89.0), cos(time * 113.0)) * shake * 0.35).limit_length(14.0) * camera_fx_scale
+
+func draw_player() -> void:
+	# Keep the standing feet at the existing collision floor without changing physics.
+	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and campaign_floor_at(pos) - pos.y > PLAYER_R + 3.0 else 0.0
+	var stretch: float = clampf(vel.length() / meteor_speed, 0.0, 1.0) if boost else 0.0
+	var offset: Vector2 = Vector2(0, PLAYER_R - 24.0 + hover).rotated(visual_angle)
+	draw_set_transform(sd_world_to_screen(pos + offset), visual_angle, Vector2(1.0 - stretch * 0.06, 1.0 + stretch * 0.09) * sd_draw_scale())
+	draw_charlie_body(self, Color("d0b6a3"), Color("29292e"), Color("5e6871"), Color("343d48"), RED)
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+
+func discover_secrets() -> void:
+	for i in range(SECRET_LOCATIONS.size()):
+		if i in secrets_found: continue
+		if pos.distance_to(SECRET_LOCATIONS[i]) < 33.0:
+			secrets_found.append(i)
+			announce("SEGREDO %d/%d DESCOBERTO" % [secrets_found.size(), SECRET_LOCATIONS.size()])
+
 func announce(value: String) -> void:
 	notice = value
 	notice_time = 2.5
@@ -139,6 +244,14 @@ func remaining(group: int) -> int:
 	return count
 
 func objective_text() -> String:
+	if stage == 2: return "ENCONTRE A DESCIDA / EXPLORE OS SEGREDOS"
+	if stage == 4 and relays_remaining() == 0 and gate_closed("puzzle"): return "DERRETA A PORTA TERMICA"
+	if stage == 5:
+		for e in enemies:
+			if e.alive and e.role == "colossus":
+				if e.hp / e.max_hp < 0.34: return "COLOSSO: INTERCEPTE OS MISSEIS"
+				if e.hp / e.max_hp < 0.67: return "COLOSSO: ESQUIVE DO LEQUE"
+				return "COLOSSO: ATAQUE O NUCLEO"
 	return STAGE_TITLES[clampi(stage, 0, STAGE_TITLES.size() - 1)]
 
 func relays_remaining() -> int:
@@ -365,7 +478,7 @@ func restore_checkpoint() -> void:
 	camera_kick = Vector2.ZERO
 	camera_lead = Vector2.ZERO
 	visual_angle = 0.0
-	cam = (pos - PRESENTATION_REF * 0.5).clamp(Vector2.ZERO, (world_size - PRESENTATION_REF).max(Vector2.ZERO))
+	cam = campaign_camera_target()
 	for p in power_loops: p.stop()
 	for p in audio: p.stop()
 	touch_positions.clear()
@@ -457,7 +570,9 @@ func _physics_process(dt: float) -> void:
 		check_precision_hazards(player_before_tick, pos)
 		if death_timer < 0.0:
 			update_missile_corridor(dt)
-			if sd_state == 0: advance_stage(dt)
+			if sd_state == 0:
+				discover_secrets()
+				advance_stage(dt)
 	queue_redraw()
 
 # World geometry, not a dash lockout. Contact bypasses projectile protection.
@@ -566,10 +681,20 @@ func update_enemies(dt: float) -> void:
 					var locked: Vector2 = e.attack_aim
 					muzzle = e.pos + locked * (e.radius + 5.0)
 					if boss:
-						for spread in [-0.19, 0.0, 0.19]:
-							fire_energy(muzzle, locked.rotated(spread), 520.0, 12.0)
-						e.attack = 1.35
-						ring(muzzle, 62.0, ENERGY)
+						var fraction: float = e.hp / e.max_hp
+						if fraction < 0.34:
+							var missile_count: int = 0
+							for shot in bullets:
+								if shot.get("missile", false): missile_count += 1
+							if missile_count < MISSILE_LIMIT: fire_missile(muzzle, locked)
+							e.attack = 2.1
+							ring(muzzle, 62.0, GOLD)
+						else:
+							var spread_angles: Array[float] = [-0.19, 0.0, 0.19] if fraction >= 0.67 else [-0.32, -0.16, 0.0, 0.16, 0.32]
+							for spread in spread_angles:
+								fire_energy(muzzle, locked.rotated(spread), 520.0, 12.0)
+							e.attack = 1.35
+							ring(muzzle, 62.0, ENERGY)
 					else:
 						fire_energy(muzzle, locked, 440.0 if e.kind == 2 else 620.0, 7.0 if e.kind == 2 else 4.0)
 						e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
@@ -704,7 +829,7 @@ func draw_enemy(e) -> void:
 	if e.attack_windup > 0.0:
 		var muzzle: Vector2 = e.pos + e.attack_aim * (e.radius + 5.0)
 		draw_line(muzzle, muzzle + e.attack_aim * 112.0, Color(0.77, 0.60, 1.0, 0.75), 2.0)
-		draw_circle(muzzle, 6.0 + 3.0 * sin(time * 32.0), ENERGY)
+		draw_circle(muzzle, 6.0 + 3.0 * sin(time * 32.0), GOLD if e.role == "colossus" and e.hp / e.max_hp < 0.34 else ENERGY)
 	if e.role == "colossus":
 		var p: Vector2 = e.pos
 		var c: Color = Color("6c7680").lerp(Color("b86138"), e.heat * 0.6)
@@ -761,6 +886,12 @@ func _draw() -> void:
 			var r: Rect2 = w.rect
 			draw_rect(r.grow(5), GOLD, false, 2)
 			draw_circle(r.get_center(), 14, ENERGY)
+	# Mark optional discoveries in the world, not on the mandatory route.
+	for i in range(SECRET_LOCATIONS.size()):
+		if i in secrets_found: continue
+		var p: Vector2 = SECRET_LOCATIONS[i]
+		draw_circle(p, 12.0, Color("e6c37c"))
+		draw_arc(p, 20.0 + sin(time * 3.0) * 3.0, 0.0, TAU, 24, GOLD, 2.0)
 	var marker: Vector2 = Vector2(10680, 1790)
 	draw_rect(Rect2(marker - Vector2(65, 110), Vector2(130, 220)), Color(0.25, 0.85, 0.60, 0.13))
 	draw_line(marker - Vector2(0, 60), marker + Vector2(0, 60), Color("75d9a6"), 4)
