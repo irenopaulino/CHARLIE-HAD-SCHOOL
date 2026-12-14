@@ -490,10 +490,19 @@ func verify_discoveries() -> void:
 		if game.security_actor(e): e.alive=false
 	game.sync_security_core(false)
 	var reactor: Dictionary=game.walls[game.security_cores[21]]
+	game.pos=game.security_muzzle()-Vector2(260,0)
+	game.cam=(game.pos-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
+	game.security_recovery=0.0
+	game.update_security_launcher(DT)
+	machine_check(game.security_windup>0 and game.bullets.is_empty(),"powered central launcher gives warning before firing")
+	game.update_security_launcher(0.9)
+	machine_check(game.bullets.size()==1 and game.bullets[0].get("missile",false),"warning completes into actual interceptable missile")
 	game.break_wall(reactor,Vector2.RIGHT,4500,true)
 	machine_check(reactor.alive and reactor.laser_only,"central bus has thermal-only material")
 	game.break_wall(reactor,Vector2.RIGHT,0,false)
 	machine_check(game.security_released(),"thermal destruction releases central access")
+	game.update_security_launcher(3.0)
+	machine_check(not game.security_launcher_powered() and game.security_windup==0.0 and game.bullets.size()==1,"central power cut stops future launches without deleting existing missile")
 	game.restore_checkpoint()
 	machine_check(game.security_defenders_alive() and game.walls[game.security_cores[21]].alive and game.walls[game.security_cores[21]].fixed,"checkpoint restores protected central bus")
 	game.enter_room(game.room_index(5))

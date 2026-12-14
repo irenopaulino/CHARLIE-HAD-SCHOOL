@@ -67,6 +67,10 @@ var turbine_tooth_ids: Array[int]=[]
 var precision_wall_ids: Array[int]=[]
 var hazard_stopped: bool=false
 var security_cores: Dictionary={}
+var security_windup: float=0.0
+var security_recovery: float=0.0
+var security_aim: Vector2=Vector2.LEFT
+const SECURITY_WARNING: float=0.85
 
 func room_index(id: int) -> int:
 	for i in range(ROOMS.size()):
@@ -113,6 +117,7 @@ func _ready() -> void:
 func reset() -> void:
 	last_material_fx=-100.0
 	security_cores.clear()
+	reset_security_attack()
 	turbine_tooth_ids.clear()
 	precision_wall_ids.clear()
 	hazard_stopped=false
@@ -288,7 +293,9 @@ func enter_room(index: int) -> void:
 		_:
 			stage=0 if room==0 else 1
 			spawn_room_roster(room)
-	if room_id() in [19,21]: sync_security_core(false)
+	if room_id() in [19,21]:
+		reset_security_attack()
+		sync_security_core(false)
 	save_checkpoint()
 	announce(str(ROOMS[room].name))
 
@@ -317,7 +324,9 @@ func restore_checkpoint() -> void:
 	idle_progress=0.0
 	progress_key=""
 	super.restore_checkpoint()
-	if room_id() in [19,21]: sync_security_core(false)
+	if room_id() in [19,21]:
+		reset_security_attack()
+		sync_security_core(false)
 	for secret in secrets:
 		if discovered.has(secret.id): walls[secret.wall].alive=false
 	secret_flash=0.0
@@ -384,6 +393,7 @@ func advance_stage(dt: float) -> void:
 		_:
 			if room_id() in [19,21]:
 				sync_security_core()
+				update_security_launcher(dt)
 				if security_released(): finish_room()
 			elif remaining(stage)==0: finish_room()
 	var key: String="%d:%d:%d:%s" % [room,remaining(stage),relays_remaining(),objective_text()]
@@ -749,6 +759,7 @@ func draw_security() -> void:
 		var q: Vector2=e.pos
 		draw_polyline(PackedVector2Array([q,Vector2(p.x,q.y),p]),Color(0.40,0.76,0.9,0.48),4)
 		draw_arc(q,e.radius+12,0,TAU,24,hue,2)
+	if room_id()==21: draw_security_launcher(p,hue)
 
 func combat_stage_active() -> bool:
 	return super.combat_stage_active() or (stage==2 and room_id()==6 and not room_done)
@@ -1497,3 +1508,58 @@ func draw_boss_cue() -> void:
 		var e=boss_actor()
 		var target: Vector2=actor_hit_center(e,"throw")
 		draw_arc(target,84,0,TAU,48,Color("ffd39a"),3)
+
+# A central power bus drives the actual launcher. Warning and aim are
+# locked before firing. No read of player input or off-camera attacks.
+func reset_security_attack() -> void:
+	security_windup=0.0
+	security_recovery=1.1
+	security_aim=Vector2.LEFT
+
+func security_muzzle() -> Vector2:
+	return Vector2(room_end(room)-170.0,2050.0)
+
+func security_launcher_powered() -> bool:
+	return room_id()==21 and not room_done and walls[security_cores[21]].alive
+
+func update_security_launcher(dt: float) -> void:
+	if not security_launcher_powered():
+		security_windup=0.0
+		return
+	var p: Vector2=security_muzzle()
+	var offset: Vector2=pos-p
+	if not presentation_attack_visible(p):
+		security_windup=0.0
+		security_recovery=maxf(security_recovery,0.45)
+		return
+	if security_windup>0.0:
+		security_windup=maxf(0.0,security_windup-dt)
+		if security_windup<=0.0:
+			var active: int=0
+			for shot in bullets:
+				if shot.get("missile",false): active+=1
+			if active<2 and not line_blocked(p,p+security_aim*38.0):
+				fire_missile(p+security_aim*24.0,security_aim)
+				ring(p,48,Color("ffc079"))
+				sound(impact_sound,-16,0.85)
+			security_recovery=2.4
+		return
+	security_recovery=maxf(0.0,security_recovery-dt)
+	if security_recovery>0.0 or offset.length()<150.0 or offset.length()>800.0 or line_blocked(p,pos): return
+	security_aim=offset.normalized()
+	security_windup=SECURITY_WARNING
+	sound(zap_sound,-17,0.78)
+
+func draw_security_launcher(core: Vector2,hue: Color) -> void:
+	var p: Vector2=security_muzzle()
+	var powered: bool=security_launcher_powered()
+	draw_polyline(PackedVector2Array([core,Vector2(core.x,p.y),p]),Color(hue,0.65),6)
+	draw_circle(p,34,Color("303d47"))
+	draw_circle(p,25,Color("ad744b") if powered else Color("48535b"))
+	if security_windup>0.0:
+		var progress: float=1.0-security_windup/SECURITY_WARNING
+		draw_arc(p,42,-PI/2,-PI/2+TAU*progress,32,Color("ffe19a"),5)
+		draw_line(p,p+security_aim*170,Color(1.0,0.62,0.32,0.75),4)
+		draw_circle(p+security_aim*24,9+5*progress,Color("fff0bc"))
+	elif not powered:
+		draw_line(p-Vector2(15,15),p+Vector2(15,15),Color("84dbb4"),4)
