@@ -97,7 +97,7 @@ const ROUTE_OPERATIONS = [
 const MISSION_NAMES = ["RASTREADOR NA JANELA","REDE DE VIGILANCIA","SENTINELA ARACNIDEA","INTERCEPTOR FERROVIARIO","REDE DE ENERGIA","RESERVATORIOS","ARQUIVOS E CARCEREIRO","COLOSSO E REGISTRO"]
 const MISSION_X = [1430.0,76050.0,192650.0,287650.0,374650.0,453650.0,533650.0,630650.0]
 const MISSION_RESULTS = ["Sinal do rastreador descoberto","Origem do sinal localizada","Sentinela neutralizada","Protecao ferroviaria neutralizada","Rota subterranea liberada","Reservatorios estabilizados","Arquivos recuperados e Carcereiro derrotado","Registro recuperado do Colosso"]
-const PHYSICAL_BEATS = [12,13,15,16,17,18,19,20,22,23,24,25,27,28,30,31,38,39]
+const PHYSICAL_BEATS = [12,13,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
 const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
 var product_ready: bool = false
@@ -1314,7 +1314,7 @@ func mechanism_done(id: String) -> bool:
 func update_missions(dt: float) -> void:
 	# The scout is a genuine observation target. Its signal remains on the
 	# window frame if it flees, so exploration never loses the only clue.
-	if not completed_missions.has(0):
+	if not completed_missions.has(0) and act==0:
 		var watcher=get_actor("watcher")
 		if watch_phase>0: home_trace=true
 		if watcher!=null and watcher.pos.distance_to(pos)<200.0:
@@ -1345,7 +1345,8 @@ func next_mission() -> int:
 	if not completed_missions.has(act): return act
 	for i in range(act):
 		if not completed_missions.has(i): return i
-	if act<7: return act+1
+	for i in range(act+1,8):
+		if not completed_missions.has(i): return i
 	return -1
 
 func mission_target(id: int) -> Vector2:
@@ -1627,7 +1628,7 @@ func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
-	if act==0 and not completed_missions.has(0):
+	if not completed_missions.has(0):
 		var trace: Vector2=home_trace_point()
 		if render_world_bounds().grow(120.0).has_point(trace):
 			draw_circle(trace,16,Color("91cbd6"))
@@ -1668,7 +1669,10 @@ func _draw() -> void:
 		var screen_target: Vector2=sd_world_to_screen(target)
 		var size: Vector2=screen_size()
 		var safe: Rect2=Rect2(Vector2(35,155),Vector2(maxf(1.0,size.x-70),maxf(1.0,size.y-300)))
-		if not safe.has_point(screen_target):
+		if safe.has_point(screen_target) and target.distance_to(pos)>95.0:
+			var hue:=Color(0.9,0.78,0.55,0.8)
+			draw_arc(screen_target,20.0+sin(time*3.0)*3.0,0,TAU,32,hue,2.0)
+		elif not safe.has_point(screen_target):
 			var at: Vector2=screen_target.clamp(safe.position,safe.end)
 			var direction: Vector2=(screen_target-at).normalized()
 			draw_line(at-direction*15.0,at+direction*8.0,Color("e4c88e"),3)
