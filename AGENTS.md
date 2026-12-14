@@ -1,22 +1,11 @@
 # AGENTS.md — CHARLIE HAD SCHOOL
 
-## Leitura obrigatória e autoridade
-Antes de qualquer trabalho, ler [docs/DIRETRIZ-MESTRE.md](docs/DIRETRIZ-MESTRE.md). É a diretriz principal de todo desenvolvimento. Ler também os documentos do sistema afetado e verificar código/testes atuais. Em conflito, prevalecem a instrução explícita mais recente do responsável e a diretriz mestre sobre documentos históricos. Não aplicar regras de outros jogos do proprietário.
+Antes de trabalhar, ler [DIRETRIZ-MESTRE](docs/DIRETRIZ-MESTRE.md) e [PROTOCOLO DE PRODUÇÃO](docs/PROTOCOLO-MUDANCA-DE-PARADIGMA.md). São as únicas diretrizes de design vigentes, subordinadas à instrução explícita mais recente do diretor. A pasta docs/archive contém somente registros históricos sem autoridade.
 
-## Regras inegociáveis
-- Gênero: BEAT 'EM UP SIDE-SCROLLING com combate aéreo, superpoderes e destruição física.
-- Preservar liberdade, fantasia de poder, controle manual e game feel aprovado. Não adicionar novos poderes/botões, cooldown, estamina, mana, progressão por atributos, mira automática do dash ou hit-stop global obrigatório.
-- **Princípio soberano:** o jogo é o produto. Habilidades servem à experiência; não criar fases exclusivas obrigatórias, quotas de uso ou desafios para justificar poderes. Variedade nasce do mundo, dos conflitos e das decisões do jogador.
-- Dash sequencial mantém ON/OFF e modo contínuo original; reset de inércia após impacto com inimigo, sem pausa global; paredes não acionam latch. OFF por padrão até decisão do responsável.
-- Trabalhar exclusivamente em `game-development`, a partir do HEAD verificado. `main` e `test` são referências preservadas; não modificá-las sem autorização explícita.
-- Desenvolver, implementar, lapidar, expandir e finalizar o jogo em marcos de produto. Preservar sistemas aprovados e priorizar a experiência jogável; testes mecânicos são regressões, não objetivos de design.
-- Godot 4.5 Compatibility, PC e mobile/Web. Preservar compatibilidade, controles e performance.
-- Validar com GitHub Actions e testes existentes; criar testes para comportamento novo. Não afirmar aprovação de testes sem logs; separar teste automatizado de playtest humano. Relatar limitações, riscos, falhas e escolhas.
-- Entregar sempre repositório, branch e hash completo juntos. Não alterar diretriz mestre sem aprovação do responsável.
-
-## Documentos
-- [Diretriz mestre](docs/DIRETRIZ-MESTRE.md)
-- [Dash sequencial](docs/DASH-SEQUENCIAL.md)
-- [Laser e level design](docs/LASER-LEVEL-DESIGN.md)
-- [Game feel histórico](GAMEFEEL.md)
-- [Fase 01 histórica](FASE-01.md)
+- O jogo é o produto; a mecânica serve ao jogo. Produzir uma aventura beat 'em up side-scrolling de ação com combate aéreo, superpoderes, destruição, exploração e puzzles reais.
+- Não criar laboratórios, demonstrações, fases de treinamento de poderes, quotas de uso, tarefas repetitivas ou desafios cujo único propósito seja exigir uma habilidade. Não abrir novo ciclo de desenvolvimento experimental de mecânicas.
+- Preservar sistemas e controles aprovados. Sem novos poderes/botões, mana, estamina, cooldown artificial, atributos, mira automática de dash ou hit-stop global obrigatório. Manter modos de dash ON/OFF, reset de inércia no inimigo, não na parede.
+- Priorizar acontecimentos, inimigos com propósito, decisões, diversidade, exploração, ritmo, narrativa ambiental, game feel e acabamento. Integrar mudanças à campanha real; finalizar a Fase 01 antes de avançar.
+- Trabalhar apenas em game-development a partir do HEAD verificado. Não modificar outras branches nem criar novas.
+- Godot 4.5 Compatibility, PC/mobile/Web. Preservar QA automatizado e regressões como controle de qualidade, não como objetivo do jogo. Não declarar aprovação sem evidência humana ou técnica correspondente.
+- Entregar repositório, branch, hash completo e mudanças perceptíveis; link jogável quando verificado. Informar limitações e falhas.
