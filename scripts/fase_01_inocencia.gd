@@ -65,6 +65,7 @@ var operations: Dictionary = {}
 var components: Dictionary = {}
 var boss_state: Dictionary = {}
 var watch_phase: int = 0
+var watch_route: Array[Vector2] = []
 var train_x: float = 207800.0
 var train_started: bool = false
 var train_parts: Array[Dictionary] = []
@@ -234,13 +235,15 @@ func build_feature(a: Array, i: int) -> void:
 				add_geo(a,Rect2(q+Vector2(170,-450),Vector2(40,610)),2,true)
 			for j in range(3):
 				var q: Vector2=p+Vector2(float(j-1)*470.0,-560.0)
-				add_geo(a,Rect2(q-Vector2(45,45),Vector2(90,90)),1,false,false,key+"_valve_%d"%j)
+				var valve: Dictionary=add_geo(a,Rect2(q-Vector2(45,45),Vector2(90,90)),1,false,true,key+"_valve_%d"%j)
+				valve["home"]=q
 			add_geo(a,Rect2(p+Vector2(1100,-580),Vector2(110,1160)),2,true,false,key+"_door")
 			mechanisms[key]={"type":"water","p":p,"levels":[0.85,0.23,0.47] if i==13 else [0.84,0.22,0.61],"open":[false,false,false],"done":false,"warning":false}
 		"power":
 			for j in range(3):
 				var q: Vector2=p+Vector2(float(j-1)*480.0,-320.0)
-				add_geo(a,Rect2(q-Vector2(55,55),Vector2(110,110)),1,false,false,"power_%d"%j)
+				var connector: Dictionary=add_geo(a,Rect2(q-Vector2(55,55),Vector2(110,110)),1,false,true,"power_%d"%j)
+				connector["home"]=q
 			add_geo(a,Rect2(p+Vector2(1080,-500),Vector2(100,1000)),2,true,false,"power_door")
 			mechanisms["power"]={"type":"power","p":p,"on":[true,true,true],"done":false}
 		"press":
@@ -337,6 +340,7 @@ func reset() -> void:
 	boss_state.clear()
 	train_parts.clear()
 	watch_phase=0
+	watch_route.assign([point(6500.0,-300.0),point(12500.0,-900.0),point(19500.0,-400.0),point(29500.0,-750.0),point(35300.0,-200.0)])
 	train_x=207800.0
 	train_started=false
 	alert_level=0
@@ -352,7 +356,7 @@ func reset() -> void:
 	stream(0)
 	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
 	product_ready=true
-	add_actor(Vector2(4350.0,terrain_y(4350.0)-800.0),3,"watcher",65,23,26000.0)
+	add_actor(Vector2(4350.0,terrain_y(4350.0)-800.0),3,"watcher",65,23,36000.0)
 	say("CHARLIE HAD SCHOOL | A INOCENCIA",5.0)
 	save_checkpoint()
 
@@ -427,7 +431,19 @@ func activate(i: int) -> void:
 		p.y=clampf(pos.y,ceiling_y(p.x)+250.0,terrain_y(p.x)-200.0)
 	say(str(CUES[i][2]))
 	match kind:
-		"home","exit_home","flight","street","canopy","trail","descent","archive","truth":
+		"home":
+			say("Charlie ouve a televisao no outro comodo.",4.0)
+		"exit_home","flight","trail":
+			operations["trail"]={"p":p,"left":12.0}
+		"street":
+			add_actor(p+Vector2(200,-350),3,"relay_street",70,22)
+		"canopy":
+			add_actor(point(p.x+500.0,500.0),3,"old_forest",80,20)
+		"descent":
+			say("O elevador atravessa uma camada de rocha. Ha uma abertura lateral.",5.0)
+		"archive":
+			operations["archive"]={"p":p,"shown":false}
+		"truth":
 			pass
 		"watch":
 			watch_phase=1
@@ -464,7 +480,9 @@ func activate(i: int) -> void:
 				group_at(q,"train_guard_%d"%i,5)
 				if kind=="cargo": group_at(q+Vector2(400,-100),"cargo_awake",4)
 		"bridge":
-			if train_started: train_speed=2150.0
+			if train_started:
+				train_speed=2150.0
+				operations["bridge"]={"p":p,"time":1.0,"done":false}
 		"rail_boss":
 			spawn_machine("rail",p,108.0,640.0,["drive","clamp"])
 		"assembly":
@@ -573,7 +591,10 @@ func spawn_machine(id: String,p: Vector2,r: float,hp: float,parts: Array) -> voi
 
 func start_boss() -> void:
 	var p: Vector2=point(maxf(float(CUES[36][0])+650.0,pos.x+620.0),-180.0)
-	spawn_machine("colossus",p,220.0,1550.0,["arm_left","arm_right","drive","shield","core"])
+	var parts: Array=["arm_left","arm_right","drive","shield","core"]
+	if mechanisms.has("power") and mechanisms["power"].get("stable",false): parts.erase("shield")
+	if mechanisms.has("records") and mechanisms["records"].done: say("Os registros revelam a estrutura do Colosso.",4.0)
+	spawn_machine("colossus",p,220.0,1550.0,parts)
 	stage=5
 	save_checkpoint()
 
@@ -620,7 +641,9 @@ func enemy_motion_goal(e) -> Vector2:
 		if watch_phase==0:
 			watch_phase=1
 			say("Charlie: O que e aquilo?",3.0)
-		return (Vector2(e.region.end.x-100.0,flight_y(e.pos.x)-250.0)-e.pos).limit_length(1450.0)
+		var target: Vector2=watch_route[mini(watch_phase-1,watch_route.size()-1)]
+		if e.pos.distance_to(target)<200.0 and watch_phase<watch_route.size(): watch_phase+=1
+		return (target-e.pos).limit_length(1450.0)
 	if family(e,"transport"):
 		return (Vector2(e.region.end.x-100.0,flight_y(e.pos.x)-250.0)-e.pos).limit_length(1450.0)
 	if family(e,"relay_"):
@@ -689,6 +712,8 @@ func hurt(e,amount: float,impulse: Vector2=Vector2.ZERO,from_laser: bool=false,s
 		var core=get_actor(str(b.role))
 		if core!=null: core.hp=maxf(1.0,core.hp-95.0)
 		say("Componente destruido: "+str(e.role).replace("part_",""),2.0)
+	if was and not e.alive and family(e,"watcher"):
+		say("O aparelho aponta para o bairro. Charlie continua a investigar.",5.0)
 	if was and not e.alive and family(e,"relay_"):
 		alert_level=maxi(0,alert_level-1)
 
@@ -857,9 +882,14 @@ func update_mechanisms(dt: float) -> void:
 						factory_produced+=1
 						add_actor(p+Vector2(500,240),3,"produced_%d"%factory_produced,85)
 
+func disconnected(id: String) -> bool:
+	if not mark_alive(id): return true
+	var w: Dictionary=marks[id]
+	return w.rect.get_center().distance_to(Vector2(w.get("home",w.rect.get_center())))>95.0
+
 func update_water(id: String,m: Dictionary,dt: float) -> void:
 	# Reservoir network: valve 0 links A to B, valve 1 B to C, valve 2 drains C.
-	for j in range(3): m.open[j]=not mark_alive(id+"_valve_%d"%j)
+	for j in range(3): m.open[j]=disconnected(id+"_valve_%d"%j)
 	var l: Array=m.levels
 	if m.open[0]:
 		var f: float=(float(l[0])-float(l[1]))*dt*0.7
@@ -868,20 +898,23 @@ func update_water(id: String,m: Dictionary,dt: float) -> void:
 		var f: float=(float(l[1])-float(l[2]))*dt*0.7
 		l[1]=float(l[1])-f; l[2]=float(l[2])+f
 	if m.open[2]: l[2]=maxf(0.0,float(l[2])-0.35*dt)
-	if float(l[1])>0.72 and not m.warning:
+	if float(l[1])>0.60:
+		if not m.warning: say("O compartimento intermediario esta enchendo. Abra a drenagem.")
 		m.warning=true
-		say("O compartimento intermediario esta enchendo. Abra a drenagem.")
+	elif float(l[1])<0.48:
+		m.warning=false
 	if not m.done and float(l[0])<0.38 and float(l[1])<0.42 and float(l[2])<0.45:
 		m.done=true
 		marks[id+"_door"].alive=false
 		say("Pressao estabilizada. Passagem inferior aberta.")
 
 func update_power_grid(m: Dictionary) -> void:
-	for j in range(3): m.on[j]=mark_alive("power_%d"%j)
+	for j in range(3): m.on[j]=not disconnected("power_%d"%j)
 	# Supply 6; assembly 4, cooling 3, lift 3. Shed production, keep cooling and lift.
 	var demand: int=(4 if m.on[0] else 0)+(3 if m.on[1] else 0)+(3 if m.on[2] else 0)
-	if not m.done and demand<=6 and m.on[1] and m.on[2]:
+	if demand<=6 and m.on[1] and m.on[2] and not m.done:
 		m.done=true
+		m["stable"]=true
 		marks["power_door"].alive=false
 		say("Refrigeracao e elevador alimentados. Producao interrompida.")
 	elif not m.done and not m.on[1]:
@@ -901,7 +934,7 @@ func signal_point(m: Dictionary,j: int) -> Vector2:
 func update_signal(m: Dictionary) -> void:
 	for j in range(3):
 		if pos.distance_to(signal_point(m,j))<380.0: m.observed[j]=true
-	if not m.done and pos.distance_to(Vector2(m.target))<140.0:
+	if not m.done and pos.distance_to(Vector2(m.target))<140.0 and (m.observed.count(true)>=2 or seen_events.has(9)):
 		m.done=true
 		alert_level=maxi(0,alert_level-1)
 		say("O sinal converge para a estrada da floresta.")
@@ -916,7 +949,7 @@ func update_records(m: Dictionary) -> void:
 	if contact>=0 and contact!=int(m.contact) and not m.done:
 		if not m.read.has(contact):
 			m.read.append(contact)
-			say(["Arquivo B: depois da chegada, antes da casa.","Arquivo C: a casa ja estava ocupada.","Arquivo A: registro anterior a chegada."][contact],4.0)
+			say(["Arquivo B: o relatorio de chegada ja foi aberto; a residencia ainda esta vazia.","Arquivo C: a vigilancia da residencia foi instalada depois da transferencia.","Arquivo A: a transferencia ainda nao aconteceu."][contact],4.0)
 		elif m.read.size()==3:
 			if not m.order.has(contact): m.order.append(contact)
 			if m.order.size()==3:
@@ -930,6 +963,22 @@ func update_records(m: Dictionary) -> void:
 
 func update_story(dt: float) -> void:
 	story_left=maxf(0.0,story_left-dt)
+	if operations.has("trail"):
+		var op: Dictionary=operations["trail"]
+		op.left=maxf(0.0,float(op.left)-dt)
+	if operations.has("archive"):
+		var op: Dictionary=operations["archive"]
+		if not op.shown and pos.distance_to(Vector2(op.p))<800.0:
+			op.shown=true
+			say("Charlie: Essa e a minha casa. Por que eles tem essas imagens?",5.0)
+	if operations.has("bridge"):
+		var op: Dictionary=operations["bridge"]
+		if not op.done:
+			op.time=float(op.time)-dt
+			if float(op.time)<=0.0:
+				op.done=true
+				var p: Vector2=Vector2(train_x-1200.0,train_y(train_x)-250.0)
+				if pos.distance_to(p)<2200.0: impact_area(p,210.0,150.0,null)
 	if operations.has("network"):
 		var op: Dictionary=operations["network"]
 		if not op.sent:
@@ -1041,7 +1090,7 @@ func save_checkpoint() -> void:
 		var a: Array=[]
 		for e in chunk_actors[c]: a.append(actor_snapshot(e))
 		all_actors[c]=a
-	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter}
+	saved_state={"walls":chunk_walls.duplicate(true),"actors":all_actors,"mechanisms":mechanisms.duplicate(true),"seen":seen_events.duplicate(true),"secrets":known_secrets.duplicate(true),"ops":operations.duplicate(true),"components":components.duplicate(true),"boss":boss_state.duplicate(true),"train":train_parts.duplicate(true),"train_x":train_x,"train_started":train_started,"train_speed":train_speed,"alert":alert_level,"produced":factory_produced,"flood":flood_active,"height":flood_height,"won":boss_won,"record":record_read,"act":act,"max_act":max_act,"counter":actor_counter,"watch_phase":watch_phase,"factory_clock":factory_clock}
 
 func restore_checkpoint() -> void:
 	if saved_state.is_empty(): reset(); return
@@ -1067,6 +1116,7 @@ func restore_checkpoint() -> void:
 	train_x=s.train_x; train_started=s.train_started; train_speed=s.train_speed
 	alert_level=s.alert; factory_produced=s.produced; flood_active=s.flood; flood_height=s.height
 	boss_won=s.won; record_read=s.record; act=s.act; max_act=s.max_act; actor_counter=s.counter
+	watch_phase=int(s.get("watch_phase",0)); factory_clock=float(s.get("factory_clock",0.0))
 	marks.clear()
 	for c in chunk_walls:
 		for w in chunk_walls[c]:
@@ -1121,7 +1171,7 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 				for j in range(3):
 					var q: Vector2=record_point(m,j)
 					draw_rect(Rect2(q-Vector2(95,75),Vector2(190,150)),Color("23333d"))
-					draw_string(ThemeDB.fallback_font,q+Vector2(-65,8),["CHEGADA","CASA","ANTES"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color("c5dad9"))
+					draw_string(ThemeDB.fallback_font,q+Vector2(-85,8),["REG. 17 / 08","REG. ?? / 11","REG. ?? / ??"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("c5dad9"))
 			"assembly":
 				var q: Vector2=p+Vector2(400,-260)
 				draw_line(q,q+Vector2(sin(time*2.0)*190,420),Color("c2a47c"),32)
@@ -1157,6 +1207,10 @@ func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0,Vector2.ONE*sd_draw_scale())
+	if operations.has("trail") and float(operations["trail"].left)>0.0:
+		var p: Vector2=operations["trail"].p
+		if render_world_bounds().grow(400.0).has_point(p):
+			for j in range(3): draw_line(p+Vector2(-160+j*95,-20),p+Vector2(-100+j*95,0),Color("e9c57d"),4)
 	if act==0 and pos.x<4000.0:
 		var p: Vector2=Vector2(1200,terrain_y(1200)-1200)
 		draw_rect(Rect2(p,Vector2(220,150)),Color("27323b"))
