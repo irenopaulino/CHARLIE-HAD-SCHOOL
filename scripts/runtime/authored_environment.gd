@@ -272,7 +272,7 @@ func draw_surface(game,art,w: Dictionary,visible: Rect2,sector: int) -> void:
 			game.draw_circle(r.position+corner,1.5,Color("c8baa2"))
 		if id.begins_with("weight_"):
 			game.draw_rect(Rect2(r.get_center()-Vector2(11,9),Vector2(22,18)),Color("444039"))
-			game.draw_string(ThemeDB.fallback_font,r.get_center()+Vector2(-6,5),"1",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("dfcba6"))
+			game.draw_string(ThemeDB.fallback_font,r.get_center()+Vector2(-6,5),str(w.get("weight_value",1)),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("dfcba6"))
 		else:
 			game.draw_circle(r.get_center(),8.0,Color("2f4648"))
 			game.draw_circle(r.get_center(),4.0,Color("b8dbb2"))
