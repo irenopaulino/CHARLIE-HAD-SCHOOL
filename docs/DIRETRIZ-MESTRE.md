@@ -49,6 +49,17 @@ Construir fases reais, integradas e completas: ação, confrontos, emboscadas, d
 
 Puzzles são problemas reais de lógica, dedução, física, matemática intuitiva, espaço ou decisões narrativas. Fornecer pistas justas, regras coerentes, consequências visíveis e recuperação. Pegar, levar e encaixar não constitui puzzle por si só. Após descobrir a solução, execução breve ou divertida.
 
+## Integração estrutural obrigatória — assets e puzzles
+
+Todos os assets e puzzles devem fazer parte da estrutura da fase. O level design, a direção de arte, a geometria física, as colisões, a destruição, o combate e os puzzles devem ser concebidos em conjunto, por sala, dentro do ambiente da fase.
+
+- Cada asset deve ter função espacial, visual, narrativa ou de gameplay coerente com o local. Elementos decorativos e camadas de parallax são permitidos quando pertencem à composição do ambiente; não precisam ter colisão ou interação.
+- Elementos sólidos e interativos devem coincidir com sua representação visual: paredes, portas, plataformas, suportes, máquinas, obstáculos e objetos destrutíveis. Não usar obstáculos invisíveis, falsos objetos interativos ou puzzles abstratos colocados aleatoriamente sobre o cenário.
+- Cada puzzle deve nascer de uma propriedade, mecanismo ou problema daquele espaço e modificar seu estado de forma perceptível. Integrar componentes, pistas, solução, consequências e abertura da passagem à arquitetura da sala.
+- Nas salas mistas, integrar os inimigos ao ambiente e ao puzzle, sem alterar a regra de que todos os inimigos e o puzzle devem ser resolvidos antes da liberação da saída.
+- Produzir assets na escala, perspectiva, paleta e camadas do cenário real; verificar encaixe, leitura e colisão no jogo. Não tratar mockups ou imagens avulsas como entrega de integração.
+- Fase 01: todos os elementos devem pertencer à cidade; a floresta, a água, o bunker subaquático e o planeta de origem possuem conjuntos e problemas próprios nas fases correspondentes.
+
 ## 5. Ritmo, exploração e apresentação
 Alternar superioridade, tensão, ação intensa, descoberta, respiro intelectual e clímax. Não repetir a mesma tarefa com pequenas mudanças, alongar corredores, multiplicar inimigos ou elevar HP para fabricar duração. Recompensar curiosidade com rotas, segredos, vistas, descobertas e consequências.
 Cenários têm função própria e destruição altera cobertura, rotas e oportunidades. Garantir leitura de ameaças, continuidade espacial e causal, impacto audiovisual proporcional, boa câmera, som e ergonomia mobile. Arte, áudio, animação e acabamento fazem parte do produto desde o início, não são prêmio por concluir uma etapa de mecânicas.
