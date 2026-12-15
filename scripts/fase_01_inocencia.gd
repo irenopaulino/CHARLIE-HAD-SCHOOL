@@ -2192,8 +2192,20 @@ func save_campaign_progress() -> void:
 	cfg.set_value("campaign","phase_01_time_seconds",level_seconds)
 	progress_saved=cfg.save("user://campaign_progress.cfg")==OK
 
+func home_exit_pending() -> bool:
+	var y: float=home_ground()
+	return completed_missions.has(0) and pos.x>=HOME_LEFT-PLAYER_R and pos.x<=HOME_RIGHT+50.0 and pos.y>=y-HOME_HEIGHT-PLAYER_R and pos.y<=y+PLAYER_R
+
+func home_exit_target() -> Vector2:
+	# Center of the actual 48-unit opening. Align first, then cross horizontally.
+	var y: float=home_ground()-64.0
+	if absf(pos.y-y)>3.8 and pos.x<HOME_RIGHT-PLAYER_R:
+		return Vector2(clampf(pos.x,HOME_LEFT+30.0,HOME_RIGHT-PLAYER_R-12.0),y)
+	return Vector2(HOME_RIGHT+75.0,y)
+
 func objective_text() -> String:
 	if finished: return "FASE 02 | A INVESTIGACAO"
+	if home_exit_pending(): return "SAIA PELA JANELA"
 	var id: int=next_mission()
 	return mission_instruction(id)
 
@@ -2201,6 +2213,7 @@ func objective_detail() -> String:
 	return "%s | OPERACOES %d/8 | SEGREDOS %d/8"%[NAMES[act],completed_missions.size(),known_secrets.size()]
 
 func objective_hint() -> String:
+	if home_exit_pending(): return "Alinhe-se com a abertura e voe para fora."
 	if story_left>0.0: return story_text
 	var focus: int=field_focus()
 	if focus>=0:
@@ -2218,6 +2231,7 @@ func objective_hint() -> String:
 	return ""
 
 func objective_target() -> Vector2:
+	if home_exit_pending(): return home_exit_target()
 	return mission_target(next_mission())
 
 func exit_marker() -> Vector2:
@@ -2292,12 +2306,21 @@ func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
 	parallax_art.draw_wall(self,w,visible,zone(w.rect.get_center().x))
 	return true
 
+func scenery_ground_at(x: float) -> float:
+	# Blend the visual reference across boundaries; never modify physical terrain.
+	for i in range(1,BOUNDS.size()-1):
+		var edge: float=float(BOUNDS[i])
+		var half: float=ParallaxArt.TRANSITION
+		if absf(x-edge)<=half:
+			return lerpf(terrain_y(edge-half),terrain_y(edge+half),smoothstep(edge-half,edge+half,x))
+	return terrain_y(clampf(x,0.0,LENGTH))
+
 func draw_environment_foreground() -> void:
-	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),terrain_y(pos.x))
+	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),scenery_ground_at(pos.x))
 
 func draw_environment_backdrop(visible: Rect2) -> void:
-	# Terrain baseline, not nearest movable platform, controls scenery.
-	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),terrain_y(pos.x))
+	# Art reference follows terrain continuously, not a movable platform.
+	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),scenery_ground_at(pos.x))
 	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
 		parallax_art.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
 	for id in mechanisms:

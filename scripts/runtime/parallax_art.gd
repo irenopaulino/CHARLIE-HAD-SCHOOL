@@ -90,31 +90,105 @@ func layer_rect(screen: Vector2,origin: Vector2,scale: float,_flight_line: float
 	# Use camera centre so zoom is centred, with world-space horizontal phase.
 	var x: float=-fposmod(centre.x*scale*float(X_SCROLL[layer])+wind-screen.x*0.5,width)
 	var delta: float=(ground_y-centre.y)*scale
-	var bottom: float=screen.y*0.5+delta*float(Y_SCROLL[layer])
+	# Optical depth compresses altitude continuously. An illustrated nearby
+	# plane is not the collision floor. It must stay in the camera even at
+	# the high normal flight lane, without distorting the artwork's size.
+	var relative: float=delta/maxf(1.0,screen.y)
+	var depth: float=float(Y_SCROLL[layer])
+	var drift: float=tanh(relative*depth*1.45)*screen.y*0.29
+	var bottom: float=screen.y*0.54+drift
 	match layer:
 		0:
-			# Limit vertical drift of the background plate without exposing a gap.
-			var y: float=clampf(-height*0.5+screen.y*0.5+delta*float(Y_SCROLL[0]),screen.y-height,0.0)
+			var y: float=clampf(-height*0.5+screen.y*0.5+drift,screen.y-height,0.0)
 			bottom=y+height
-		1: bottom+=screen.y*0.10
-		2: bottom+=screen.y*0.15
+		1: bottom=screen.y*0.56+drift
+		2: bottom=screen.y*0.66+drift
 		3:
-			# Behind the physical plane; the painted baseline is lower than
-			# the actual surface, so the terrain occludes the decorative path.
 			var tail: float=(source_height-float(GROUND_PIXELS[sector]))*width/ATLAS_WIDTH
-			bottom=screen.y*0.5+delta*float(Y_SCROLL[3])+tail+screen.y*0.12
-		4: bottom+=screen.y*0.27
+			# Keep the measured baseline visible, even during extreme ascent.
+			var baseline: float=clampf(screen.y*0.57+drift,screen.y*0.24,screen.y*0.87)
+			bottom=baseline+tail
+		4: bottom=screen.y*0.77+drift*0.65
 		5:
-			# Small foreground silhouettes anchored to the lower frame.
 			var cap: float=screen.y*0.17
 			if height>cap:
 				width*=cap/height
 				height=cap
 			x=-fposmod(centre.x*scale*float(X_SCROLL[5])-screen.x*0.5,width)
 			bottom=screen.y+height*0.14
+	# Ensure each non-sky strip retains at least 55% of its height (or 55%
+	# of the viewport for larger strips). No scale change or Y wrapping.
+	if layer in [1,2,3,4]:
+		var required: float=minf(height,screen.y)*0.55
+		bottom=clampf(bottom,required,screen.y+height-required)
 	return Rect2(x,bottom-height,width,height)
 
-func draw_tiled(game,texture: Texture2D,rect: Rect2,screen: Vector2,alpha: float) -> void:
+const LIGHT_DEPTH = [0.0,0.12,0.24,0.52,0.32,0.65]
+
+func power_lights(game) -> Array:
+	var lights: Array=[]
+	if game.laser:
+		lights.append([game.sd_world_to_screen(game.laser_eye()),game.sd_world_to_screen(game.beam_end),Color("ff6044"),game.screen_size().y*0.23])
+	if game.lightning:
+		var points: Array=[game.electric_hand()]
+		for p in game.arcs:
+			points.append(p)
+		for i in range(1,mini(points.size(),7)):
+			lights.append([game.sd_world_to_screen(points[i-1]),game.sd_world_to_screen(points[i]),Color("75d8ff"),game.screen_size().y*0.19])
+	return lights
+
+func light_weight(p: Vector2,a: Vector2,b: Vector2,radius: float) -> float:
+	var delta: Vector2=b-a
+	var q: Vector2=a
+	if delta.length_squared()>0.0001:
+		q=a+delta*clampf((p-a).dot(delta)/delta.length_squared(),0.0,1.0)
+	return 1.0-smoothstep(0.0,maxf(1.0,radius),p.distance_to(q))
+
+func surface_light(p: Vector2,lights: Array,depth: float,alpha: float) -> Color:
+	var tint:=Color(1,1,1,alpha)
+	for item in lights:
+		var strength: float=light_weight(p,item[0],item[1],item[3])*depth
+		var hue: Color=item[2]
+		# Multiply the actual sampled texture, with a colored local lift.
+		tint.r+=strength*(hue.r*0.60-0.08)
+		tint.g+=strength*(hue.g*0.60-0.08)
+		tint.b+=strength*(hue.b*0.60-0.08)
+	return tint
+
+func light_intersects(rect: Rect2,lights: Array) -> bool:
+	for item in lights:
+		var a: Vector2=item[0]
+		var b: Vector2=item[1]
+		var r:=Rect2(a.min(b),(a-b).abs()).grow(float(item[3]))
+		if rect.intersects(r): return true
+	return false
+
+func draw_lit_tile(game,texture: AtlasTexture,rect: Rect2,screen: Vector2,alpha: float,layer: int,lights: Array) -> void:
+	var clip: Rect2=rect.intersection(Rect2(Vector2.ZERO,screen))
+	if not clip.has_area(): return
+	var depth: float=float(LIGHT_DEPTH[layer])
+	if depth<=0.0 or lights.is_empty() or not light_intersects(clip,lights):
+		game.draw_texture_rect(texture,rect,false,Color(1,1,1,alpha))
+		return
+	# Subdivide only the visible affected tiles. UVs sample the same atlas
+	# region (half-texel inset); no full-screen colored overlay.
+	var nx: int=clampi(ceili(clip.size.x/96.0),1,16)
+	var ny: int=clampi(ceili(clip.size.y/96.0),1,10)
+	var source: Rect2=texture.region.grow(-0.5)
+	var dims: Vector2=texture.atlas.get_size()
+	for iy in range(ny):
+		for ix in range(nx):
+			var lo: Vector2=clip.position+clip.size*Vector2(float(ix)/nx,float(iy)/ny)
+			var hi: Vector2=clip.position+clip.size*Vector2(float(ix+1)/nx,float(iy+1)/ny)
+			var pts:=PackedVector2Array([lo,Vector2(hi.x,lo.y),hi,Vector2(lo.x,hi.y)])
+			var colors:=PackedColorArray()
+			var uv:=PackedVector2Array()
+			for p in pts:
+				colors.append(surface_light(p,lights,depth,alpha))
+				uv.append((source.position+source.size*((p-rect.position)/rect.size))/dims)
+			game.draw_polygon(pts,colors,uv,texture.atlas)
+
+func draw_tiled(game,texture: AtlasTexture,rect: Rect2,screen: Vector2,alpha: float,layer: int,lights: Array) -> void:
 	if texture==null or alpha<=0.002 or rect.size.x<=0.0: return
 	if rect.end.y<0.0 or rect.position.y>screen.y: return
 	var q: Rect2=rect
@@ -122,13 +196,13 @@ func draw_tiled(game,texture: Texture2D,rect: Rect2,screen: Vector2,alpha: float
 	var tiles: int=ceili((screen.x-q.position.x)/q.size.x)
 	if tiles>64: return
 	for i in range(maxi(0,tiles)):
-		game.draw_texture_rect(texture,q,false,Color(1,1,1,alpha))
+		draw_lit_tile(game,texture,q,screen,alpha,layer,lights)
 		q.position.x+=q.size.x
 
-func draw_layer(game,layers: Array,sector: int,index: int,screen: Vector2,origin: Vector2,scale: float,flight_line: float,ground_y: float,clock: float,weight: float) -> void:
+func draw_layer(game,layers: Array,sector: int,index: int,screen: Vector2,origin: Vector2,scale: float,flight_line: float,ground_y: float,clock: float,weight: float,lights: Array) -> void:
 	if layers.size()!=6 or weight<=0.002: return
 	var r: Rect2=layer_rect(screen,origin,scale,flight_line,ground_y,sector,index,clock,game.rig_height)
-	draw_tiled(game,layers[index],r,screen,float(OPACITY[index])*weight)
+	draw_tiled(game,layers[index],r,screen,float(OPACITY[index])*weight,index,lights)
 
 func glow(game,at: Vector2,radius: float,tint: Color,power: float) -> void:
 	if power<=0.001: return
@@ -147,12 +221,6 @@ func draw_ambient(game,screen: Vector2,origin: Vector2,scale: float,sector: int)
 		var color: Color=LIGHTS[sector]
 		color.a=0.045+0.11*(0.5+0.5*sin(t*1.7+float(i)*1.63))
 		game.draw_circle(Vector2(x,y),1.0+float(i%3)*0.55,color,true,-1.0,true)
-	# Power light is an art response, not a hit indicator or gameplay effect.
-	if game.laser:
-		glow(game,game.sd_world_to_screen(game.laser_eye()),screen.y*0.23,Color("ff4434"),0.85)
-		glow(game,game.sd_world_to_screen(game.beam_end),screen.y*0.12,Color("ff7844"),0.5)
-	if game.lightning:
-		glow(game,game.sd_world_to_screen(game.electric_hand()),screen.y*0.20,Color("72d8ff"),0.8)
 
 func draw_background(game,bounds: Array,flight_line: float,ground_y: float) -> void:
 	var screen: Vector2=game.screen_size()
@@ -166,9 +234,13 @@ func draw_background(game,bounds: Array,flight_line: float,ground_y: float) -> v
 	var second: Array=layers_for(b) if b!=a else first
 	game.draw_set_transform(Vector2.ZERO)
 	game.draw_rect(Rect2(Vector2.ZERO,screen),BASE[a].lerp(BASE[b],t))
+	var lights: Array=power_lights(game)
 	for i in range(5):
-		draw_layer(game,first,a,i,screen,origin,scale,flight_line,ground_y,game.time,1.0-t)
-		if a!=b: draw_layer(game,second,b,i,screen,origin,scale,flight_line,ground_y,game.time,t)
+		# Opaque sky uses source-over: keep the outgoing plate opaque and
+		# blend incoming over it, avoiding a dip to the fallback flat color.
+		var outgoing: float=1.0 if i==0 else 1.0-t
+		draw_layer(game,first,a,i,screen,origin,scale,flight_line,ground_y,game.time,outgoing,lights)
+		if a!=b: draw_layer(game,second,b,i,screen,origin,scale,flight_line,ground_y,game.time,t,lights)
 	draw_ambient(game,screen,origin,scale,int(mix.y) if t>0.5 else int(mix.x))
 	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 
@@ -182,8 +254,9 @@ func draw_foreground(game,bounds: Array,flight_line: float,ground_y: float) -> v
 	# No near occlusion in the bedroom or during precise Super Dash planning.
 	if (game.pos.x>=785.0 and game.pos.x<=1015.0) or game.sd_state==2: return
 	game.draw_set_transform(Vector2.ZERO)
-	draw_layer(game,layers_for(a),a,5,screen,origin,scale,flight_line,ground_y,game.time,1.0-mix.z)
-	if a!=b: draw_layer(game,layers_for(b),b,5,screen,origin,scale,flight_line,ground_y,game.time,mix.z)
+	var lights: Array=power_lights(game)
+	draw_layer(game,layers_for(a),a,5,screen,origin,scale,flight_line,ground_y,game.time,1.0-mix.z,lights)
+	if a!=b: draw_layer(game,layers_for(b),b,5,screen,origin,scale,flight_line,ground_y,game.time,mix.z,lights)
 	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 
 func material_color(game,r: Rect2,sector: int,fixed: bool,material: int) -> Color:
@@ -201,6 +274,32 @@ func material_color(game,r: Rect2,sector: int,fixed: bool,material: int) -> Colo
 		var light: float=clampf(1.0-near.distance_to(game.electric_hand())/110.0,0.0,1.0)
 		c=c.lerp(Color("6799b8"),light*0.14)
 	return c
+
+# Hand-drawn material marks are deterministic and clipped to the actual
+# collider. No decor creates a second false collision surface.
+func draw_material_marks(game,r: Rect2,clip: Rect2,c: Color,sector: int,fixed: bool) -> void:
+	var spacing: float=24.0 if sector<4 else 32.0
+	var rows: int=mini(28,ceili(clip.size.y/spacing)+1)
+	var cols: int=mini(48,ceili(clip.size.x/spacing)+1)
+	var first_x: int=floori(clip.position.x/spacing)
+	var first_y: int=floori(clip.position.y/spacing)
+	var ink: Color=c.darkened(0.22)
+	ink.a=0.60
+	var pale: Color=c.lightened(0.13)
+	pale.a=0.45
+	for j in range(rows):
+		for i in range(cols):
+			var gx: int=first_x+i
+			var gy: int=first_y+j
+			var n: int=posmod(gx*127+gy*83,37)
+			var p:=Vector2(float(gx)*spacing+float(n%11),float(gy)*spacing+float(n%7))
+			if not r.grow(-2.0).has_point(p) or not clip.grow(2.0).has_point(p): continue
+			var q: Vector2=p+Vector2(4.0+float(n%9),float(n%5-2))
+			q=q.clamp(r.position+Vector2.ONE*2.0,r.end-Vector2.ONE*2.0)
+			game.draw_line(p,q,ink,0.9,true)
+			if n%4==0:
+				game.draw_line(p+Vector2(0,1),q+Vector2(0,1),pale,0.7,true)
+			if sector>=3 and not fixed and n%11==0: game.draw_circle(p,1.2,pale)
 
 func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 	var r: Rect2=w.rect
@@ -237,6 +336,8 @@ func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 		game.draw_rect(r,Color("251e26"),false,1.4)
 		return
 	game.draw_rect(clipped,c)
+	if r.size.x>6.0 and r.size.y>6.0:
+		draw_material_marks(game,r,clipped,c,sector,fixed)
 	var is_mass: bool=fixed and r.size.y>1500.0
 	if is_mass:
 		var floor: bool=r.position.y>0.01

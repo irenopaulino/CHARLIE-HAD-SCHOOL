@@ -1,0 +1,2 @@
+# Capturas de QA
+A rotina de QA agora executa a Godot com renderizador Compatibility em Xvfb e salva imagens do viewport real: quarto, voo e proximidade do solo de oito atos, e duas amostras de luz de poder. As posições são fixtures explicitamente, sem substituir o teste input-only. A checagem de imagem não vazia/variação de cores não comprova acabamento; as imagens precisam de inspeção humana/visual. Nenhum arquivo exportável do jogo é publicado por esta rotina.
