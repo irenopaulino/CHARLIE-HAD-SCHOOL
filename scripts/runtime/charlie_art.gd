@@ -18,9 +18,13 @@ const EYE := Vector2(315,280)
 const INK := "#261c18"
 const CLOSED := "M 203,483 C 212,480 229,481 238,484 C 237,514 236,541 242,569 L 248,591 C 254,597 258,603 258,611 Q 257,617 251,615 L 246,610 C 250,616 251,620 247,623 Q 243,626 240,622 Q 236,628 231,624 Q 225,628 222,622 Q 217,625 215,619 C 215,614 213,610 216,607 C 216,599 211,592 209,584 C 204,563 203,543 202,524 Z"
 const TINTS := {"#ffd1a1":"#d99a79","#e9a17b":"#b87962","#e7a17c":"#bf8068","#efb550":"#d29a47","#f8c76a":"#e4ad59","#344d80":"#2c406b","#f33439":"#c92d34","#ffe09a":"#e1be7d"}
-const PHASES: int = 12
+const PHASES: int = 16
 const BLENDS: int = 6
-const CACHE_LIMIT: int = 96
+const CACHE_LIMIT: int = 128
+const WIND_STEPS: int = 3
+var neutral_bounds := Rect2(-12.0, -21.8, 25.0, 44.0)
+var neutral_measured: bool = false
+var wind_amount: float = 0.0
 var pair_regex := RegEx.new()
 var parsed: Dictionary = {}
 var cache: Dictionary = {}
@@ -132,20 +136,23 @@ func leg(ha: float, ka: float, ba: float, p: float, far: bool) -> String:
 	var boot_tf: String = "translate(%.3f %.3f) " % [offset.x,offset.y]+rot(ha,HIP)+" "+rot(ka,KNEE)+" "+rot(ba-27.0*p,ANKLE)+" translate(0 %.3f)" % (-5.0*p)
 	return group_paths("leg_near",shin,"",far)+group_paths("boot",Callable(),boot_tf,far)+group_paths("shorts",cloth,"",far)
 
-func scarf(name: String,t: float,p: float) -> String:
+func scarf(name: String,t: float,p: float,wind: float = 0.0) -> String:
 	var far: bool = name == "scarf_far"
 	var warp: Callable = func(v: Vector2) -> Vector2:
 		var w: float = clampf((174.0-v.x)/145.0,0.0,1.0)
-		return v+Vector2(0,12.0*pow(w,1.7)*sin(TAU*t-v.x/65.0))
-	var a: float = (-72.0 if far else -68.0)*p+4.0*p*sin(t*TAU*5.0+(0.0 if far else 1.7))
+		return v+Vector2(0,(18.0+22.0*wind)*pow(w,1.7)*sin(TAU*t*(1.0 if wind < 0.5 else 2.0)-v.x/48.0))
+	var idle_angle: float = (12.0 if far else 35.0)*wind + (5.0+6.0*wind)*sin(t*TAU*2.0+(0.0 if far else 1.7))
+	var dash_angle: float = (-72.0 if far else -68.0)+4.0*sin(t*TAU*5.0+(0.0 if far else 1.7))
+	var a: float = lerpf(idle_angle,dash_angle,p)
 	return group_paths(name,warp,rot(a,Vector2(174,404)))
 
-func head(t: float,p: float) -> String:
-	var tf: String = "translate(%.3f %.3f) " % [12.0*p,30.0*p]+rot(-74.0*p,HEAD_PIVOT)
+func head(t: float,p: float,wind: float = 0.0) -> String:
+	var tf: String = "translate(%.3f %.3f) " % [12.0*p,30.0*p]+rot(-74.0*p+(1.0-p)*2.0*sin(TAU*t),HEAD_PIVOT)
 	var result: String = ""
 	for name in ["hair_back","face","expression","hair","hat_crown","hat_band","hat_fur","hat_flap","hat_lining"]:
 		if name == "hat_flap":
-			var theta: float = deg_to_rad((105.0+7.0*sin(t*TAU*5.0+1.0))*p)
+			var idle_flap: float = 9.0 + 65.0*wind + (7.0+10.0*wind)*sin(t*TAU*2.0+1.0)
+			var theta: float = deg_to_rad(lerpf(idle_flap,105.0+7.0*sin(t*TAU*5.0+1.0),p))
 			var warp: Callable = func(v: Vector2) -> Vector2:
 				var s: float = v.y-351.0
 				if s <= 0.0 or absf(theta)<0.000001:
@@ -163,14 +170,14 @@ func head(t: float,p: float) -> String:
 			result+=group_paths(name,Callable(),tf)
 	return result
 
-func svg_pose(t: float,p: float,mode: int) -> String:
+func svg_pose(t: float,p: float,mode: int,wind: float = 0.0) -> String:
 	var a: float = TAU*t
-	var sa: float = -3.0+2.0*sin(a)
-	var ea: float = -11.0-5.0*sin(a-0.5)
-	var sf: float = 4.0
-	var ef: float = -9.0
-	var ha: float = -5.0-4.0*sin(a)
-	var ka: float = 12.0+5.0*sin(a-0.5)
+	var sa: float = -3.0+7.0*sin(a)-13.0*wind
+	var ea: float = -11.0-9.0*sin(a-0.5)-9.0*wind
+	var sf: float = 4.0+5.0*sin(a+1.2)-9.0*wind
+	var ef: float = -9.0-6.0*sin(a+0.8)
+	var ha: float = -5.0-6.0*sin(a)-7.0*wind
+	var ka: float = 12.0+8.0*sin(a-0.5)+5.0*wind
 	var ba: float = 19.0+3.0*sin(a)
 	var hf: float = 3.0+3.0*sin(a+0.6)
 	var kf: float = 17.0+5.0*sin(a+1.0)
@@ -186,7 +193,7 @@ func svg_pose(t: float,p: float,mode: int) -> String:
 	sf=lerpf(sf,28.0,p); ef=lerpf(ef,-100.0,p)
 	ha=lerpf(ha,-1.0,p); ka=lerpf(ka,2.0,p); ba=lerpf(ba,61.0,p)
 	hf=lerpf(hf,6.0,p); kf=lerpf(kf,7.0,p); bf=lerpf(bf,57.0,p)
-	var tails: String = scarf("scarf_far",t,p)+scarf("scarf_near",t,p)
+	var tails: String = scarf("scarf_far",t,p,wind)+scarf("scarf_near",t,p,wind)
 	var body: String = ""
 	if p<=0.35:
 		body+=tails
@@ -195,23 +202,31 @@ func svg_pose(t: float,p: float,mode: int) -> String:
 	if p>0.35:
 		body+=tails
 	var neck_tf: String = "translate(%.3f 0) translate(228 373) scale(1 %.4f) translate(-228 -373)" % [5.0*p,1.0-0.32*p]
-	body+=group_paths("neck",Callable(),neck_tf)+group_paths("scarf_collar")+head(t,p)
+	body+=group_paths("neck",Callable(),neck_tf)+group_paths("scarf_collar")+head(t,p,wind)
 	return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1160" viewBox="-350 -120 1200 1160"><g transform="%s">%s</g></svg>' % [rot(82.0*p,BODY_PIVOT),body]
 
-func texture_for(t: float,p: float,mode: int) -> Texture2D:
+func texture_for(t: float,p: float,mode: int,wind: float = 0.0) -> Texture2D:
 	var pi: int = clampi(roundi(p*float(BLENDS)),0,BLENDS)
 	var ti: int = posmod(roundi(t*float(PHASES)),PHASES)
 	# During a complete dash the approved silhouette is independent of power mode.
+	var wi: int = clampi(roundi(wind*WIND_STEPS),0,WIND_STEPS)
 	if pi==BLENDS:
 		mode=0
-	var key: String = "%d:%d:%d" % [pi,ti,mode]
+		wi=0
+	var key: String = "%d:%d:%d:%d" % [pi,ti,mode,wi]
 	if cache.has(key):
 		return cache[key]
 	var image := Image.new()
-	var err: Error = image.load_svg_from_string(svg_pose(float(ti)/float(PHASES),float(pi)/float(BLENDS),mode),0.32)
+	var err: Error = image.load_svg_from_string(svg_pose(float(ti)/float(PHASES),float(pi)/float(BLENDS),mode,float(wi)/float(WIND_STEPS)),0.32)
 	if err != OK or image.is_empty():
 		push_error("Charlie procedural vector rasterization failed: %s" % str(err))
 		return null
+	if pi==0 and ti==0 and mode==0 and wi==0:
+		var used: Rect2i = image.get_used_rect()
+		if used.size.y > 0:
+			var scale: Vector2 = VIEW_SIZE * ART_SCALE / Vector2(image.get_size())
+			neutral_bounds = Rect2(art_rect().position + Vector2(used.position)*scale, Vector2(used.size)*scale)
+			neutral_measured = true
 	var tex := ImageTexture.create_from_image(image)
 	cache[key]=tex
 	cache_order.append(key)
@@ -219,11 +234,17 @@ func texture_for(t: float,p: float,mode: int) -> Texture2D:
 		cache.erase(cache_order.pop_front())
 	return tex
 
-func prepare(clock: float,dashing: bool,direction: Vector2,previous_facing: float,ordinary_angle: float,powered: bool,electric: bool,grabbing: bool) -> void:
+func standing_bounds() -> Rect2:
+	if not neutral_measured: texture_for(0.0,0.0,0,0.0)
+	return neutral_bounds
+
+func prepare(clock: float,dashing: bool,direction: Vector2,previous_facing: float,ordinary_angle: float,powered: bool,electric: bool,grabbing: bool,air_speed: float = 0.0) -> void:
 	var dt: float = clampf(clock-last_clock,0.0,0.1) if last_clock>=0.0 and clock>=last_clock else 0.0
 	if last_clock<0.0 or clock<last_clock:
 		amount=0.0
+		wind_amount=0.0
 	last_clock=clock
+	wind_amount=move_toward(wind_amount,clampf(air_speed/450.0,0.0,1.0),maxf(dt,1.0/60.0)*5.0)
 	# The first dash tick is already recognizably Superman, even at instant speed.
 	if dashing:
 		amount=maxf(amount,0.5)
@@ -233,12 +254,14 @@ func prepare(clock: float,dashing: bool,direction: Vector2,previous_facing: floa
 		mirror=direction_mirror(heading,previous_facing)
 	else:
 		amount=move_toward(amount,0.0,dt*8.0)
-		if amount<=0.0:
-			mirror=-1.0 if previous_facing<0.0 else 1.0
+		# Flight must mirror immediately, including the first frame after a dash.
+		mirror=-1.0 if previous_facing<0.0 else 1.0
+		if direction.length_squared()>0.0001:
+			heading=direction.normalized()
 	var p: float = float(roundi(amount*float(BLENDS)))/float(BLENDS)
 	angle=lerp_angle(ordinary_angle,direction_rotation(heading,mirror),p)
 	var mode: int = 3 if grabbing else (2 if electric else (1 if powered else 0))
-	current_texture=texture_for(fposmod(clock/2.08,1.0),p,mode)
+	current_texture=texture_for(fposmod(clock/1.72,1.0),p,mode,wind_amount)
 	# Match the eye to the same sampled geometry used to rasterize the body.
 	var eye: Vector2 = R(R(EYE,HEAD_PIVOT,-74.0*p)+Vector2(12.0*p,30.0*p),BODY_PIVOT,82.0*p)
 	current_eye=(eye-ANCHOR)*ART_SCALE

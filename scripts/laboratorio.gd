@@ -790,8 +790,10 @@ func read_controls(dt: float = 1.0 / 60.0) -> Vector2:
 	prev_e = e
 	prev_r = r
 	prev_n = n
+	# Locomotion owns facing; a stale mouse/aim cannot turn idle or vertical flight.
 	if absf(move.x) > 0.12: facing = signf(move.x)
-	elif absf(aim.x) > 0.12: facing = signf(aim.x)
+	elif laser and absf((laser_aim if laser_id >= 0 else aim).x) > 0.12: facing = signf((laser_aim if laser_id >= 0 else aim).x)
+	elif lightning and absf(aim.x) > 0.12: facing = signf(aim.x)
 	return move
 
 func _physics_process(delta: float) -> void:
@@ -1476,7 +1478,7 @@ func update_bullets(dt: float) -> void:
 			continue
 		if b.life <= 0: bullets.remove_at(i)
 
-func _draw() -> void:
+func draw_stage_background() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
 	draw_circle(Vector2(s.x * 0.83, 110), 48, Color("293745"))
@@ -1484,7 +1486,8 @@ func _draw() -> void:
 		var x: float = float(i) * 150.0 - fmod(cam.x * 0.22, 150.0)
 		var h: float = 140 + (i * 93 % 190)
 		draw_rect(Rect2(x, s.y - h - 40 + cam.y * 0.10, 120, h + 100), Color("19232d"))
-	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+
+func draw_stage_floor() -> void:
 	for x in range(0, int(world_size.x) + 1, 100):
 		draw_line(Vector2(x, 0), Vector2(x, world_floor), Color(0.5, 0.6, 0.7, 0.045))
 	for y in range(0, int(world_floor), 100):
@@ -1492,6 +1495,8 @@ func _draw() -> void:
 	draw_rect(Rect2(0, world_floor, world_size.x, world_size.y - world_floor), Color("242b30"))
 	draw_line(Vector2(0, world_floor), Vector2(world_size.x, world_floor), Color("65747c"), 3)
 	draw_rect(Rect2(Vector2.ZERO, Vector2(world_size.x, world_floor)), Color("4b5d67"), false, 2)
+
+func draw_stage_walls() -> void:
 	for w in walls:
 		if not w.alive: continue
 		var r: Rect2 = w.rect
@@ -1504,6 +1509,12 @@ func _draw() -> void:
 		if w.heat > 0.01:
 			draw_circle(w.heat_pos, 4.0 + 7.0 * w.heat, Color(1.0, 0.26, 0.06, w.heat * 0.7))
 			draw_circle(w.heat_pos, 2.0, Color(1.0, 0.83, 0.45, w.heat))
+
+func _draw() -> void:
+	draw_stage_background()
+	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
+	draw_stage_floor()
+	draw_stage_walls()
 	for d in debris:
 		var p: Vector2 = d.pos
 		var size: float = d.size
@@ -1620,9 +1631,13 @@ func draw_charlie_visual(ground_offset: Vector2 = Vector2.ZERO, allow_hover: boo
 	var direction: Vector2 = vel.normalized() if vel.length_squared()>4.0 else aim.normalized()
 	if sd_state == 1:
 		direction = Vector2.DOWN
-	var normal_angle: float = 0.0 if laser else visual_angle
-	charlie_visual.prepare(time,dashing,direction,facing,normal_angle,laser,lightning,held != null or held_wall >= 0)
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and not laser and not dashing and allow_hover else 0.0
+	# Ordinary flight stays upright and leans into motion. Full trajectory rotation is dash only.
+	var normal_angle: float = 0.0 if laser else clampf(vel.x / hover_speed,-1.0,1.0)*deg_to_rad(11.0)
+	var look: float = facing
+	if not dashing and absf(hover_input.x) > 0.12: look = signf(hover_input.x)
+	elif not dashing and not laser and not lightning and absf(vel.x) > 25.0: look = signf(vel.x)
+	charlie_visual.prepare(time,dashing,direction,look,normal_angle,laser,lightning,held != null or held_wall >= 0,vel.length())
+	var hover: float = sin(time * 4.1) * 3.2 if vel.length() < 15.0 and not laser and not dashing and allow_hover else 0.0
 	var visual_pos: Vector2 = pos + ground_offset + Vector2(0,hover)
 	# Laser mechanics retain the existing world anchor; align only the art.
 	if laser:

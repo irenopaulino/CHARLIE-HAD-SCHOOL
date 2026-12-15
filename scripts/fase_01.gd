@@ -18,8 +18,10 @@ const MAINTENANCE_LABELS := ["ABRA O ACESSO SUPERIOR", "DESTRUA O CONTROLADOR IN
 var maintenance_relays: Array[int] = []
 const ENERGY := Color("b798ff")
 const HEALTH_MAX: float = 100.0
-# Standing silhouette: y=-20 to y=24 in draw_charlie_body.
-const CHARLIE_HEIGHT: float = 44.0
+# Actual alpha bounds of the approved articulated standing rig.
+var rig_height: float = 44.0
+var rig_foot: float = 24.0
+var camera_side: float = 1.0
 const FRAME_PLAYER: float = 0.17
 const FRAME_FLOOR: float = 0.95
 const SECRET_LOCATIONS := [Vector2(3400, 1210), Vector2(3560, 205), Vector2(10080, 1530)]
@@ -77,6 +79,10 @@ func reset() -> void:
 	deaths = 0
 	level_seconds = 0.0
 	finished = false
+	var bounds: Rect2 = charlie_visual.standing_bounds()
+	rig_height = maxf(1.0,bounds.size.y)
+	rig_foot = bounds.end.y
+	camera_side = 1.0
 	pos = Vector2(250, SURFACE - PLAYER_R)
 	build_level()
 	cam = campaign_camera_target()
@@ -117,9 +123,11 @@ func build_level() -> void:
 	structure(Rect2(3770, SURFACE, 80, 22))
 	add_wall(Rect2(3650, SURFACE, 120, 22), 1)
 	# Low school room, with an open side and an overhead flight route.
-	structure(Rect2(80, 805, 300, 16))
-	structure(Rect2(80, 821, 16, SURFACE - 821))
-	add_wall(Rect2(380, 825, 22, 105), 0)
+	# Classroom: clear height about 3.4 standing Charlies, door ~2 heights.
+	structure(Rect2(80, 768, 300, 16))
+	structure(Rect2(80, 784, 16, SURFACE - 784))
+	structure(Rect2(380, 784, 22, 58))
+	add_wall(Rect2(380, 842, 22, 88), 0)
 	# Optional attic: access from either side through breakable panels.
 	structure(Rect2(3290, 115, 530, 18))
 	structure(Rect2(3290, 310, 530, 18))
@@ -133,6 +141,12 @@ func build_level() -> void:
 	# Destructible cover changes the arena's air lanes; all edges remain open.
 	for x in [1720, 2490]:
 		add_wall(Rect2(x, 245, 132, 22), 1)
+	# Breakable intermediate mezzanines divide the oversized airspace into readable
+	# local fight pockets; never span the arena or block the main progression.
+	for x in [1450, 2010, 2710]:
+		add_wall(Rect2(x, 580, 112, 18), 1)
+	for x in [4860, 5480, 6080]:
+		add_wall(Rect2(x, 1920, 104, 18), 1)
 	for x in [1880, 2590]:
 		add_wall(Rect2(x, 705, 124, 22), 0)
 	for x in [5270, 5890]:
@@ -211,7 +225,7 @@ func presentation_apply() -> void:
 		presentation_zoom = 1.0
 
 func campaign_zoom() -> float:
-	return screen_size().y * FRAME_PLAYER / CHARLIE_HEIGHT * presentation_zoom
+	return screen_size().y * FRAME_PLAYER / rig_height * presentation_zoom
 
 func presentation_visible_size() -> Vector2:
 	return screen_size() / campaign_zoom()
@@ -230,7 +244,7 @@ func campaign_camera_target() -> Vector2:
 	var s: Vector2 = presentation_visible_size()
 	var ground: float = campaign_floor_at(pos)
 	var y: float = minf(pos.y - s.y * 0.5 + camera_lead.y, ground - s.y * FRAME_FLOOR)
-	return Vector2(pos.x - s.x * 0.5 + camera_lead.x, y).clamp(Vector2.ZERO, (world_size - s).max(Vector2.ZERO))
+	return Vector2(pos.x - s.x * (0.5 - 0.16*camera_side) + camera_lead.x, y).clamp(Vector2.ZERO, (world_size - s).max(Vector2.ZERO))
 
 func presentation_origin() -> Vector2:
 	var s: Vector2 = presentation_visible_size()
@@ -248,8 +262,13 @@ func sd_draw_scale() -> float:
 
 func update_camera(dt: float) -> void:
 	var s: Vector2 = presentation_visible_size()
-	var lead_limit: float = 0.04 if instant_dash and boost else 0.18
-	var lead: Vector2 = (vel * 0.12).clamp(-s * lead_limit, s * lead_limit) * camera_fx_scale
+	var look: float = facing
+	if boost and absf(vel.x) > 25.0: look = signf(vel.x)
+	elif absf(hover_input.x) > 0.12: look = signf(hover_input.x)
+	elif not laser and not lightning and absf(vel.x) > 25.0: look = signf(vel.x)
+	camera_side = lerpf(camera_side,look,1.0-exp(-dt*7.0))
+	var lead_limit: float = 0.035 if instant_dash and boost else 0.10
+	var lead: Vector2 = (vel * 0.08).clamp(-s * lead_limit, s * lead_limit) * camera_fx_scale
 	camera_lead = camera_lead.lerp(lead, 1.0 - exp(-dt * 10.0))
 	cam = cam.lerp(campaign_camera_target(), 1.0 - exp(-dt * (11.0 if boost else 8.0)))
 	cam = presentation_origin()
@@ -259,7 +278,9 @@ func update_camera(dt: float) -> void:
 
 func draw_player() -> void:
 	# Retain the campaign floor alignment with the shared articulated rig.
-	draw_charlie_visual(Vector2(0, PLAYER_R - 24.0).rotated(visual_angle), campaign_floor_at(pos) - pos.y > PLAYER_R + 3.0)
+	var dashing: bool = boost or dash_travel_protected or sd_state in [1, 3]
+	var foot_offset := Vector2.ZERO if dashing else Vector2(0,PLAYER_R-rig_foot)
+	draw_charlie_visual(foot_offset, campaign_floor_at(pos) - pos.y > PLAYER_R + 3.0)
 
 func discover_secrets() -> void:
 	for i in range(SECRET_LOCATIONS.size()):
@@ -942,6 +963,121 @@ func draw_enemy(e) -> void:
 		if e.hp < e.max_hp * 0.66:
 			draw_polyline(PackedVector2Array([e.pos + Vector2(-23, -15), e.pos + Vector2(-6, 5), e.pos + Vector2(9, -5), e.pos + Vector2(24, 15)]), Color("20252a"), 3)
 
+# Art pass: monoline cartoon outlines, flat warm/cool fills, authored architecture.
+# All details are background or attached to physical collision rectangles.
+const STAGE_INK := Color("302522")
+const STAGE_CREAM := Color("d8b592")
+const STAGE_SHADOW := Color("79594d")
+
+func visible_world_rect() -> Rect2:
+	var scale: float = sd_draw_scale()
+	return Rect2(-sd_draw_offset()/scale, screen_size()/scale).grow(35.0)
+
+func draw_stage_background() -> void:
+	var screen: Vector2 = screen_size()
+	draw_rect(Rect2(Vector2.ZERO,screen),Color("786b78"))
+	var visible: Rect2 = visible_world_rect()
+	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
+	# Surface exterior: muted dusk, layered silhouettes and warm school windows.
+	if visible.position.y < SURFACE:
+		draw_rect(Rect2(0,0,4650,SURFACE),Color("a58a91"))
+		draw_rect(Rect2(0,450,4650,480),Color("bd9a8a"))
+		for i in range(maxi(0,floori(visible.position.x/190.0)-2),mini(25,ceili(visible.end.x/190.0)+2)):
+			var x: float = i*190.0
+			var h: float = 145.0+float((i*73)%160)
+			draw_rect(Rect2(x,SURFACE-h-145,155,h+145),Color("756778"))
+		# School facade follows the playable strip; room scale follows the character.
+		draw_rect(Rect2(0,620,1250,310),Color("bc916f"))
+		draw_rect(Rect2(0,620,1250,17),STAGE_INK)
+		draw_rect(Rect2(0,810,1250,120),Color("99705a"))
+		for i in range(maxi(0,floori(visible.position.x/130.0)-1),mini(10,ceili(visible.end.x/130.0)+1)):
+			var x: float = i*130.0+20.0
+			var r := Rect2(x,665,88,108)
+			draw_rect(r,STAGE_INK)
+			draw_rect(r.grow(-4),Color("786d78"))
+			draw_rect(Rect2(x+8,671,72,45),Color("c6a67f"))
+			draw_line(Vector2(x+44,669),Vector2(x+44,768),STAGE_INK,3)
+			draw_line(Vector2(x+4,718),Vector2(x+84,718),STAGE_INK,3)
+			draw_rect(Rect2(x,780,88,5),Color("eed1a4"))
+		# Courtyard / gym: lower brick courses and distant roof structures.
+		for i in range(maxi(0,floori((visible.position.x-1280.0)/230.0)-1),mini(13,ceili((visible.end.x-1280.0)/230.0)+1)):
+			var x: float = 1280.0+i*230.0
+			draw_rect(Rect2(x,535,205,395),Color("8d7068"))
+			draw_rect(Rect2(x,535,205,10),STAGE_INK)
+			draw_rect(Rect2(x+20,573,165,175),Color("655d70"))
+			for j in range(1,4):
+				draw_line(Vector2(x+20+j*41,573),Vector2(x+20+j*41,748),Color("a38b89"),3)
+	# Basement and shaft, then industrial sectors, painted behind actors.
+	if visible.end.y > SURFACE:
+		draw_rect(Rect2(3300,SURFACE,1350,LEVEL_FLOOR-SURFACE),Color("73605d"))
+		draw_rect(Rect2(4650,BUNKER_ROOF,LEVEL_SIZE.x-4650,LEVEL_FLOOR-BUNKER_ROOF),Color("655e68"))
+		var start: int = maxi(0,floori((visible.position.x-4650.0)/145.0)-1)
+		var stop: int = mini(79,ceili((visible.end.x-4650.0)/145.0)+1)
+		for i in range(start,stop):
+			var x: float = 4650.0+i*145.0
+			var factory: bool = x >= 8000.0 and x < 9600.0
+			var secure: bool = x >= 11000.0
+			var panel: Color = Color("8c7764") if factory else (Color("6f747c") if secure else Color("82706d"))
+			draw_rect(Rect2(x+4,1490,137,680),panel)
+			draw_rect(Rect2(x+9,1495,127,670),panel.darkened(0.09),false,2)
+			for yy in [1660.0,1860.0,2060.0]:
+				draw_rect(Rect2(x+12,yy,121,7),STAGE_INK)
+			draw_rect(Rect2(x+9,1515,115,12),Color("c4aa80"))
+			draw_rect(Rect2(x+20,1518,95,5),Color("f0d4a0"))
+			if factory:
+				draw_circle(Vector2(x+72,1930),38,STAGE_INK)
+				draw_circle(Vector2(x+72,1930),30,Color("aa916d"))
+				draw_line(Vector2(x+72,1898),Vector2(x+72,1962),STAGE_INK,3)
+			elif secure:
+				draw_rect(Rect2(x+25,1760,95,82),STAGE_INK)
+				draw_rect(Rect2(x+29,1764,87,74),Color("526b72"))
+				draw_rect(Rect2(x+35,1770,75,10),Color("94a69e"))
+			else:
+				draw_line(Vector2(x+120,1540),Vector2(x+120,2150),Color("51474b"),9)
+				draw_line(Vector2(x+118,1540),Vector2(x+118,2150),Color("ac917b"),3)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_stage_floor() -> void:
+	draw_rect(Rect2(0,world_floor,world_size.x,world_size.y-world_floor),Color("644a40"))
+	draw_rect(Rect2(0,world_floor,world_size.x,9),Color("c09a70"))
+	draw_line(Vector2(0,world_floor),Vector2(world_size.x,world_floor),STAGE_INK,2.0)
+	var visible: Rect2 = visible_world_rect()
+	for i in range(maxi(0,floori(visible.position.x/50.0)),mini(320,ceili(visible.end.x/50.0)+1)):
+		var x: float = i*50.0
+		draw_line(Vector2(x,world_floor+9),Vector2(x,world_floor+29),Color("40312e"),1.5)
+
+func draw_stage_walls() -> void:
+	var visible: Rect2 = visible_world_rect()
+	for w in walls:
+		if not w.alive: continue
+		var r: Rect2 = w.rect
+		if not visible.intersects(r.grow(4)): continue
+		var colors: Array[Color] = [Color("b28558"),Color("8d8580"),Color("726b75")]
+		var fill: Color = Color("75584c") if w.fixed else colors[w.material]
+		if w.fixed and r.position.y >= BUNKER_ROOF: fill = Color("6c646b")
+		draw_rect(r,fill)
+		var bevel: float = minf(5.0,minf(r.size.x,r.size.y)*0.25)
+		draw_rect(Rect2(r.position+Vector2(1,1),Vector2(maxf(0.0,r.size.x-2),bevel)),fill.lightened(0.22))
+		draw_rect(r,STAGE_INK,false,1.6)
+		if w.fixed and r.size.x > 100.0 and r.size.y > 30.0:
+			# Draw only the visible masonry, not the entire huge foundation.
+			var clipped: Rect2 = r.intersection(visible)
+			for yy in range(floori(clipped.position.y/22.0)*22,ceili(clipped.end.y),22):
+				if yy > r.position.y+8:
+					draw_line(Vector2(clipped.position.x,yy),Vector2(clipped.end.x,yy),fill.darkened(0.18),1.0)
+		elif w.movable and r.size.x > 16.0 and r.size.y > 16.0:
+			draw_rect(r.grow(-5),fill.darkened(0.18),false,2)
+			draw_line(r.position+Vector2(6,6),r.end-Vector2(6,6),STAGE_INK,2)
+			draw_line(Vector2(r.end.x-6,r.position.y+6),Vector2(r.position.x+6,r.end.y-6),STAGE_INK,2)
+		elif not w.fixed and r.size.x > 20.0:
+			draw_circle(r.position+Vector2(6,6),2,STAGE_INK)
+			draw_circle(Vector2(r.end.x-6,r.position.y+6),2,STAGE_INK)
+		if w.hp < w.max:
+			draw_line(r.position+Vector2(1,1),r.position+Vector2(r.size.x*clampf(w.hp/w.max,0,1),1),GOLD,2)
+		if w.heat > 0.01:
+			draw_circle(w.heat_pos,4.0+7.0*w.heat,Color(1.0,0.26,0.06,w.heat*0.7))
+			draw_circle(w.heat_pos,2.0,Color("ffd09a"))
+
 func _draw() -> void:
 	super._draw()
 	draw_set_transform(sd_draw_offset(), 0.0, Vector2.ONE * sd_draw_scale())
@@ -955,7 +1091,8 @@ func _draw() -> void:
 		if not w.alive: continue
 		var r: Rect2 = w.rect
 		var thermal: bool = w.get("laser_only", false)
-		draw_rect(r, Color("875039").lerp(Color("ffac46"), w.heat) if thermal else Color("414d5c"))
+		draw_rect(r, Color("925b3f").lerp(Color("ffac46"), w.heat) if thermal else Color("665b62"))
+		draw_rect(r,STAGE_INK,false,2.0)
 		for y in range(int(r.position.y) + 18, int(r.end.y), 66):
 			draw_line(Vector2(r.position.x + 4, y), Vector2(r.end.x - 4, y + 16), GOLD if thermal else ENERGY, 3)
 		if thermal and not w.fixed:

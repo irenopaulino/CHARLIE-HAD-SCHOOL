@@ -33,7 +33,7 @@ func run() -> void:
 	game.presentation_camera = 1
 	game.presentation_zoom = 1.0
 	game.cam = game.campaign_camera_target()
-	check(absf(game.CHARLIE_HEIGHT * game.campaign_zoom() / game.screen_size().y - 0.17) < 0.001, "campaign standing height is 17 percent")
+	check(absf(game.rig_height * game.campaign_zoom() / game.screen_size().y - 0.17) < 0.001, "campaign standing height is 17 percent")
 	check(absf((game.SURFACE - game.presentation_origin().y) / game.presentation_visible_size().y - 0.95) < 0.001, "surface floor is at 95 percent")
 	check(game.campaign_floor_at(Vector2(3400, 1210)) == 1320.0, "optional basement has its own floor")
 	check(game.spawn_clear(Vector2(3710, 1000), game.PLAYER_R), "basement access has clear flight lane")
