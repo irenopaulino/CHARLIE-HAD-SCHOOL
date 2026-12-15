@@ -192,6 +192,8 @@ const HORDE_MAX_ALIVE: int=14
 const HORDE_NEAR_LIMIT: int=28
 const FlightCamera=preload("res://scripts/runtime/flight_camera.gd")
 var flight_camera=FlightCamera.new()
+const ParallaxArt=preload("res://scripts/runtime/parallax_art.gd")
+var parallax_art=ParallaxArt.new()
 var rig_height: float=44.0
 var product_ready: bool = false
 var completed_missions: Dictionary = {}
@@ -631,6 +633,8 @@ func player_visual_ground_offset(bounds: Rect2) -> Vector2:
 func reset() -> void:
 	product_ready=false
 	flight_camera.reset()
+	parallax_art.warm(0)
+	parallax_art.warm(1)
 	completed_missions.clear()
 	mission_checkpoint_pending=false
 	home_scan=0.0
@@ -2100,6 +2104,8 @@ func advance_stage(dt: float) -> void:
 	if not product_ready: return
 	act=zone(pos.x)
 	stream(chunk_index(pos.x))
+	if act<7 and float(BOUNDS[act+1])-pos.x<2400.0: parallax_art.warm(act+1)
+	if act>0 and pos.x-float(BOUNDS[act])<2400.0: parallax_art.warm(act-1)
 	if act==3 and not train_started: start_train()
 	for i in range(CUES.size()):
 		if not seen_events.has(i) and beat_ready(i,player_before_tick):
@@ -2248,21 +2254,17 @@ func restore_checkpoint() -> void:
 	flight_camera.reset()
 	update_camera(0.0)
 
+func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
+	parallax_art.draw_wall(self,w,visible,zone(w.rect.get_center().x))
+	return true
+
+func draw_environment_foreground() -> void:
+	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),local_floor())
+
 func draw_environment_backdrop(visible: Rect2) -> void:
-	var left: float=maxf(0.0,visible.position.x)
-	var right: float=minf(LENGTH,visible.end.x)
-	var z: int=zone(pos.x)
-	var sky: Color=[Color("846c73"),Color("8b787c"),Color("526f71"),Color("677d89"),Color("303c47"),Color("202934"),Color("34404c"),Color("425463")][z]
-	draw_rect(visible,sky)
-	for x in range(floori(left/750.0)*750,ceili(right/750.0)*750+750,750):
-		var y: float=terrain_y(float(x))
-		if z==2:
-			draw_line(Vector2(x,y),Vector2(x,y-1550.0),Color("31494a"),55)
-			draw_circle(Vector2(x,y-1500.0),220,Color("365b54"))
-		elif z in [4,5,6,7]:
-			draw_line(Vector2(x,ceiling_y(float(x))),Vector2(x,y),sky.lightened(0.10),16)
-		elif z==1:
-			draw_rect(Rect2(x,y-1000,490,1000),sky.darkened(0.22))
+	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),local_floor())
+	if visible.position.x<1305.0 and visible.end.x>325.0:
+		parallax_art.draw_home(self,visible,terrain_y(1800.0))
 	for id in mechanisms:
 		var m: Dictionary=mechanisms[id]
 		var p: Vector2=m.p
@@ -2430,14 +2432,6 @@ func _draw() -> void:
 		var p: Vector2=operations["trail"].p
 		if render_world_bounds().grow(400.0).has_point(p):
 			for j in range(3): draw_line(p+Vector2(-160+j*95,-20),p+Vector2(-100+j*95,0),Color("e9c57d"),4)
-	if act==0 and pos.x<4000.0:
-		var p: Vector2=Vector2(405,terrain_y(405)-1075)
-		draw_rect(Rect2(p,Vector2(220,150)),Color("27323b"))
-		draw_rect(Rect2(p+Vector2(12,12),Vector2(196,126)),Color("91a4b0"))
-		draw_string(ThemeDB.fallback_font,p+Vector2(0,-20),"QUARTO DE CHARLIE",HORIZONTAL_ALIGNMENT_LEFT,-1,24)
-		var window: Vector2=Vector2(1240,terrain_y(1240)-1000)
-		draw_rect(Rect2(window,Vector2(65,250)),Color("a4c6d4"),false,5)
-		for j in range(3): draw_line(window+Vector2(0,83*j),window+Vector2(65,83*j),Color("6f8f9f"),3)
 	for i in range(SECRET_X.size()):
 		if known_secrets.has(i): continue
 		var p: Vector2=point(float(SECRET_X[i]),-500.0 if i!=0 else -360.0)

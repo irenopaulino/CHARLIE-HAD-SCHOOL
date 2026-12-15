@@ -2093,6 +2093,12 @@ func draw_environment_feedback() -> void:
 func draw_environment_backdrop(_visible: Rect2) -> void:
 	pass
 
+func draw_environment_wall(_wall: Dictionary,_visible: Rect2) -> bool:
+	return false
+
+func draw_environment_foreground() -> void:
+	pass
+
 func render_world_bounds() -> Rect2:
 	var scale: float=maxf(sd_draw_scale(),0.01)
 	return Rect2(-sd_draw_offset()/scale,screen_size()/scale).grow(160.0)
@@ -2115,9 +2121,10 @@ func _draw() -> void:
 		if not w.alive: continue
 		var r: Rect2 = w.rect
 		if not visible.intersects(r): continue
-		var colors: Array[Color] = [Color("846f58"), Color("596775"), Color("42515e")]
-		draw_rect(r, Color("303943") if w.fixed else colors[w.material])
-		draw_rect(r, Color("596776") if w.fixed else Color("9aabb7"), false, 1)
+		if not draw_environment_wall(w,visible):
+			var colors: Array[Color] = [Color("846f58"), Color("596775"), Color("42515e")]
+			draw_rect(r, Color("303943") if w.fixed else colors[w.material])
+			draw_rect(r, Color("596776") if w.fixed else Color("9aabb7"), false, 1)
 		var ratio: float = w.hp / w.max
 		if ratio < 0.95: draw_rect(Rect2(r.position, Vector2(r.size.x * ratio, 3)), GOLD)
 		if w.movable: draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color("b7a68a"), 2)
@@ -2194,6 +2201,7 @@ func _draw() -> void:
 	draw_player()
 	if sd_state == 0: sf.draw_feedback()
 	sf.draw_ballistic_fx()
+	draw_environment_foreground()
 	draw_set_transform(Vector2.ZERO)
 
 func draw_wreck(w: Dictionary) -> void:
