@@ -1,4 +1,4 @@
-# AGENTS.md — CHARLIE HAD SCHOOL
+# AGENTS.md — CHARLIE KILLING ROBOTS
 
 Antes de trabalhar, ler [DIRETRIZ-MESTRE](docs/DIRETRIZ-MESTRE.md) e [PROTOCOLO DE PRODUÇÃO](docs/PROTOCOLO-MUDANCA-DE-PARADIGMA.md). São as únicas diretrizes de design vigentes, subordinadas à instrução explícita mais recente do diretor. A pasta docs/archive contém somente registros históricos sem autoridade.
 
