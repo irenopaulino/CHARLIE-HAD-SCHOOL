@@ -9,7 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.5 stable
@@ -19,23 +19,44 @@ jobs:
           chmod +x /tmp/godot/Godot_v4.5-stable_linux.x86_64
           echo "/tmp/godot" >> "$GITHUB_PATH"
       - name: Import resources
+        id: import_resources
         shell: bash
         run: |
           set -o pipefail
           Godot_v4.5-stable_linux.x86_64 --headless --path . --editor --import 2>&1 | tee import.log
           if grep -E 'ERROR:|Parse Error:' import.log; then exit 1; fi
-      - name: Validate campaign and technical regressions
+      - name: Validate active campaign and parallax
+        id: active_campaign
         shell: bash
         run: |
           set -o pipefail
-          for test in smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke opening_integration product_integration adventure_integration inocencia_integration inocencia_presence inocencia_field_content parallax_art_smoke; do
-            timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"
-            if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then exit 1; fi
+          failures=0
+          for test in parallax_art_smoke inocencia_integration inocencia_presence inocencia_field_content; do
+            echo "::group::$test"
+            if ! timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"; then failures=1; fi
+            if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then failures=1; fi
+            echo "::endgroup::"
           done
+          exit "$failures"
 
       - name: End-to-end A Inocencia traversal
+        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         shell: bash
         run: |
           set -o pipefail
           timeout 240 Godot_v4.5-stable_linux.x86_64 --headless --path . --script res://tests/inocencia_traversal.gd 2>&1 | tee inocencia_traversal.log
           if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' inocencia_traversal.log; then exit 1; fi
+
+      - name: Shared engine and historical regressions (independent)
+        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          failures=0
+          for test in smoke phase_smoke phase_integration sector_integration display_smoke combat_smoke opening_integration product_integration adventure_integration; do
+            echo "::group::$test"
+            if ! timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"; then failures=1; fi
+            if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then failures=1; fi
+            echo "::endgroup::"
+          done
+          exit "$failures"

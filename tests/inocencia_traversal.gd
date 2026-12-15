@@ -18,7 +18,7 @@ func pilot(game) -> Dictionary:
 			if m.observed.count(true)<2 and not m.observed[j]:
 				result.target=game.signal_point(m,j)
 				break
-	elif id in [2,3,6,7]:
+	elif id in [2,3,7] or (id==6 and game.mechanism_done("records")):
 		var name: String={2:"spider",3:"rail",6:"jailer",7:"colossus"}[id]
 		var e=game.get_actor("machine_"+name)
 		if e!=null and e.pos.distance_to(game.pos)<950.0 and (id!=6 or game.mechanism_done("records")):
