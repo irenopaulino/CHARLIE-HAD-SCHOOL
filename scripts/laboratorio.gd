@@ -1627,7 +1627,7 @@ func draw_player() -> void:
 	draw_charlie_visual()
 
 func draw_charlie_visual(ground_offset: Vector2 = Vector2.ZERO, allow_hover: bool = true) -> void:
-	var dashing: bool = boost or dash_travel_protected or sd_state == 3
+	var dashing: bool = boost or dash_travel_protected or sd_state in [1, 3]
 	var direction: Vector2 = vel.normalized() if vel.length_squared()>4.0 else aim.normalized()
 	if sd_state == 1:
 		direction = Vector2.DOWN

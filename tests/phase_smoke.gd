@@ -35,6 +35,16 @@ func run() -> void:
 	game.cam = game.campaign_camera_target()
 	check(absf(game.rig_height * game.campaign_zoom() / game.screen_size().y - 0.17) < 0.001, "campaign standing height is 17 percent")
 	check(absf((game.SURFACE - game.presentation_origin().y) / game.presentation_visible_size().y - 0.95) < 0.001, "surface floor is at 95 percent")
+	var original_pos: Vector2 = game.pos
+	game.pos = Vector2(2000, 600)
+	game.camera_side = 1.0
+	var right_origin: Vector2 = game.campaign_camera_target()
+	game.camera_side = -1.0
+	var left_origin: Vector2 = game.campaign_camera_target()
+	check(right_origin.x > left_origin.x and absf((right_origin.x-left_origin.x)/game.presentation_visible_size().x-0.32)<0.001, "camera opens toward facing direction")
+	game.pos = original_pos
+	game.camera_side = 1.0
+	game.cam = game.campaign_camera_target()
 	check(game.campaign_floor_at(Vector2(3400, 1210)) == 1320.0, "optional basement has its own floor")
 	check(game.spawn_clear(Vector2(3710, 1000), game.PLAYER_R), "basement access has clear flight lane")
 	var before_secret: Vector2 = game.pos

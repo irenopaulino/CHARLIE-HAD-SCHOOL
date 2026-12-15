@@ -261,9 +261,11 @@ func prepare(clock: float,dashing: bool,direction: Vector2,previous_facing: floa
 	var p: float = float(roundi(amount*float(BLENDS)))/float(BLENDS)
 	angle=lerp_angle(ordinary_angle,direction_rotation(heading,mirror),p)
 	var mode: int = 3 if grabbing else (2 if electric else (1 if powered else 0))
-	current_texture=texture_for(fposmod(clock/1.72,1.0),p,mode,wind_amount)
+	var t: float = fposmod(clock/1.72,1.0)
+	current_texture=texture_for(t,p,mode,wind_amount)
 	# Match the eye to the same sampled geometry used to rasterize the body.
-	var eye: Vector2 = R(R(EYE,HEAD_PIVOT,-74.0*p)+Vector2(12.0*p,30.0*p),BODY_PIVOT,82.0*p)
+	var sampled: float = float(posmod(roundi(t*PHASES),PHASES))/float(PHASES)
+	var eye: Vector2 = R(R(EYE,HEAD_PIVOT,-74.0*p+(1.0-p)*2.0*sin(TAU*sampled))+Vector2(12.0*p,30.0*p),BODY_PIVOT,82.0*p)
 	current_eye=(eye-ANCHOR)*ART_SCALE
 
 func draw_prepared(canvas: CanvasItem,powered: bool,tint: Color=Color.WHITE) -> void:
