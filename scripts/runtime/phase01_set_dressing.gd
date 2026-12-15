@@ -1,6 +1,7 @@
 extends RefCounted
 # World-space set dressing for the actual campaign. No flattened concept art.
 # All painted elements are noncolliding; real objects are drawn separately.
+const ROOM_ART = preload("res://assets/phase01_atmosphere/room.webp")
 const INK=Color("141a23")
 const DARK=Color("202b35")
 const STEEL=Color("29343f")
@@ -282,27 +283,5 @@ func interior(g,visible: Rect2,left: float,right: float,top: float,floor: float,
 		glow(g,Vector2(x,top+20),25,color)
 
 func room(g,left: float,right: float,ground: float,height: float) -> void:
-	var x: float=left+10
-	var top: float=ground-height
-	var w: float=right-x
-	box(g,Rect2(x,top,w,height),Color("62564f"),0)
-	box(g,Rect2(x,top+4,w,7),Color("514641"),0)
-	for j in range(ceili(w/12)):
-		var xx: float=x+float(j)*12
-		line(g,Vector2(xx,top+12),Vector2(xx,ground-7),Color("534943"),0.6)
-	box(g,Rect2(x,ground-7,w,7),Color("3d3534"),0.8)
-	window(g,Rect2(x+104,top+12,44,38),false)
-	box(g,Rect2(x+101,top+9,50,3),Color("554a41"),0.6)
-	for j in range(3):
-		box(g,Rect2(x+19+float(j)*23,top+20,16,19),Color("836d58"),0.8)
-		box(g,Rect2(x+22+float(j)*23,top+23,10,13),Color("384a55"),0)
-	box(g,Rect2(x+11,top+53,62,4),Color("80634a"),0.8)
-	for j in range(6):
-		box(g,Rect2(x+15+float(j)*8,top+39-float(j%2)*4,5,14+float(j%2)*4),Color("455a62") if j%2==0 else Color("81705b"),0.6)
-	box(g,Rect2(x+171,top+44,27,3),WOOD,0.6)
-	box(g,Rect2(x+183,top+34,5,10),Color("3d494d"),0.6)
-	poly(g,[Vector2(x+175,top+34),Vector2(x+195,top+34),Vector2(x+190,top+23),Vector2(x+180,top+23)],Color("aa8d66"),0.7)
-	glow(g,Vector2(x+185,top+34),30,AMBER)
-	# Ceiling trim and rug painted into the room, never new collision.
-	box(g,Rect2(x,top,w,4),Color("837267"),0.6)
-	box(g,Rect2(x+75,ground-3,69,3),Color("741b25").darkened(0.25),0)
+	var inside := Rect2(left+10,ground-height,right-left-10,height)
+	g.draw_texture_rect(ROOM_ART,inside,false)

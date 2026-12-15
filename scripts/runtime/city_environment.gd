@@ -6,6 +6,7 @@ const STEEL=Color("526779")
 const COLD=Color("29343f")
 const AMBER=Color("d9a96c")
 const RED=Color("a7464b")
+const STREET = preload("res://assets/phase01_atmosphere/street.webp")
 const DRESS=preload("res://scripts/runtime/phase01_set_dressing.gd")
 var dress=DRESS.new()
 
@@ -89,9 +90,8 @@ func street_chunk(canvas,g,first: int,floor: float) -> void:
 		var x: float=float(k)*190.0
 		var sector: int=g.zone(x+90)
 		var h: float=110.0+float(posmod(k*43,100))
-		if sector in [0,1]:
-			dress.house(canvas,x+85,floor-12,145.0,h*0.48,posmod(k,3))
-		elif sector in [2,3,5,6,7]:
+		if sector in [0,1]: continue
+		if sector in [2,3,5,6,7]:
 			facade(canvas,x+4,floor-16,177,h*0.82,k,2)
 			var sign_text: String={2:"ENERGIA",3:"TERMINAL",5:"OBRAS",6:"GARAGEM",7:"ACESSO"}.get(sector,"")
 			if posmod(k,3)==0: draw_sign(canvas,Vector2(x+28,floor-66),sign_text,124.0)
@@ -149,6 +149,37 @@ func facade(g,x: float,y: float,w: float,h: float,seed: int,layer: int) -> void:
 			var xx: float=x+14+float(j)*(w-32)/4.0
 			g.draw_line(Vector2(xx,y-34),Vector2(xx,y-3),c.lightened(0.15),0.8)
 
+# Alternate the direction at each join so both edges share the same pixels.
+func neighborhood(g,visible: Rect2,ground: float) -> void:
+	const WIDTH := 427.5
+	const HEIGHT := 285.0
+	var top := ground-HEIGHT
+	if visible.end.y<top: return
+	for i in range(maxi(0,floori(visible.position.x/WIDTH)),mini(8,ceili(visible.end.x/WIDTH))):
+		var x := float(i)*WIDTH
+		var u := float(i%2)
+		# Feather the skyline into the distant city above the rooftops.
+		for band in range(2):
+			var a := 0.0 if band==0 else 0.18
+			var b := 0.18 if band==0 else 1.0
+			var y := top+HEIGHT*a
+			var bottom := top+HEIGHT*b
+			var tint := Color(1,1,1,float(band))
+			g.draw_polygon(PackedVector2Array([Vector2(x,y),Vector2(x+WIDTH,y),Vector2(x+WIDTH,bottom),Vector2(x,bottom)]),
+				PackedColorArray([tint,tint,Color.WHITE,Color.WHITE]),
+				PackedVector2Array([Vector2(u,a),Vector2(1-u,a),Vector2(1-u,b),Vector2(u,b)]),STREET)
+
+func masonry(g,r: Rect2) -> void:
+	box(g,r,Color("e1b089"),0)
+	for row in range(ceili(r.size.y/5.0)):
+		var y := r.position.y+float(row)*5
+		for col in range(-1,ceili(r.size.x/12.0)):
+			var x := r.position.x+float(col)*12+float(row%2)*6
+			var brick := Rect2(x,y,11.4,4.4).intersection(r)
+			if brick.has_area():
+				g.draw_rect(brick,Color("a45444") if posmod(row+col,3) else Color("814043"))
+	g.draw_rect(r,INK,false,1.2)
+
 func back(g,visible: Rect2) -> void:
 	var scale: float=maxf(g.sd_draw_scale(),0.01)
 	var stable: Vector2=g.presentation_origin()
@@ -175,6 +206,7 @@ func back(g,visible: Rect2) -> void:
 			cached_tile(g,"sky_%d_%d"%[layer,chunk],area,paint)
 		g.draw_rect(Rect2(base_x-2,0,screen.x/scale+4,screen.y/scale+400),Color("28333c"))
 	g.draw_set_transform(g.sd_draw_offset(),0.0,Vector2.ONE*scale)
+	neighborhood(g,visible,floor)
 	var a: int=floori(visible.position.x/190.0)-1
 	var b: int=ceili(visible.end.x/190.0)+1
 	for chunk in range(floori(float(a)/TILE_CELLS),ceili(float(b)/TILE_CELLS)):
@@ -238,6 +270,9 @@ func surface(g,w: Dictionary,visible: Rect2) -> bool:
 	var r: Rect2=w.rect
 	var id: String=str(w.get("uid",""))
 	var kind: String=str(w.get("urban",""))
+	if id in ["home_roof","home_left","home_window_top","home_window_sill"]:
+		masonry(g,r)
+		return true
 	if id.begins_with("floor_"):
 		var part: Rect2=r.intersection(visible)
 		box(g,part,ASPHALT,0)
