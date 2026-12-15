@@ -6,11 +6,17 @@
 Esta é a diretriz soberana de produção, juntamente com AGENTS.md e o protocolo vigente. Revoga todas as ordens anteriores que tratavam o projeto como laboratório, protótipo de poderes, sequência de provas de domínio ou programa de fechamento mecânico. Documentos históricos não têm autoridade operacional.
 
 ## 2. Identidade
-**Direção explícita do diretor (15/12): beat 'em up side-scrolling com puzzles ambientais. Não existe investigação principal, rastreamento de alvos, perseguição de pistas, leitura de arquivos ou campanha de detetive.** A progressão é espacial: combate, travessia, puzzles e chefe. Roteiros históricos de investigação ficam sem autoridade sobre a cena ativa.
+**Direção explícita do diretor (15/12): beat 'em up side-scrolling com puzzles ambientais.** A busca pela origem é o fio narrativo, não uma mecânica de detetive. O jogador não precisa rastrear alvos, perseguir pistas ou ler arquivos para progredir. A progressão é espacial: combate, travessia, puzzles e chefe. Os robôs perseguem Charlie, não o contrário. Roteiros históricos de investigação mecânica ficam sem autoridade sobre a cena ativa.
 
 Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição física, aventura, exploração, puzzles de raciocínio e acontecimentos cinematográficos. Charlie já é poderoso. O jogador deve sentir liberdade, impacto, surpresa, perigo, curiosidade e vontade de continuar.
 
 Não é casual de transporte e encaixe, nem tutorial permanente. A campanha não é organizada por habilidades, quotas de uso, contrafactuais de omissão obrigatória, fases exclusivas de poderes ou matrizes de demonstração. Nenhuma situação existe apenas para justificar um comando. Especialistas e combinações são aceitáveis quando surgem de conflitos, propriedades físicas e objetivos que fazem sentido no mundo, não para cumprir uma lista.
+
+## Premissa narrativa oficial — decisão do diretor (15/12/2026)
+
+Charlie é um menino com superpoderes que descobre não ser humano ao mesmo tempo em que passa a ser perseguido por um exército de robôs. Enquanto enfrenta e destrói essas máquinas, busca compreender sua verdadeira origem. No final, Charlie descobre que sua origem não define quem ele é: o que importa é onde ele deseja estar.
+
+Tema central: pertencimento e liberdade de escolha. A descoberta de sua origem é a motivação da história; o combate contra o exército de robôs é a ação central do jogo. Revelações devem integrar os acontecimentos e a apresentação cinematográfica, sem transformar a campanha em rastreamento, coleta de pistas ou tarefas de investigação obrigatórias. A identidade de sua espécie, a motivação exata dos robôs e os acontecimentos específicos de cada fase ainda não foram definidos pelo diretor. Não fixá-los sem aprovação.
 
 ## Estrutura oficial da campanha — decisão do diretor (15/12/2026)
 
@@ -22,7 +28,7 @@ Não é casual de transporte e encaixe, nem tutorial permanente. A campanha não
 | 04 | Bunker subaquático inimigo |
 | 05 | Planeta de origem |
 
-Esta ordem substitui a divisão anterior de ambientes da Fase 01. São cinco fases distintas, não cinco setores da primeira fase. A Fase 01 deve permanecer na cidade durante toda a sua progressão; o level design, cenários, obstáculos e encontros devem ser urbanos. Não antecipar floresta, travessia subaquática, bunker subaquático inimigo ou planeta de origem na Fase 01. Preservar a identidade beat 'em up side-scrolling com puzzles ambientais em todas as fases. Não introduzir investigação, rastreamento ou perseguição de pistas. Os detalhes de cada fase, chefes e transições ainda não definidos pelo diretor devem ser tratados como propostas, não decisões aprovadas.
+Esta ordem substitui a divisão anterior de ambientes da Fase 01. São cinco fases distintas, não cinco setores da primeira fase. A Fase 01 deve permanecer na cidade durante toda a sua progressão; o level design, cenários, obstáculos e encontros devem ser urbanos. Não antecipar floresta, travessia subaquática, bunker subaquático inimigo ou planeta de origem na Fase 01. Preservar a identidade beat 'em up side-scrolling com puzzles ambientais em todas as fases. Não introduzir investigação como loop de gameplay, rastreamento ou perseguição de pistas; preservar a busca narrativa pela origem e o fato de Charlie ser perseguido pelos robôs. Os detalhes de cada fase, chefes e transições ainda não definidos pelo diretor devem ser tratados como propostas, não decisões aprovadas.
 
 ## 3. Sistemas existentes
 Preservar os poderes, controles, física, colisões, velocidades, modos de dash, destruição, game feel aprovado, câmera e configurações mobile/desktop vigentes. Dash sequencial mantém ON/OFF e modo original, sem mira automática ou pausa global; paredes não acionam latch. Não inventar novos poderes ou botões, mana, estamina, cooldown artificial, árvore de atributos ou nerfs globais. Não substituir sistemas estáveis por experimentos. Correções pontuais são permitidas quando necessárias para entregar uma experiência funcional, sem alterar decisões aprovadas unilateralmente.
