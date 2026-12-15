@@ -9,7 +9,7 @@ func pilot(game) -> Dictionary:
 	var result: Dictionary={"target":target,"aim":target,"fire":false,"fight":false,"hold":false}
 	if absf(game.pos.x-target.x)>2400.0:
 		var step: float=signf(target.x-game.pos.x)*950.0
-		result.target=game.point(clampf(game.pos.x+step,100.0,674200.0))
+		result.target=game.point(clampf(game.pos.x+step,100.0,game.exit_marker().x))
 		return result
 	if id==1 and game.mechanisms.has("signal"):
 		var m: Dictionary=game.mechanisms["signal"]

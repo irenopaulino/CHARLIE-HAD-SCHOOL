@@ -18,6 +18,8 @@ func fixture(game,x: float,y: float) -> void:
 	game.cam=(game.pos-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
 	game.stream(game.chunk_index(x))
 	game.act=game.zone(x)
+	game.flight_camera.reset()
+	game.update_camera(0.0)
 	game.player_before_tick=game.pos-Vector2(90.0,0.0)
 
 func visible_actor(game,e) -> bool:
@@ -32,7 +34,7 @@ func run() -> void:
 	check(visible_actor(game,game.get_actor("watcher")),"opening surveillance machine is within camera reach")
 	# Approach the scout, then cross a high-altitude route that used to
 	# leave every actor at ground level and consume empty events.
-	fixture(game,13200.0,2200.0)
+	fixture(game,12225.0,2200.0)
 	game.advance_stage(1.0/60.0)
 	var op: Dictionary=game.operations.get("route_0",{})
 	check(not op.is_empty() and visible_actor(game,game.get_actor(str(op.get("primary","")))),"airborne route operation has a real visible actor")
@@ -40,12 +42,12 @@ func run() -> void:
 	if e!=null:
 		game.hurt(e,e.hp+1.0,Vector2.ZERO,false,"laser")
 		check(op.result=="interrupted","intervention records operation outcome")
-	fixture(game,80000.0,2300.0)
-	fixture(game,13200.0,2200.0)
+	fixture(game,45625.0,2300.0)
+	fixture(game,12225.0,2200.0)
 	game.advance_stage(1.0/60.0)
 	check(game.get_actor(str(op.get("primary","")))==null,"destroyed operation cannot respawn")
 	# A pass high over a puzzle does not mark it as encountered.
-	fixture(game,172000.0,600.0)
+	fixture(game,91625.0,600.0)
 	game.advance_stage(1.0/60.0)
 	check(not game.seen_events.has(13),"offscreen hydraulic encounter not consumed")
 	var p: Vector2=game.event_at(13)

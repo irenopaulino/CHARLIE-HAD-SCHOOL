@@ -5,6 +5,15 @@ extends Node2D
 const Alvo = preload("res://scripts/alvo.gd")
 const CharlieArt = preload("res://scripts/runtime/charlie_art.gd")
 var charlie_visual = CharlieArt.new()
+var flight_art_side: float=1.0
+var flight_art_lean: float=0.0
+var art_time: float=-1.0
+var art_origin:=Vector2.ZERO
+var art_eye:=Vector2.ZERO
+var art_hand:=Vector2.ZERO
+var art_pos:=Vector2.INF
+var next_beam_pressure: float=0.0
+var next_arc_pressure: float=0.0
 const SIZE = Vector2(3000, 1180)
 const FLOOR = 1100.0
 var world_size: Vector2 = SIZE
@@ -275,6 +284,12 @@ func reset() -> void:
 	vel = Vector2.ZERO
 	aim = Vector2.RIGHT
 	facing = 1.0
+	flight_art_side=1.0
+	flight_art_lean=0.0
+	art_time=-1.0
+	art_pos=Vector2.INF
+	next_beam_pressure=0.0
+	next_arc_pressure=0.0
 	cam = Vector2.ZERO
 	kills = 0
 	wave = 0
@@ -1449,13 +1464,21 @@ func update_enemies(dt: float) -> void:
 			bullets.append({"pos": e.pos + dir * e.radius, "vel": dir * (440.0 if e.kind == 2 else 620.0), "life": 2.0})
 			e.attack = randf_range(0.8, 1.7) if e.kind != 2 else 2.4
 
+func articulated_power_origins() -> bool:
+	return false
+
 func laser_eye() -> Vector2:
-	return pos + Vector2(facing * 4.0, -9.0)
+	if articulated_power_origins() and art_pos==pos: return art_eye
+	return pos+Vector2(facing*4.0,-9.0)
+
+func electric_hand() -> Vector2:
+	if articulated_power_origins() and art_pos==pos: return art_hand
+	return laser_eye()
 
 func laser_aim_world(point: Vector2) -> Vector2:
 	# Aim in the stable camera frame, never in the screen shake frame.
 	if sd_state != 0: return sd_screen_to_world(point)
-	return point / presentation_zoom + presentation_origin()
+	return point * (presentation_visible_size().y / maxf(1.0,screen_size().y)) + presentation_origin()
 
 func laser_mouse_ui(point: Vector2) -> bool:
 	return presentation_mouse or presentation_open or presentation_button().has_point(point) or (point.y < 65 and point.x > screen_size().x - 370) or dash_option_rect().has_point(point) or dash_option_mouse or instant_option_mouse or instant_option_rect().has_point(point) or instant_speed_mouse != 0 or instant_speed_mode(point) != 0 or sd_mouse_block or sd_option_rect().has_point(point)
@@ -1548,9 +1571,9 @@ func queue_laser_burst(direction: Vector2) -> void:
 	sound(zap_sound, -8.0, 1.35)
 	ring(origin, 32.0, RED)
 
-func laser_pressure_emit(at: Vector2, direction: Vector2) -> void:
+func laser_pressure_emit(at: Vector2, direction: Vector2, electric: bool=false) -> void:
 	if laser_pressure_fx.size() >= 12: laser_pressure_fx.pop_front()
-	laser_pressure_fx.append({"pos": at, "dir": direction.normalized(), "age": 0.0})
+	laser_pressure_fx.append({"pos": at, "dir": direction.normalized(), "age": 0.0,"electric":electric})
 
 func laser_pressure_tick(dt: float) -> void:
 	for i in range(laser_pressure_fx.size() - 1, -1, -1):
@@ -1565,16 +1588,17 @@ func draw_laser_pressure() -> void:
 		var n: Vector2 = d.orthogonal()
 		var at: Vector2 = fx.pos + d * t * 46.0
 		var radius: float = 12.0 + t * 57.0
+		var electric: bool=fx.get("electric",false)
 		for j in range(2):
 			var points := PackedVector2Array()
 			for i in range(13):
 				var angle: float = -PI * 0.42 + float(i) / 12.0 * PI * 0.84 + PI * j
 				points.append(at + d * cos(angle) * radius * 0.32 + n * sin(angle) * radius)
-			draw_polyline(points, Color(1.0, 0.24, 0.12, fade * 0.72), 3.0 + fade * 4.0, true)
-			draw_polyline(points, Color(1.0, 0.93, 0.76, fade), 1.5, true)
+			draw_polyline(points, Color(0.22,0.68,1.0,fade*0.72) if electric else Color(1.0, 0.24, 0.12, fade * 0.72), 3.0 + fade * 4.0, true)
+			draw_polyline(points, Color(0.8,0.96,1.0,fade) if electric else Color(1.0, 0.93, 0.76, fade), 1.5, true)
 		if t < 0.32:
 			var size: float = 16.0 * (1.0 - t / 0.32)
-			draw_world_polygon(PackedVector2Array([at + d * size * 2.2, at + n * size, at - d * size, at - n * size]), Color(1.0, 0.93, 0.76, fade))
+			draw_world_polygon(PackedVector2Array([at + d * size * 2.2, at + n * size, at - d * size, at - n * size]), Color(0.8,0.96,1.0,fade) if electric else Color(1.0, 0.93, 0.76, fade))
 
 func update_laser_bolts(dt: float) -> void:
 	for i in range(laser_pending.size() - 1, -1, -1):
@@ -1641,6 +1665,7 @@ func update_laser_bolts(dt: float) -> void:
 			laser_bolts.remove_at(i)
 
 func update_weapons(dt: float) -> void:
+	if articulated_power_origins(): prepare_player_art()
 	arcs.clear()
 	laser_contacts.clear()
 	var origin: Vector2 = laser_eye()
@@ -1657,6 +1682,9 @@ func update_weapons(dt: float) -> void:
 			if mouse_direction != Vector2.ZERO: beam_direction = mouse_direction
 		if laser_id >= 0: beam_direction = locked_laser_direction(origin, beam_direction)
 		laser_fx_direction = beam_direction
+		if time>=next_beam_pressure:
+			laser_pressure_emit(origin,beam_direction)
+			next_beam_pressure=time+0.12
 		laser_fx_strength = maxf(laser_fx_strength, 0.30)
 		var distance: float = 1100.0
 		var hit_wall: Dictionary = {}
@@ -1706,7 +1734,12 @@ func update_weapons(dt: float) -> void:
 			for i in range(mini(laser_contacts.size(), 4)):
 				burst(laser_contacts[i], -beam_direction * 150.0, GOLD, 4)
 			next_laser_fx = time + 0.055
-	if lightning: update_electric(origin, dt)
+	if lightning:
+		var hand: Vector2=electric_hand()
+		update_electric(hand,dt)
+		if arcs.size()>1 and time>=next_arc_pressure:
+			laser_pressure_emit(hand,(Vector2(arcs[1])-hand).normalized(),true)
+			next_arc_pressure=time+0.12
 	else: electric_clear_target()
 
 func electric_set_direction(direction: Vector2) -> void:
@@ -2133,16 +2166,13 @@ func _draw() -> void:
 		if r.hold > 0.0001:
 			draw_circle(r.pos, 4.0 + r.radius * 0.045, Color(1.0, 0.88, 0.7, 0.72))
 	if laser:
-		var origin: Vector2 = laser_eye()
-		var pulse: float = 0.5 + 0.5 * sin(time * 95.0)
-		draw_line(origin, beam_end, Color(1, 0.12, 0.10, 0.19), 22 + pulse * 5, true)
-		draw_line(origin, beam_end, RED, 7 + pulse * 2, true)
-		draw_circle(origin, 8 + pulse * 2, Color(1.0, 0.28, 0.12, 0.42))
-		draw_line(origin, beam_end, Color("fff3df"), 2, true)
+		var origin: Vector2=laser_eye()
+		var pulse: float=0.5+0.5*sin(time*95.0)
+		draw_tapered_ray(origin,beam_end,pulse)
 		for contact in laser_contacts:
-			draw_circle(contact, 10.0, Color(1.0, 0.28, 0.07, 0.25))
-			draw_circle(contact, 5.0, GOLD)
-			draw_circle(contact, 2.0, Color("fff3df"))
+			draw_circle(contact,8.0,Color(1.0,0.28,0.07,0.25))
+			draw_circle(contact,3.5,GOLD)
+			draw_circle(contact,1.5,Color("fff3df"))
 	if laser and laser_lock != null and laser_lock.alive:
 		var lock_pos: Vector2 = laser_lock.pos
 		var lock_radius: float = laser_lock.radius + 13.0
@@ -2154,11 +2184,12 @@ func _draw() -> void:
 	for bolt in laser_bolts:
 		var tip: Vector2 = bolt.pos
 		var tail: Vector2 = tip - Vector2(bolt.dir) * minf(85.0, LASER_RANGE - float(bolt.left))
-		draw_line(tail, tip, Color(1.0, 0.13, 0.08, 0.3), 15.0, true)
-		draw_line(tail, tip, RED, 6.0, true)
-		draw_line(tail, tip, Color("fff3df"), 2.0, true)
+		draw_tapered_ray(tail,tip,0.5)
 	if lightning:
-		for i in range(arcs.size() - 1): draw_arc_lightning(arcs[i], arcs[i + 1], i)
+		for i in range(arcs.size()-1): draw_arc_lightning(arcs[i],arcs[i+1],i)
+		if arcs.size()>1:
+			draw_circle(arcs[0],5.0,Color(0.2,0.65,1.0,0.26))
+			draw_circle(arcs[0],1.6,Color("e0f8ff"))
 	sd_draw_energy()
 	draw_player()
 	if sd_state == 0: sf.draw_feedback()
@@ -2206,6 +2237,20 @@ func draw_enemy(e) -> void:
 	draw_rect(Rect2(p - Vector2(r, r + 12), Vector2(r * 2, 3)), Color("252b30"))
 	draw_rect(Rect2(p - Vector2(r, r + 12), Vector2(r * 2 * clampf(e.hp / e.max_hp, 0, 1), 3)), GOLD)
 
+func draw_tapered_ray(a: Vector2,b: Vector2,pulse: float) -> void:
+	var length: float=a.distance_to(b)
+	if length<0.01: return
+	var d: Vector2=(b-a)/length
+	var n: Vector2=d.orthogonal()
+	var tip: Vector2=b-d*minf(length*0.4,32.0)
+	for layer in range(3):
+		var w: float=[9.0+pulse*2.0,3.2+pulse,0.8][layer]
+		var color: Color=[Color(1,0.14,0.08,0.18),Color("ff4c35"),Color("fff2dd")][layer]
+		var front: Vector2=a+d*minf(12.0,length*0.15)
+		draw_colored_polygon(PackedVector2Array([a+n*w*0.38,front+n*w,tip+n*w,b,tip-n*w,front-n*w,a-n*w*0.38]),color)
+	draw_circle(a,4.0+pulse*1.5,Color(1,0.25,0.10,0.28))
+	draw_circle(a,1.2,Color("fff3df"))
+
 func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 	var length: float = a.distance_to(b)
 	if length < 0.001: return
@@ -2219,9 +2264,12 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 		points.append(a.lerp(b,t)+normal*sin(time*92.0+j*7.0+index)*amplitude*sin(t*PI))
 	points.append(b)
 	var strength: float = pow(ELECTRIC_FALLOFF,index)
-	draw_polyline(points,Color(0.2,0.55,1.0,0.28),9.0+4.0*strength,true)
-	draw_polyline(points,BLUE,2.8+1.2*strength,true)
-	draw_polyline(points,Color.WHITE,1.4,true)
+	for j in range(points.size()-1):
+		var taper: float=1.0
+		if electric_chain.is_empty(): taper=maxf(0.05,1.0-pow(float(j+1)/float(points.size()-1),3.0))
+		draw_line(points[j],points[j+1],Color(0.2,0.55,1.0,0.22*taper),maxf(0.5,(5.0+3.0*strength)*taper),true)
+		draw_line(points[j],points[j+1],Color(0.52,0.87,1.0,taper),maxf(0.4,(2.0+strength)*taper),true)
+		draw_line(points[j],points[j+1],Color(1,1,1,taper),maxf(0.3,0.9*taper),true)
 	# Short sparks only on actual contacts; no decorative branches pretending to hit.
 	if not electric_chain.is_empty() and index < electric_chain.size():
 		var target = electric_chain[index]
@@ -2230,20 +2278,45 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 			var d: Vector2 = Vector2.from_angle(time*26.0+index*1.7+k*PI)
 			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
 
+func visual_flight_side() -> float:
+	if not boost and absf(hover_input.x)>0.12: return signf(hover_input.x)
+	if absf(vel.x)>25.0: return signf(vel.x)
+	return flight_art_side
+
+func player_visual_ground_offset(_bounds: Rect2) -> Vector2:
+	return Vector2.ZERO
+
+func prepare_player_art() -> void:
+	var dashing: bool=boost or dash_travel_protected or sd_state in [1,3]
+	var direction: Vector2=vel.normalized() if vel.length_squared()>4.0 else charlie_visual.heading
+	if sd_state==1: direction=Vector2.DOWN
+	elif sd_state==3 and sd_index<sd_targets.size():
+		var delta: Vector2=actor_hit_center(sd_targets[sd_index],"dash")-pos
+		if delta.length_squared()>0.01: direction=delta.normalized()
+	var dt: float=clampf(time-art_time,0.0,0.1) if art_time>=0.0 and time>=art_time else 1.0/60.0
+	art_time=time
+	art_pos=pos
+	flight_art_side=visual_flight_side()
+	var gaze: Vector2=(laser_aim if laser_id>=0 else aim).normalized() if laser else Vector2.ZERO
+	var side: float=flight_art_side
+	if laser and absf(gaze.x)>0.12: side=signf(gaze.x)
+	elif lightning and absf(electric_aim.x)>0.12: side=signf(electric_aim.x)
+	var lean: float=clampf(vel.x/maxf(1.0,hover_speed),-1.0,1.0)*deg_to_rad(18.0)
+	flight_art_lean=lerpf(flight_art_lean,lean,1.0-exp(-dt*12.0))
+	var descent: float=clampf(vel.y/maxf(1.0,hover_speed),0.0,1.0)
+	charlie_visual.prepare(time,dashing,direction,side,flight_art_lean,laser,lightning,held!=null or held_wall>=0,vel.length(),descent,gaze)
+	var offset: Vector2=Vector2.ZERO if dashing else player_visual_ground_offset(charlie_visual.standing_bounds())
+	var hover: float=sin(time*4.1)*2.5*clampf(1.0-vel.length()/70.0,0.0,1.0) if not dashing and offset==Vector2.ZERO else 0.0
+	art_origin=pos+offset+Vector2(0,hover)
+	art_eye=art_origin+(charlie_visual.current_eye*Vector2(charlie_visual.mirror,1.0)).rotated(charlie_visual.angle)
+	art_hand=art_origin+(charlie_visual.current_hand*Vector2(charlie_visual.mirror,1.0)).rotated(charlie_visual.angle)
+
 func draw_player() -> void:
-	var dashing: bool = boost or dash_travel_protected or sd_state == 3
-	var direction: Vector2 = vel.normalized() if vel.length_squared()>4.0 else aim.normalized()
-	if sd_state == 1:
-		direction = Vector2.DOWN
-	var normal_angle: float = 0.0 if laser else visual_angle
-	charlie_visual.prepare(time,dashing,direction,facing,normal_angle,laser,lightning,held != null or held_wall >= 0)
-	var hover: float = sin(time * 3.5) * 2.0 if vel.length() < 15.0 and not laser and not dashing else 0.0
-	var visual_pos: Vector2 = pos + Vector2(0,hover)
-	# Laser mechanics retain the existing world anchor; align only the art.
-	if laser:
-		var eye: Vector2 = charlie_visual.current_eye * Vector2(charlie_visual.mirror,1.0)
-		visual_pos = laser_eye() - eye.rotated(charlie_visual.angle)
-	draw_set_transform(sd_world_to_screen(visual_pos),charlie_visual.angle,Vector2(charlie_visual.mirror,1.0)*sd_draw_scale())
+	if art_pos!=pos or art_time!=time: prepare_player_art()
+	var origin: Vector2=art_origin
+	if laser and not articulated_power_origins():
+		origin=laser_eye()-(charlie_visual.current_eye*Vector2(charlie_visual.mirror,1.0)).rotated(charlie_visual.angle)
+	draw_set_transform(sd_world_to_screen(origin),charlie_visual.angle,Vector2(charlie_visual.mirror,1.0)*sd_draw_scale())
 	charlie_visual.draw_prepared(self,laser)
 	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
 

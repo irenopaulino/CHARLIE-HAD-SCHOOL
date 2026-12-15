@@ -11,11 +11,14 @@ func check(ok: bool, label: String) -> void:
 		printerr("FAIL: ",label)
 
 func fixture(game,x: float) -> void:
+	x=game.compact_x(x)
 	game.pos=game.point(x)
 	game.vel=Vector2.ZERO
 	game.cam=(game.pos-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
 	game.stream(game.chunk_index(x))
 	game.act=game.zone(x)
+	game.flight_camera.reset()
+	game.update_camera(0.0)
 
 func run() -> void:
 	var scene: PackedScene=load("res://scenes/fase_01_inocencia.tscn")
@@ -23,8 +26,8 @@ func run() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio=false
-	check(game.world_size.x==675000.0,"exact world width")
-	check(game.BOUNDS==[0,33750,101250,202500,303750,405000,506250,607500,675000],"exact sector boundaries")
+	check(game.world_size.x==343125.0,"exact world width")
+	check(game.BOUNDS==[0,22500,56250,106875,157500,208125,258750,309375,343125],"exact sector boundaries")
 	check(game.pos.x<4000.0 and game.act==0,"starts inside Charlie's house")
 	check(game.get_actor("watcher")!=null,"noncombat surveillance machine exists")
 	check(game.completed_missions.is_empty(),"new game begins with no completed operation")
@@ -34,6 +37,34 @@ func run() -> void:
 	check(game.CUES.size()==40 and game.SECRET_X.size()==8,"authored event/secret definitions; not completion count")
 	check(game.loaded.size()<=4 and game.instant_dash_speed==4500.0,"bounded active chunks and original dash speed")
 	check(game.has_method("sd_execute") and game.has_method("update_electric") and game.has_method("queue_laser_burst"),"power interfaces retained")
+	check(game.hover_speed==360.0,"levitation speed reduced exactly 20 percent")
+	check(absf(game.rig_height*game.campaign_zoom()/game.screen_size().y-0.17)<0.001,"neutral rig is 17 percent at default preset")
+	var camera=game.flight_camera
+	var player:=Vector2(2000,2000)
+	var view:=Vector2(460,260)
+	for direction in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+		camera.reset()
+		var origin:=Vector2.ZERO
+		for tick in range(120):
+			origin=camera.tick(1.0/60.0,player,direction*360.0,direction,1.0,view,Vector2(10000,10000),9000.0,44.0,360.0,false)
+		var relative: Vector2=(player-origin)/view
+		check((Vector2(0.5,0.5)-relative).dot(direction)>0.09,"camera anticipates "+str(direction))
+		check(Rect2(Vector2(0.29,0.25),Vector2(0.42,0.5)).grow(0.001).has_point(relative),"camera safe zone "+str(direction))
+	camera.reset()
+	var ground_origin: Vector2=camera.tick(0.0,player,Vector2.ZERO,Vector2.ZERO,1.0,view,Vector2(10000,10000),player.y+15.0,44.0,360.0,false)
+	check(absf((player.y+15.0-ground_origin.y)/view.y-0.60)<0.001,"selected forty percent below local floor")
+	camera.reset()
+	game.update_camera(0.0)
+	game.prepare_player_art()
+	var neutral_origin: Vector2=game.art_origin
+	game.laser=true
+	game.prepare_player_art()
+	check(game.art_origin.distance_to(neutral_origin)<0.001 and game.laser_eye()==game.art_eye,"laser follows eye without moving body")
+	game.laser=false
+	game.lightning=true
+	game.prepare_player_art()
+	check(game.electric_hand()==game.art_hand and game.art_hand.distance_to(game.art_eye)>1.0,"electric arc uses separate hand origin")
+	game.lightning=false
 	var w: Dictionary=game.marks["secret_cover_0"]
 	game.break_wall(w,Vector2.RIGHT,1000.0,false)
 	fixture(game,75000.0)

@@ -17,6 +17,8 @@ func fixture(game,p: Vector2) -> void:
 	game.cam=(p-game.PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(game.world_size-game.PRESENTATION_REF).max(Vector2.ZERO))
 	game.stream(game.chunk_index(p.x))
 	game.act=game.zone(p.x)
+	game.flight_camera.reset()
+	game.update_camera(0.0)
 	game.player_before_tick=p
 
 func find_site(game,kind: String) -> int:
@@ -69,7 +71,7 @@ func run() -> void:
 	check(op.result=="resolved" and op.dead.size()==20 and seen==2,"horde completes only after two full finite waves")
 	check(maximum<=game.HORDE_MAX_ALIVE,"horde respects simultaneous actor cap")
 	game.save_checkpoint()
-	fixture(game,Vector2(85000.0,2000.0))
+	fixture(game,Vector2(48125.0,2000.0))
 	fixture(game,Vector2(float(game.FIELD_SITES[i][0]),2000.0))
 	game.begin_field(i)
 	check(game.operations[key].result=="resolved" and game.operations[key].roles.size()==20,"resolved horde never respawns on return")

@@ -1,11 +1,11 @@
 extends "res://scripts/runtime/world_runtime.gd"
 # A INOCENCIA. Authored narrative campaign; the player power engine is independent.
-const LENGTH: float = 675000.0
+const LENGTH: float = 343125.0
 const HEIGHT: float = 34000.0
 const FLOOR_Y: float = 33000.0
 const CHUNK: float = 5625.0
-const CHUNK_COUNT: int = 120
-const BOUNDS = [0,33750,101250,202500,303750,405000,506250,607500,675000]
+const CHUNK_COUNT: int = 61
+const BOUNDS = [0,22500,56250,106875,157500,208125,258750,309375,343125]
 const NAMES = ["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
 const CUES = [
 	[870,"home","O quarto de Charlie"],
@@ -13,85 +13,85 @@ const CUES = [
 	[1800,"exit_home","A maquina fugiu"],
 	[4300,"flight","Siga a maquina"],
 	[9000,"trail","Ela esta indo para o bairro"],
-	[37000,"street","Algo se move entre as casas"],
-	[48700,"network","Tres vigias estao trocando sinais"],
-	[61000,"recover","Uma unidade veio recuperar os vigias"],
-	[75400,"triangulate","De onde vem o sinal?"],
-	[94000,"pickup","A transportadora esta fugindo"],
-	[106000,"canopy","A floresta esconde uma rota"],
-	[127000,"forest_attack","Maquinas entre as arvores"],
-	[148000,"slide","A encosta esta cedendo"],
-	[172000,"floodgate","A passagem esta inundada"],
-	[192000,"spider","Sentinela aracnidea"],
-	[207000,"train_start","O trem esta partindo"],
-	[225000,"train_fight","A escolta protege os vagoes"],
-	[246000,"bridge","A composicao atravessa o desfiladeiro"],
-	[266000,"cargo","As maquinas estao acordando"],
-	[287000,"rail_boss","Interceptor ferroviario"],
-	[310000,"assembly","A fabrica ainda funciona"],
-	[331000,"repair","As maquinas defendem a producao"],
-	[352000,"press","Prensas em operacao"],
-	[374000,"power","Energia insuficiente para os tres circuitos"],
-	[395000,"factory_failure","A fabrica entrou em emergencia"],
-	[411000,"descent","A instalacao continua abaixo da fabrica"],
-	[432000,"old_robots","Estas maquinas parecem abandonadas"],
-	[453000,"hydraulic","Tres reservatorios ligados"],
-	[473000,"inundation","A agua esta subindo"],
-	[493000,"capture","Unidades de captura nos dutos"],
-	[511000,"archive","Charlie reconhece sua casa nas imagens"],
-	[533000,"chronology","Os registros perderam a ordem"],
-	[555000,"identify","Identificacao confirmada. Charlie."],
-	[575000,"contain","Protocolo de contencao ativado"],
-	[596000,"jailer","Carcereiro"],
-	[612000,"wake","Algo gigantesco esta acordando"],
-	[630000,"boss","Colosso"],
-	[642000,"dismantle","As partes do Colosso podem falhar"],
-	[653000,"transform","A estrutura esta se rompendo"],
-	[669000,"truth","O registro de Charlie"]
+	[24125,"street","Algo se move entre as casas"],
+	[29975,"network","Tres vigias estao trocando sinais"],
+	[36125,"recover","Uma unidade veio recuperar os vigias"],
+	[43325,"triangulate","De onde vem o sinal?"],
+	[52625,"pickup","A transportadora esta fugindo"],
+	[58625,"canopy","A floresta esconde uma rota"],
+	[69125,"forest_attack","Maquinas entre as arvores"],
+	[79625,"slide","A encosta esta cedendo"],
+	[91625,"floodgate","A passagem esta inundada"],
+	[101625,"spider","Sentinela aracnidea"],
+	[109125,"train_start","O trem esta partindo"],
+	[118125,"train_fight","A escolta protege os vagoes"],
+	[128625,"bridge","A composicao atravessa o desfiladeiro"],
+	[138625,"cargo","As maquinas estao acordando"],
+	[149125,"rail_boss","Interceptor ferroviario"],
+	[160625,"assembly","A fabrica ainda funciona"],
+	[171125,"repair","As maquinas defendem a producao"],
+	[181625,"press","Prensas em operacao"],
+	[192625,"power","Energia insuficiente para os tres circuitos"],
+	[203125,"factory_failure","A fabrica entrou em emergencia"],
+	[211125,"descent","A instalacao continua abaixo da fabrica"],
+	[221625,"old_robots","Estas maquinas parecem abandonadas"],
+	[232125,"hydraulic","Tres reservatorios ligados"],
+	[242125,"inundation","A agua esta subindo"],
+	[252125,"capture","Unidades de captura nos dutos"],
+	[261125,"archive","Charlie reconhece sua casa nas imagens"],
+	[272125,"chronology","Os registros perderam a ordem"],
+	[283125,"identify","Identificacao confirmada. Charlie."],
+	[293125,"contain","Protocolo de contencao ativado"],
+	[303625,"jailer","Carcereiro"],
+	[311625,"wake","Algo gigantesco esta acordando"],
+	[320625,"boss","Colosso"],
+	[326625,"dismantle","As partes do Colosso podem falhar"],
+	[332125,"transform","A estrutura esta se rompendo"],
+	[340125,"truth","O registro de Charlie"]
 ]
 # Intermediate operations authored between the principal story beats. Each
 # has an actor or physical process with a real objective and persistent outcome.
 const ROUTE_OPERATIONS = [
-	[13200,"survey","Um vigia examina as marcas deixadas por Charlie"],
-	[20800,"relay","Um aparelho tenta retransmitir a rota de Charlie"],
-	[28000,"survey","A vigilancia se estende para alem da casa"],
-	[41000,"relay","Os vigias trocam dados entre os telhados"],
-	[53500,"recovery","Uma unidade avariada esta sendo retirada"],
-	[67500,"convoy","Um transporte leva os registros do bairro"],
-	[86000,"intercept","Uma escolta fecha a rota do transporte"],
-	[98700,"relay","O ultimo vigia envia o sinal para a floresta"],
-	[112000,"survey","Uma maquina se esconde sob a copa"],
-	[119500,"recovery","Um rastreador avariado atrai a manutencao"],
-	[136000,"intercept","Interceptadores saem das arvores"],
-	[157000,"fall","A sustentacao de uma carga ficou exposta"],
-	[164000,"convoy","Uma carga passa entre as rochas"],
-	[182000,"relay","A sentinela recebe dados de reconhecimento"],
-	[198000,"intercept","A defesa da ferrovia procura Charlie"],
-	[214000,"rail","A escolta segue o trem em movimento"],
-	[234000,"rail","O transporte libera unidades de protecao"],
-	[254000,"fall","Uma carga suspensa ameaca a passagem"],
-	[278000,"rail","A escolta tenta manter Charlie longe dos vagoes"],
-	[298000,"convoy","A carga segue para a entrada da fabrica"],
-	[317000,"assembly","Unidades de producao levam pecas para montagem"],
-	[324000,"recovery","Um tecnico tenta restaurar uma unidade avariada"],
-	[340000,"convoy","Um modulo energetico cruza a fabrica"],
-	[361000,"fall","Uma plataforma carregada perdeu estabilidade"],
-	[385000,"assembly","Uma linha auxiliar ainda fabrica unidades"],
-	[401000,"intercept","A seguranca procura bloquear a descida"],
-	[419000,"survey","Maquinas antigas ainda patrulham os dutos"],
-	[441000,"recovery","Um tecnico tenta recuperar uma unidade antiga"],
-	[465000,"fall","Uma estrutura hidraulica esta cedendo"],
-	[483000,"capture","Um par de captura se posiciona nos dutos"],
-	[501000,"relay","O complexo recebe o alerta de invasao"],
-	[519000,"survey","Uma unidade guarda os arquivos de vigilancia"],
-	[542000,"convoy","Equipamentos de registro estao sendo retirados"],
-	[564000,"capture","Unidades de contencao coordenam a interceptacao"],
-	[583000,"recovery","O apoio tenta reparar a defesa do complexo"],
-	[604000,"capture","A ultima defesa protege a torre"],
-	[619000,"fall","A estrutura vibra com a movimentacao do Colosso"],
-	[636000,"intercept","Unidades auxiliares defendem o Colosso"],
-	[647000,"fall","Uma estrutura cede durante o confronto"],
-	[661000,"capture","A ultima unidade tenta proteger os registros"]
+	[12225,"survey","Um vigia examina as marcas deixadas por Charlie"],
+	[16025,"relay","Um aparelho tenta retransmitir a rota de Charlie"],
+	[19625,"survey","A vigilancia se estende para alem da casa"],
+	[26125,"relay","Os vigias trocam dados entre os telhados"],
+	[32375,"recovery","Uma unidade avariada esta sendo retirada"],
+	[39375,"convoy","Um transporte leva os registros do bairro"],
+	[48625,"intercept","Uma escolta fecha a rota do transporte"],
+	[54975,"relay","O ultimo vigia envia o sinal para a floresta"],
+	[61625,"survey","Uma maquina se esconde sob a copa"],
+	[65375,"recovery","Um rastreador avariado atrai a manutencao"],
+	[73625,"intercept","Interceptadores saem das arvores"],
+	[84125,"fall","A sustentacao de uma carga ficou exposta"],
+	[87625,"convoy","Uma carga passa entre as rochas"],
+	[96625,"relay","A sentinela recebe dados de reconhecimento"],
+	[104625,"intercept","A defesa da ferrovia procura Charlie"],
+	[112625,"rail","A escolta segue o trem em movimento"],
+	[122625,"rail","O transporte libera unidades de protecao"],
+	[132625,"fall","Uma carga suspensa ameaca a passagem"],
+	[144625,"rail","A escolta tenta manter Charlie longe dos vagoes"],
+	[154625,"convoy","A carga segue para a entrada da fabrica"],
+	[164125,"assembly","Unidades de producao levam pecas para montagem"],
+	[167625,"recovery","Um tecnico tenta restaurar uma unidade avariada"],
+	[175625,"convoy","Um modulo energetico cruza a fabrica"],
+	[186125,"fall","Uma plataforma carregada perdeu estabilidade"],
+	[198125,"assembly","Uma linha auxiliar ainda fabrica unidades"],
+	[206125,"intercept","A seguranca procura bloquear a descida"],
+	[215125,"survey","Maquinas antigas ainda patrulham os dutos"],
+	[226125,"recovery","Um tecnico tenta recuperar uma unidade antiga"],
+	[238125,"fall","Uma estrutura hidraulica esta cedendo"],
+	[247125,"capture","Um par de captura se posiciona nos dutos"],
+	[256125,"relay","O complexo recebe o alerta de invasao"],
+	[265125,"survey","Uma unidade guarda os arquivos de vigilancia"],
+	[276625,"convoy","Equipamentos de registro estao sendo retirados"],
+	[287625,"capture","Unidades de contencao coordenam a interceptacao"],
+	[297125,"recovery","O apoio tenta reparar a defesa do complexo"],
+	[307625,"capture","A ultima defesa protege a torre"],
+	[315125,"fall","A estrutura vibra com a movimentacao do Colosso"],
+	[323625,"intercept","Unidades auxiliares defendem o Colosso"],
+	[329125,"fall","Uma estrutura cede durante o confronto"],
+	[336125,"capture","A ultima unidade tenta proteger os registros"]
 ]
 # A sector is not completed merely by crossing its coordinates.
 const MISSION_NAMES = ["RASTREADOR NA JANELA","REDE DE VIGILANCIA","SENTINELA ARACNIDEA","INTERCEPTOR FERROVIARIO","REDE DE ENERGIA","RESERVATORIOS","ARQUIVOS E CARCEREIRO","COLOSSO E REGISTRO"]
@@ -100,96 +100,99 @@ const MISSION_RESULTS = ["Sinal do rastreador descoberto","Origem do sinal local
 # intervention, not a subtitle that alone completes an encounter.
 const FIELD_SITES = [
 	[5500,"trace","Marcas sob a antena","O vigia estava ligado a uma antena externa."],
-	[16200,"cache","Caixa de vigilancia no jardim","O aparelho registrava a janela de Charlie."],
-	[24500,"trace","Percurso do vigia","As marcas apontam para outras casas."],
-	[31300,"cache","Repetidor camuflado","Um segundo endereco consta na memoria."],
-	[45000,"cargo","Transporte sobre os telhados","Os registros nao chegarao ao repetidor."],
-	[57200,"duel","Interceptador da rua","A unidade de recuperacao perdeu sua escolta."],
-	[70000,"trace","Rastro do sinal interrompido","O sinal foi desviado para o posto de observacao."],
-	[80000,"junction","Posto clandestino","A antena de vigilancia perdeu alimentacao."],
-	[90000,"crossfire","Defesa entre duas garagens","As proprias maquinas romperam a defesa local."],
-	[100000,"swarm","Escolta que protege a floresta","A formacao perdeu sua capacidade de perseguicao."],
-	[109000,"trace","Rastro entre as copas","Os rastreadores utilizam as arvores como cobertura."],
-	[123000,"duel","Predador do desfiladeiro","A maquina que patrulhava o desfiladeiro caiu."],
-	[140000,"crossfire","Demolidoras na encosta","A defesa pesada da floresta foi neutralizada."],
-	[160000,"fall","Carga sobre o leito do rio","A estrutura suspensa perdeu sua sustentacao."],
-	[179000,"cache","Camara de observacao antiga","A floresta era monitorada antes da chegada das maquinas atuais."],
-	[201000,"swarm","Vanguarda da ferrovia","A escolta nao pode alertar a composicao."],
-	[210500,"cargo","Carga auxiliar da composicao","Um transporte ferroviario perdeu sua carga."],
-	[220000,"duel","Intercepcao sobre os trilhos","O interceptador nao pode retornar ao trem."],
-	[240000,"fall","Estrutura de manutencao da ponte","O suporte da estrutura foi removido."],
-	[260000,"crossfire","Maquinas no desvio ferroviario","A defesa do desvio foi desmantelada."],
-	[282000,"swarm","Formacao aerea de escolta","A escolta aerea foi desorganizada."],
-	[294000,"cargo","Remessa de componentes","Os componentes nao serao entregues a fabrica."],
-	[313500,"junction","Alimentacao auxiliar da montagem","A linha auxiliar perdeu o circuito de producao."],
-	[327500,"crossfire","Defesa da area de montagem","As maquinas de defesa deixaram de proteger a linha."],
-	[345000,"press","Prensa da linha de componentes","A passagem pela prensa foi aberta."],
-	[365000,"cargo","Transporte de celulas energeticas","Uma remessa de energia foi interceptada."],
-	[380000,"junction","Distribuidor de refrigeracao","O circuito auxiliar foi isolado."],
-	[399000,"fall","Plataforma de emergencia","A plataforma caiu e liberou a rota de manutencao."],
-	[415000,"trace","Rastros na descida","As marcas revelam que o subsolo continua em atividade."],
-	[437000,"cache","Memoria de uma maquina antiga","As unidades antigas receberam ordem de observar, nao atacar."],
-	[449000,"press","Valvula de pressao oscilante","A passagem pelo mecanismo foi conquistada."],
-	[459000,"junction","Bomba de drenagem auxiliar","A bomba auxiliar foi isolada do circuito de contenção."],
-	[478000,"fall","Estrutura sob pressao da agua","A sustentacao da estrutura inundada foi removida."],
-	[498000,"duel","Unidade de captura nos dutos","A unidade de captura nao pode seguir Charlie."],
-	[515000,"trace","Monitores da residencia","Dois registros confirmam a vigilancia da casa."],
-	[528000,"cache","Arquivo de uma operacao anterior","A contencao ja foi planejada antes."],
-	[548000,"cargo","Evacuacao dos arquivos","A unidade de retirada perdeu os arquivos."],
-	[568000,"crossfire","Defesa do centro de comando","A defesa do centro de comando foi quebrada."],
-	[590000,"junction","Energia do sistema de contencao","Um circuito de apoio ao Colosso foi interrompido."],
-	[601000,"duel","Ultimo interceptador","A defesa rapida do complexo caiu."],
-	[615500,"fall","Estrutura deslocada pelo Colosso","A estrutura deixou de bloquear a passagem."],
-	[625000,"swarm","Defesa aerea da torre","A formacao de apoio foi neutralizada."],
-	[640000,"crossfire","Maquinas de suporte do Colosso","As unidades de apoio foram neutralizadas."],
-	[656000,"cache","Registro entre os destrocos","O Colosso nao foi a primeira tentativa de contencao."],
+	[13725,"cache","Caixa de vigilancia no jardim","O aparelho registrava a janela de Charlie."],
+	[17875,"trace","Percurso do vigia","As marcas apontam para outras casas."],
+	[21275,"cache","Repetidor camuflado","Um segundo endereco consta na memoria."],
+	[28125,"cargo","Transporte sobre os telhados","Os registros nao chegarao ao repetidor."],
+	[34225,"duel","Interceptador da rua","A unidade de recuperacao perdeu sua escolta."],
+	[40625,"trace","Rastro do sinal interrompido","O sinal foi desviado para o posto de observacao."],
+	[45625,"junction","Posto clandestino","A antena de vigilancia perdeu alimentacao."],
+	[50625,"crossfire","Defesa entre duas garagens","As proprias maquinas romperam a defesa local."],
+	[55625,"swarm","Escolta que protege a floresta","A formacao perdeu sua capacidade de perseguicao."],
+	[60125,"trace","Rastro entre as copas","Os rastreadores utilizam as arvores como cobertura."],
+	[67125,"duel","Predador do desfiladeiro","A maquina que patrulhava o desfiladeiro caiu."],
+	[75625,"crossfire","Demolidoras na encosta","A defesa pesada da floresta foi neutralizada."],
+	[85625,"fall","Carga sobre o leito do rio","A estrutura suspensa perdeu sua sustentacao."],
+	[95125,"cache","Camara de observacao antiga","A floresta era monitorada antes da chegada das maquinas atuais."],
+	[106125,"swarm","Vanguarda da ferrovia","A escolta nao pode alertar a composicao."],
+	[110875,"cargo","Carga auxiliar da composicao","Um transporte ferroviario perdeu sua carga."],
+	[115625,"duel","Intercepcao sobre os trilhos","O interceptador nao pode retornar ao trem."],
+	[125625,"fall","Estrutura de manutencao da ponte","O suporte da estrutura foi removido."],
+	[135625,"crossfire","Maquinas no desvio ferroviario","A defesa do desvio foi desmantelada."],
+	[146625,"swarm","Formacao aerea de escolta","A escolta aerea foi desorganizada."],
+	[152625,"cargo","Remessa de componentes","Os componentes nao serao entregues a fabrica."],
+	[162375,"junction","Alimentacao auxiliar da montagem","A linha auxiliar perdeu o circuito de producao."],
+	[169375,"crossfire","Defesa da area de montagem","As maquinas de defesa deixaram de proteger a linha."],
+	[178125,"press","Prensa da linha de componentes","A passagem pela prensa foi aberta."],
+	[188125,"cargo","Transporte de celulas energeticas","Uma remessa de energia foi interceptada."],
+	[195625,"junction","Distribuidor de refrigeracao","O circuito auxiliar foi isolado."],
+	[205125,"fall","Plataforma de emergencia","A plataforma caiu e liberou a rota de manutencao."],
+	[213125,"trace","Rastros na descida","As marcas revelam que o subsolo continua em atividade."],
+	[224125,"cache","Memoria de uma maquina antiga","As unidades antigas receberam ordem de observar, nao atacar."],
+	[230125,"press","Valvula de pressao oscilante","A passagem pelo mecanismo foi conquistada."],
+	[235125,"junction","Bomba de drenagem auxiliar","A bomba auxiliar foi isolada do circuito de contenção."],
+	[244625,"fall","Estrutura sob pressao da agua","A sustentacao da estrutura inundada foi removida."],
+	[254625,"duel","Unidade de captura nos dutos","A unidade de captura nao pode seguir Charlie."],
+	[263125,"trace","Monitores da residencia","Dois registros confirmam a vigilancia da casa."],
+	[269625,"cache","Arquivo de uma operacao anterior","A contencao ja foi planejada antes."],
+	[279625,"cargo","Evacuacao dos arquivos","A unidade de retirada perdeu os arquivos."],
+	[289625,"crossfire","Defesa do centro de comando","A defesa do centro de comando foi quebrada."],
+	[300625,"junction","Energia do sistema de contencao","Um circuito de apoio ao Colosso foi interrompido."],
+	[306125,"duel","Ultimo interceptador","A defesa rapida do complexo caiu."],
+	[313375,"fall","Estrutura deslocada pelo Colosso","A estrutura deixou de bloquear a passagem."],
+	[318125,"swarm","Defesa aerea da torre","A formacao de apoio foi neutralizada."],
+	[325625,"crossfire","Maquinas de suporte do Colosso","As unidades de apoio foram neutralizadas."],
+	[333625,"cache","Registro entre os destrocos","O Colosso nao foi a primeira tentativa de contencao."],
 	[4600,"balance","Portao do jardim","O portao cedeu e revelou o caminho do vigia."],
-	[17500,"circuit","Antena de emergencia","A antena deixou de transmitir imagens."],
-	[39000,"horde","Cerco entre as casas","A primeira unidade de captura perdeu seus reforcos."],
-	[64000,"horde","Ataque aos interceptadores","A rede perdeu sua defesa aerea."],
-	[96000,"horde","Perseguicao na avenida","A coluna de vigilancia foi destruida."],
-	[46600,"balance","Garagem de manutencao","A abertura revelou uma garagem clandestina."],
-	[83800,"circuit","Distribuidor dos telhados","O retransmissor perdeu o circuito de vigilancia."],
-	[115500,"horde","Emboscada sob as copas","A horda da floresta foi neutralizada."],
-	[150000,"horde","Cerco do desfiladeiro","O desfiladeiro ficou livre."],
-	[185500,"horde","Defesa do ninho aracnideo","A sentinela perdeu a escolta."],
-	[130000,"balance","Ponte de manutencao","O contrapeso abriu a ponte."],
-	[168000,"flow","Desvio do riacho","A agua voltou ao leito inferior."],
-	[216500,"horde","Ataque sobre a composicao","Os reforcos ferroviarios foram neutralizados."],
-	[251000,"horde","Batalha sobre a ponte","A ponte ficou sem cobertura aerea inimiga."],
-	[290500,"horde","Defesa da locomotiva","A ultima escolta do trem foi derrotada."],
-	[237000,"balance","Guincho ferroviario","O guincho abriu a passagem de carga."],
-	[270000,"circuit","Distribuicao do desvio","O sinal ferroviario perdeu energia."],
-	[307500,"horde","Defesa da linha de montagem","As unidades de producao perderam a defesa."],
-	[343000,"horde","Batalha das prensas","Os robos de assalto foram neutralizados."],
-	[391000,"horde","Emergencia na fabrica","A ultima horda industrial caiu."],
-	[319500,"balance","Elevador de componentes","O elevador abriu uma rota de manutencao."],
-	[358000,"circuit","Conversor industrial","A alimentacao de apoio foi redirecionada."],
-	[386500,"flow","Refrigeracao das fornalhas","O fluxo de refrigeracao foi estabilizado."],
-	[425000,"horde","Emboscada nos niveis inferiores","A horda subterranea foi neutralizada."],
-	[468000,"horde","Defesa dos reservatorios","A escolta dos reservatorios caiu."],
-	[489000,"horde","Cerco na tubulacao","As unidades de captura foram derrotadas."],
-	[446000,"flow","Camara de compensacao","O fluxo entre as camaras foi equilibrado."],
-	[480500,"balance","Comporta de emergencia","O contrapeso levantou a comporta."],
-	[522000,"horde","Defesa dos arquivos","A defesa dos registros foi derrotada."],
-	[560000,"horde","Protocolo de captura","A coluna de captura perdeu seus reforcos."],
-	[599000,"horde","Ultima defesa do complexo","A ultima horda antes do Colosso caiu."],
-	[536500,"circuit","Rede do arquivo secundario","O circuito dos arquivos foi aberto."],
-	[579000,"flow","Refrigeracao do campo de contencao","A pressao do campo foi reduzida."],
-	[610500,"horde","Guarnicao da torre","O Colosso perdeu a guarnicao."],
-	[623000,"horde","Reforcos do Colosso","A horda de apoio foi derrotada."],
-	[650000,"horde","Batalha entre os destrocos","A ultima formacao de apoio caiu."],
-	[618000,"balance","Plataforma deslocada","A plataforma revelou uma abertura."],
-	[663000,"circuit","Alimentacao do terminal final","O terminal auxiliar recuperou energia."],
-	[244000,"cache","Manifesto no posto ferroviario","A remessa foi registrada com o nome de Charlie."],
-	[369000,"trace","Projetos da linha industrial","Os dois projetos mostram adaptacoes especificas para conter Charlie."]
+	[14375,"circuit","Antena de emergencia","A antena deixou de transmitir imagens."],
+	[25125,"horde","Cerco entre as casas","A primeira unidade de captura perdeu seus reforcos."],
+	[37625,"horde","Ataque aos interceptadores","A rede perdeu sua defesa aerea."],
+	[53625,"horde","Perseguicao na avenida","A coluna de vigilancia foi destruida."],
+	[28925,"balance","Garagem de manutencao","A abertura revelou uma garagem clandestina."],
+	[47525,"circuit","Distribuidor dos telhados","O retransmissor perdeu o circuito de vigilancia."],
+	[63375,"horde","Emboscada sob as copas","A horda da floresta foi neutralizada."],
+	[80625,"horde","Cerco do desfiladeiro","O desfiladeiro ficou livre."],
+	[98375,"horde","Defesa do ninho aracnideo","A sentinela perdeu a escolta."],
+	[70625,"balance","Ponte de manutencao","O contrapeso abriu a ponte."],
+	[89625,"flow","Desvio do riacho","A agua voltou ao leito inferior."],
+	[113875,"horde","Ataque sobre a composicao","Os reforcos ferroviarios foram neutralizados."],
+	[131125,"horde","Batalha sobre a ponte","A ponte ficou sem cobertura aerea inimiga."],
+	[150875,"horde","Defesa da locomotiva","A ultima escolta do trem foi derrotada."],
+	[124125,"balance","Guincho ferroviario","O guincho abriu a passagem de carga."],
+	[140625,"circuit","Distribuicao do desvio","O sinal ferroviario perdeu energia."],
+	[159375,"horde","Defesa da linha de montagem","As unidades de producao perderam a defesa."],
+	[177125,"horde","Batalha das prensas","Os robos de assalto foram neutralizados."],
+	[201125,"horde","Emergencia na fabrica","A ultima horda industrial caiu."],
+	[165375,"balance","Elevador de componentes","O elevador abriu uma rota de manutencao."],
+	[184625,"circuit","Conversor industrial","A alimentacao de apoio foi redirecionada."],
+	[198875,"flow","Refrigeracao das fornalhas","O fluxo de refrigeracao foi estabilizado."],
+	[218125,"horde","Emboscada nos niveis inferiores","A horda subterranea foi neutralizada."],
+	[239625,"horde","Defesa dos reservatorios","A escolta dos reservatorios caiu."],
+	[250125,"horde","Cerco na tubulacao","As unidades de captura foram derrotadas."],
+	[228625,"flow","Camara de compensacao","O fluxo entre as camaras foi equilibrado."],
+	[245875,"balance","Comporta de emergencia","O contrapeso levantou a comporta."],
+	[266625,"horde","Defesa dos arquivos","A defesa dos registros foi derrotada."],
+	[285625,"horde","Protocolo de captura","A coluna de captura perdeu seus reforcos."],
+	[305125,"horde","Ultima defesa do complexo","A ultima horda antes do Colosso caiu."],
+	[273875,"circuit","Rede do arquivo secundario","O circuito dos arquivos foi aberto."],
+	[295125,"flow","Refrigeracao do campo de contencao","A pressao do campo foi reduzida."],
+	[310875,"horde","Guarnicao da torre","O Colosso perdeu a guarnicao."],
+	[317125,"horde","Reforcos do Colosso","A horda de apoio foi derrotada."],
+	[330625,"horde","Batalha entre os destrocos","A ultima formacao de apoio caiu."],
+	[314625,"balance","Plataforma deslocada","A plataforma revelou uma abertura."],
+	[337125,"circuit","Alimentacao do terminal final","O terminal auxiliar recuperou energia."],
+	[127625,"cache","Manifesto no posto ferroviario","A remessa foi registrada com o nome de Charlie."],
+	[190125,"trace","Projetos da linha industrial","Os dois projetos mostram adaptacoes especificas para conter Charlie."]
 ]
 const FIELD_FIXED = ["trace","cache","junction","press","fall","balance","flow","circuit"]
 const PHYSICAL_BEATS = [12,13,14,15,16,17,18,19,20,22,23,24,25,27,28,30,31,34,36,38,39]
-const SECRET_X = [3100,83000,157500,274000,384000,462000,586000,660000]
+const SECRET_X = [3100,47125,84375,142625,197625,236625,298625,335625]
 const SECRET_TEXT = ["Foto antiga: uma figura ao lado de sua mae.","Registros de toda a rotina de Charlie.","Filmagens de Charlie quando menor.","Etiqueta: CHARLIE / sujeito 07.","Projeto de contencao de capacidades.","Audio: monitorar a crianca, nao intervir.","Gravacao incompleta de uma chegada.","O Colosso nao foi a primeira tentativa."]
 const HORDE_MAX_ALIVE: int=14
 const HORDE_NEAR_LIMIT: int=28
+const FlightCamera=preload("res://scripts/runtime/flight_camera.gd")
+var flight_camera=FlightCamera.new()
+var rig_height: float=44.0
 var product_ready: bool = false
 var completed_missions: Dictionary = {}
 var mission_checkpoint_pending: bool=false
@@ -211,7 +214,7 @@ var components: Dictionary = {}
 var boss_state: Dictionary = {}
 var watch_phase: int = 0
 var watch_route: Array[Vector2] = []
-var train_x: float = 207800.0
+var train_x: float = 109525.0
 var train_started: bool = false
 var train_parts: Array[Dictionary] = []
 var train_speed: float = 1780.0
@@ -220,7 +223,7 @@ var factory_clock: float = 0.0
 var factory_produced: int = 0
 var flood_height: float = 0.0
 var flood_active: bool = false
-var flood_origin: float = 473650.0
+var flood_origin: float = 242450.0
 var flood_depth: float = 0.0
 var boss_won: bool = false
 var record_read: bool = false
@@ -241,8 +244,15 @@ func zone(x: float) -> int:
 func chunk_index(x: float) -> int:
 	return clampi(floori(x/CHUNK),0,CHUNK_COUNT-1)
 
+static func compact_x(x: float) -> float:
+	return x if x<=11250.0 else 11250.0+(x-11250.0)*0.5
+
+static func authored_x(x: float) -> float:
+	return x if x<=11250.0 else 11250.0+(x-11250.0)*2.0
+
 func terrain_y(x: float) -> float:
 	var z: int=zone(x)
+	x=authored_x(x)
 	match z:
 		0: return 6600.0+sin(x/8000.0)*110.0
 		1: return 6500.0+sin(x/6300.0)*180.0
@@ -571,8 +581,56 @@ func stream(center: int, force: bool=false) -> void:
 	loaded=desired
 	stream_guard=false
 
+func presentation_apply() -> void:
+	super.presentation_apply()
+	if not presentation_camera_chosen:
+		presentation_camera=1
+		presentation_zoom=1.0
+
+func campaign_zoom() -> float:
+	return flight_camera.zoom(screen_size(),rig_height,presentation_zoom)
+
+func presentation_visible_size() -> Vector2:
+	return screen_size()/campaign_zoom()
+
+func local_floor() -> float:
+	var ground: float=world_floor
+	for w in walls:
+		if not w.alive or w.flying: continue
+		var r: Rect2=w.rect
+		if r.size.x<36.0: continue
+		if pos.x>=r.position.x and pos.x<=r.end.x and r.position.y>=pos.y+PLAYER_R-2.0:
+			ground=minf(ground,r.position.y)
+	return ground
+
+func presentation_origin() -> Vector2:
+	return flight_camera.fit(cam,pos,presentation_visible_size(),world_size)
+
+func presentation_attack_visible(at: Vector2) -> bool:
+	return Rect2(presentation_origin(),presentation_visible_size()).grow(-8.0).has_point(at)
+
+func sd_draw_scale() -> float:
+	if sd_state==2: return sd_zoom
+	return lerpf(campaign_zoom(),sd_zoom,sd_mix)
+
+func articulated_power_origins() -> bool:
+	return true
+
+func update_camera(dt: float) -> void:
+	cam=flight_camera.tick(dt,pos,vel,hover_input,visual_flight_side(),presentation_visible_size(),world_size,local_floor(),rig_height,hover_speed,boost or sd_state in [1,3])
+	shake=move_toward(shake,0.0,dt*72.0)
+	camera_kick*=exp(-dt*20.0)
+	shake_offset=(camera_kick+Vector2(sin(time*89.0),cos(time*113.0))*shake*0.35).limit_length(14.0)*camera_fx_scale
+
+func player_visual_ground_offset(bounds: Rect2) -> Vector2:
+	# Blend alignment near collision floor rather than snapping when firing.
+	var clearance: float=local_floor()-pos.y
+	var blend: float=1.0-smoothstep(PLAYER_R+2.0,PLAYER_R+16.0,clearance)
+	return Vector2(0,(PLAYER_R-bounds.end.y)*blend)
+
 func reset() -> void:
 	product_ready=false
+	flight_camera.reset()
 	completed_missions.clear()
 	mission_checkpoint_pending=false
 	home_scan=0.0
@@ -597,15 +655,15 @@ func reset() -> void:
 	boss_state.clear()
 	train_parts.clear()
 	watch_phase=0
-	watch_route.assign([point(2000.0,-650.0),point(4300.0,-300.0),point(9000.0,-400.0),point(19500.0,-400.0),point(29500.0,-750.0),point(35300.0,-200.0)])
-	train_x=207800.0
+	watch_route.assign([point(2000.0,-650.0),point(4300.0,-300.0),point(9000.0,-400.0),point(15375.0,-400.0),point(20375.0,-750.0),point(23275.0,-200.0)])
+	train_x=109525.0
 	train_started=false
 	alert_level=0
 	factory_clock=0.0
 	factory_produced=0
 	flood_height=0.0
 	flood_active=false
-	flood_origin=473650.0
+	flood_origin=242450.0
 	flood_depth=0.0
 	boss_won=false
 	record_read=false
@@ -614,9 +672,10 @@ func reset() -> void:
 	actor_counter=0
 	pos=Vector2(870.0,terrain_y(870.0)-880.0)
 	stream(0)
-	cam=(pos-PRESENTATION_REF*0.5).clamp(Vector2.ZERO,(world_size-PRESENTATION_REF).max(Vector2.ZERO))
+	rig_height=maxf(1.0,charlie_visual.standing_bounds().size.y)
+	update_camera(0.0)
 	product_ready=true
-	add_actor(Vector2(1380.0,terrain_y(1380.0)-875.0),3,"watcher",65,23,36000.0)
+	add_actor(Vector2(1065.0,terrain_y(1065.0)-875.0),3,"watcher",65,23,18000.0)
 	say("CHARLIE HAD SCHOOL | A INOCENCIA",5.0)
 	save_checkpoint()
 
@@ -696,8 +755,6 @@ func encounter_point(preferred: Vector2, radius: float=35.0) -> Vector2:
 	# Use the actual flight lane and the real screen bounds. In open air,
 	# meeting a machine is possible at any altitude, not just near the floor.
 	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size())
-	var reference: Rect2=view.intersection(Rect2(cam,PRESENTATION_REF))
-	if reference.size.x>radius*2.0+100.0 and reference.size.y>radius*2.0+80.0: view=reference
 	var low: Vector2=view.position+Vector2.ONE*(radius+30.0)
 	var high: Vector2=view.end-Vector2.ONE*(radius+30.0)
 	if high.x<low.x or high.y<low.y: return pos+Vector2(220,0)
@@ -832,7 +889,7 @@ func activate(i: int) -> void:
 func start_train() -> void:
 	if train_started: return
 	train_started=true
-	train_x=maxf(207800.0,pos.x+500.0)
+	train_x=maxf(109525.0,pos.x+500.0)
 	for j in range(5):
 		var q: Vector2=Vector2(train_x-float(j)*620.0,train_y(train_x))
 		var w: Dictionary=wall(Rect2(q+Vector2(-280,-75),Vector2(560,75)),2,false,false,"train_floor_%d"%j)
@@ -851,7 +908,7 @@ func train_y(x: float) -> float:
 func update_train(dt: float) -> void:
 	if not train_started: return
 	var old: float=train_x
-	train_x=minf(303100.0,train_x+train_speed*dt)
+	train_x=minf(157175.0,train_x+train_speed*dt)
 	var dx: float=train_x-old
 	for j in range(train_parts.size()):
 		var w: Dictionary=train_parts[j]
@@ -1361,7 +1418,7 @@ func update_power_grid(m: Dictionary) -> void:
 	elif not m.done and not m.on[1]:
 		m.done=true
 		flood_active=true
-		flood_origin=473650.0
+		flood_origin=242450.0
 		flood_depth=120.0
 		marks["power_door"].alive=false
 		say("Refrigeracao perdida. A rota tecnica foi liberada em emergencia.")
@@ -1420,7 +1477,7 @@ func start_route_operation(i: int) -> void:
 	if operations.has(key): return
 	var spec: Array=ROUTE_OPERATIONS[i]
 	var kind: String=str(spec[1])
-	if boss_won and float(spec[0])>607500.0:
+	if boss_won and float(spec[0])>309375.0:
 		operations[key]={"kind":kind,"origin":pos,"result":"abandoned","primary":"","clock":0.0}
 		return
 	var q: Vector2=encounter_point(pos+Vector2(350,0),45.0)
@@ -1657,7 +1714,7 @@ func mission_target(id: int) -> Vector2:
 				return Vector2(b.last)
 			return event_at(34)
 		7:
-			if boss_won: return point(669650.0) if not record_read else exit_marker()
+			if boss_won: return point(340450.0) if not record_read else exit_marker()
 			if boss_state.has("colossus"):
 				var b: Dictionary=boss_state["colossus"]
 				var e=get_actor(str(b.role))
@@ -2064,7 +2121,7 @@ func advance_stage(dt: float) -> void:
 	if act>0 and not completed_missions.has(act-1) and sector_warning!=act:
 		sector_warning=act
 		say("A operacao de "+str(NAMES[act-1])+" ainda esta aberta.",4.0)
-	if boss_won and pos.distance_to(point(669650.0))<200.0 and not record_read:
+	if boss_won and pos.distance_to(point(340450.0))<200.0 and not record_read:
 		record_read=true
 		complete_mission(7)
 		say("Charlie: Mas eu nem tinha nascido...",5.0)
@@ -2124,7 +2181,7 @@ func objective_target() -> Vector2:
 	return mission_target(next_mission())
 
 func exit_marker() -> Vector2:
-	return point(674200.0,-450.0)
+	return point(342725.0,-450.0)
 
 func boss_cue() -> Dictionary:
 	return {}
@@ -2176,7 +2233,7 @@ func restore_checkpoint() -> void:
 	train_parts.assign(s.train.duplicate(true))
 	train_x=s.train_x; train_started=s.train_started; train_speed=s.train_speed
 	alert_level=s.alert; factory_produced=s.produced; flood_active=s.flood; flood_height=s.height
-	flood_origin=float(s.get("flood_origin",473650.0)); flood_depth=float(s.get("flood_depth",0.0))
+	flood_origin=float(s.get("flood_origin",242450.0)); flood_depth=float(s.get("flood_depth",0.0))
 	boss_won=s.won; record_read=s.record; act=s.act; max_act=s.max_act; actor_counter=s.counter
 	watch_phase=int(s.get("watch_phase",0)); factory_clock=float(s.get("factory_clock",0.0))
 	marks.clear()
@@ -2188,6 +2245,8 @@ func restore_checkpoint() -> void:
 	walls.clear()
 	enemies.clear()
 	stream(chunk_index(pos.x))
+	flight_camera.reset()
+	update_camera(0.0)
 
 func draw_environment_backdrop(visible: Rect2) -> void:
 	var left: float=maxf(0.0,visible.position.x)
@@ -2360,7 +2419,7 @@ func _draw() -> void:
 			draw_arc(access,90.0,0,TAU,40,Color("8bc8a6"),5)
 			draw_string(ThemeDB.fallback_font,access+Vector2(-100,-105),"SAIDA TECNICA",HORIZONTAL_ALIGNMENT_LEFT,-1,22,Color("b5d8c3"))
 	if act==7 and boss_won:
-		var terminal: Vector2=point(669650.0)
+		var terminal: Vector2=point(340450.0)
 		if render_world_bounds().grow(200).has_point(terminal):
 			draw_rect(Rect2(terminal-Vector2(150,110),Vector2(300,220)),Color("223641"))
 			draw_rect(Rect2(terminal-Vector2(135,95),Vector2(270,190)),Color("8db5ad"),false,5)
