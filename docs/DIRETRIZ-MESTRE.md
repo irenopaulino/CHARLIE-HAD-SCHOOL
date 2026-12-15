@@ -12,13 +12,25 @@ Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição
 
 Não é casual de transporte e encaixe, nem tutorial permanente. A campanha não é organizada por habilidades, quotas de uso, contrafactuais de omissão obrigatória, fases exclusivas de poderes ou matrizes de demonstração. Nenhuma situação existe apenas para justificar um comando. Especialistas e combinações são aceitáveis quando surgem de conflitos, propriedades físicas e objetivos que fazem sentido no mundo, não para cumprir uma lista.
 
+## Estrutura oficial da campanha — decisão do diretor (15/12/2026)
+
+| Fase | Cenário |
+| --- | --- |
+| 01 | Cidade |
+| 02 | Floresta |
+| 03 | Dentro da água |
+| 04 | Bunker subaquático inimigo |
+| 05 | Planeta de origem |
+
+Esta ordem substitui a divisão anterior de ambientes da Fase 01. São cinco fases distintas, não cinco setores da primeira fase. A Fase 01 deve permanecer na cidade durante toda a sua progressão; o level design, cenários, obstáculos e encontros devem ser urbanos. Não antecipar floresta, travessia subaquática, bunker subaquático inimigo ou planeta de origem na Fase 01. Preservar a identidade beat 'em up side-scrolling com puzzles ambientais em todas as fases. Não introduzir investigação, rastreamento ou perseguição de pistas. Os detalhes de cada fase, chefes e transições ainda não definidos pelo diretor devem ser tratados como propostas, não decisões aprovadas.
+
 ## 3. Sistemas existentes
 Preservar os poderes, controles, física, colisões, velocidades, modos de dash, destruição, game feel aprovado, câmera e configurações mobile/desktop vigentes. Dash sequencial mantém ON/OFF e modo original, sem mira automática ou pausa global; paredes não acionam latch. Não inventar novos poderes ou botões, mana, estamina, cooldown artificial, árvore de atributos ou nerfs globais. Não substituir sistemas estáveis por experimentos. Correções pontuais são permitidas quando necessárias para entregar uma experiência funcional, sem alterar decisões aprovadas unilateralmente.
 
 ## 4. Produção de gameplay
 Partir sempre da experiência: o que acontece, por que acontece, qual objetivo faz sentido, que decisão o jogador pode tomar, como o ambiente reage e o que vem depois. Escolher os sistemas existentes somente depois de definir o acontecimento.
 
-Construir fases reais, integradas e completas: ação, perseguição, confrontos, emboscadas, destruição, exploração, descobertas, perigos, fugas, mudanças ambientais, puzzles e clímax. Variar propósito, composição, geografia, ritmo, escala, consequência e intenção dos inimigos. Arenas finitas são válidas quando justificadas; não tornar toda porta uma recompensa por exterminar ondas. Inimigos defendem, perseguem, interceptam, protegem, recuam ou operam instalações. Chefes exigem leitura, adaptação e decisões interessantes, não quatro fechaduras de poderes nem HP inflado.
+Construir fases reais, integradas e completas: ação, confrontos, emboscadas, destruição, exploração, descobertas, perigos, fugas, mudanças ambientais, puzzles e clímax. Variar propósito, composição, geografia, ritmo, escala, consequência e intenção dos inimigos. Arenas finitas são válidas quando justificadas; não tornar toda porta uma recompensa por exterminar ondas. Inimigos defendem, perseguem, interceptam, protegem, recuam ou operam instalações. Chefes exigem leitura, adaptação e decisões interessantes, não quatro fechaduras de poderes nem HP inflado.
 
 Puzzles são problemas reais de lógica, dedução, física, matemática intuitiva, espaço ou decisões narrativas. Fornecer pistas justas, regras coerentes, consequências visíveis e recuperação. Pegar, levar e encaixar não constitui puzzle por si só. Após descobrir a solução, execução breve ou divertida.
 
@@ -27,7 +39,7 @@ Alternar superioridade, tensão, ação intensa, descoberta, respiro intelectual
 Cenários têm função própria e destruição altera cobertura, rotas e oportunidades. Garantir leitura de ameaças, continuidade espacial e causal, impacto audiovisual proporcional, boa câmera, som e ergonomia mobile. Arte, áudio, animação e acabamento fazem parte do produto desde o início, não são prêmio por concluir uma etapa de mecânicas.
 
 ## 6. Prioridade de produção
-Finalizar a Fase 01 como aventura completa. Identificar o que é divertido e ampliar; retirar da rota obrigatória o que é repetitivo, vazio ou prescritivo. Criar situações novas em quantidade e diversidade suficientes para eliminar a monotonia. Integrar abertura, desenvolvimento, exploração, puzzles, clímax, chefe, consequência e conclusão. Entregar blocos jogáveis que evoluem a campanha, não bancos de experiências ou planos sem implementação. Não iniciar a fase seguinte antes do aceite da primeira.
+Finalizar a Fase 01 — Cidade — como uma fase urbana completa. Identificar o que é divertido e ampliar; retirar da rota obrigatória o que é repetitivo, vazio ou prescritivo. Criar situações novas em quantidade e diversidade suficientes para eliminar a monotonia. Integrar abertura, desenvolvimento, exploração, puzzles, clímax, chefe, consequência e conclusão. Entregar blocos jogáveis que evoluem a campanha, não bancos de experiências ou planos sem implementação. Não iniciar a fase seguinte antes do aceite da primeira.
 
 ## 7. Qualidade do produto
 Avaliar a fase pelo interesse em continuar, variedade percebida, decisões, prazer de ação, clareza, raciocínio, ritmo, impacto, coesão, controles, desempenho e acabamento. A aprovação do diretor depende de jogar a versão real. Nenhum número de commits, asserções verdes ou duração simulada substitui isso.
