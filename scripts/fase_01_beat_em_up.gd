@@ -323,7 +323,7 @@ func objective_text() -> String:
 	if act==4 and not puzzle_failed: return "DISTRIBUA A ENERGIA"
 	if act==6 and not encounter_started: return "ORDENE OS TRES REGISTROS"
 	if act==7: return "DERROTE O COLOSSO"
-	return "DERROTE TODOS OS INIMIGOS"
+	return ["DEFENDA SUA CASA","ROMPA O CERCO DA VIGILANCIA","LIBERE A PASSAGEM","ATRAVESSE A FERROVIA","CONTENHA A SEGURANCA","ABRA CAMINHO NAS PROFUNDEZAS","ESCAPE DO ARQUIVO","DERROTE O COLOSSO"][act]
 
 func objective_detail() -> String:
 	if encounter_started and not cleared: return "%s | INIMIGOS: %d"%[NAMES[act],active_enemies()]
@@ -331,9 +331,9 @@ func objective_detail() -> String:
 
 func objective_hint() -> String:
 	if cleared or finished: return ""
-	if act==2: return "ESQUERDA 3 | DIREITA 2 | O CONTRAPESO DEVE VENCER"
-	if act==4 and not puzzle_failed: return "FONTE 6 | MANTENHA REFRIGERACAO E ELEVADOR"
-	if act==6 and not encounter_started: return "A chegada vem antes da vigilancia; a transferencia vem primeiro."
+	if act==2: return "REMOVA DUAS CARGAS: O CONTRAPESO DE 2 DEVE VENCER"
+	if act==4 and not puzzle_failed: return "CORTE A PRODUCAO: 4 + 3 + 3 > 6. PRESERVE FRIO E ELEVADOR."
+	if act==6 and not encounter_started: return "A TRANSFERENCIA PRECEDE A CHEGADA. A VIGILANCIA VEM DEPOIS."
 	return ""
 
 # No arrow pointing kilometres away. Targets are local physical gates.
@@ -355,7 +355,7 @@ func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
 func draw_environment_backdrop(visible: Rect2) -> void:
 	environment.draw_back(self,parallax_art,visible,act)
 	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
-		parallax_art.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
+		environment.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
 	if act==2:
 		var center:=Vector2(room_center(2),695)
 		draw_line(center-Vector2(200,0),center+Vector2(200,0),Color("ac9d83"),7,true)

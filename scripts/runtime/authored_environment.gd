@@ -42,7 +42,8 @@ const DETAILS=[
 	[["lamp",0.18],["pipe_bank",0.48],["lamp",0.83]],
 	[["pipe_bank",0.21],["gantry",0.79]]
 ]
-const SCENERY=[preload("res://assets/phase01_atmosphere/casa.svg"),preload("res://assets/phase01_atmosphere/bairro.svg"),preload("res://assets/phase01_atmosphere/floresta.svg"),preload("res://assets/phase01_atmosphere/ferrovia.svg"),preload("res://assets/phase01_atmosphere/fabrica.svg"),preload("res://assets/phase01_atmosphere/profundezas.svg"),preload("res://assets/phase01_atmosphere/complexo.svg"),preload("res://assets/phase01_atmosphere/colosso.svg")]
+const SetDressing=preload("res://scripts/runtime/phase01_set_dressing.gd")
+var dressing=SetDressing.new()
 var bank=Modules.new()
 
 func projected_ground(screen: Vector2,origin: Vector2,scale: float,ground: float,layer: int) -> float:
@@ -132,50 +133,24 @@ func draw_back(game,art,visible: Rect2,sector: int) -> void:
 	var pts:=PackedVector2Array([Vector2.ZERO,Vector2(screen.x,0),screen,Vector2(0,screen.y)])
 	var cols:=PackedColorArray([SKY[sector],SKY[sector],HORIZON[sector],HORIZON[sector]])
 	game.draw_polygon(pts,cols)
-	# Unique composed backgrounds, not repeating geometric blocks. Exterior
-	# image follows both camera axes but remains below the open flight sky.
-	var tex: Texture2D=SCENERY[sector]
 	if sector<4:
-		var sky_top:=Color("1b263e")
-		var sky_low:=Color("8a7370") if sector in [0,1] else Color("526779")
-		game.draw_polygon(pts,PackedColorArray([sky_top,sky_top,sky_low,sky_low]))
-		for j in range(28):
+		game.draw_polygon(pts,PackedColorArray([Color("172438"),Color("172438"),Color("796e72"),Color("796e72")]))
+		for j in range(30):
 			var sx: float=fposmod(float(j*137+19)-origin.x*scale*0.035,screen.x)
-			var sy: float=fposmod(float(j*71+11)-origin.y*scale*0.04,maxf(1.0,screen.y*0.67))
+			var sy: float=fposmod(float(j*71+11)-origin.y*scale*0.04,maxf(1.0,screen.y*0.65))
 			game.draw_circle(Vector2(sx,sy),1.1 if j%5==0 else 0.65,Color(0.83,0.85,0.83,0.48))
-		var world_w: float=(right-left)*1.55
-		var world_h: float=world_w*0.5
-		var bottom: float=projected_ground(screen,origin,scale,ground,2)+40.0*scale
-		var center: float=projected_x(screen,origin,scale,anchor,anchor,2)
-		game.draw_texture_rect(tex,Rect2(Vector2(center-world_w*scale*0.5,bottom-world_h*scale),Vector2(world_w,world_h)*scale),false)
-		ground_band(game,screen,bottom,screen.y,Palette.ORGANIC.darkened(0.25))
+		dressing.exterior(game,self,screen,origin,scale,ground,left,right,sector)
 	else:
-		# A separate continuous composition for each interior, locked to the actual room.
 		game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
-		var wall:=Rect2(left,game.ceiling_at(sector),right-left,ground-game.ceiling_at(sector))
-		game.draw_texture_rect(tex,wall,false)
+		dressing.interior(game,visible,left,right,game.ceiling_at(sector),ground,sector)
 		game.draw_set_transform(Vector2.ZERO)
-	# Render independent depth planes in far-to-near order; objects are placed
-	# deliberately rather than interleaved randomly at different heights.
-	for layer in [3,4]:
-		var entries: Array=DISTANT[sector] if layer==2 else (NEAR[sector] if layer==3 else DETAILS[sector])
-		for item in entries:
+	# Independent close props, not a second layer of competing architecture.
+	if sector<4:
+		for item in DETAILS[sector]:
+			var id: String=str(item[0])
+			if id in ["fence","lamp","utility_pole"]: continue
 			var x: float=lerpf(left,right,float(item[1]))
-			var opacity: float=0.66 if layer==2 else (0.94 if layer==3 else 1.0)
-			if sector>=4: opacity=0.45 if layer==3 else 0.72
-			draw_sprite(game,art,screen,origin,scale,ground,anchor,x,str(item[0]),sector,layer,1.0,opacity,lights)
-	# Cable spans connect the actual poles on the two exterior sets.
-	if sector in [1,3]:
-		var a: float=projected_x(screen,origin,scale,lerpf(left,right,0.06 if sector==1 else 0.38),anchor,3 if sector==1 else 4)
-		var b: float=projected_x(screen,origin,scale,lerpf(left,right,0.95 if sector==1 else 0.78),anchor,3 if sector==1 else 4)
-		var base: float=projected_ground(screen,origin,scale,ground,3 if sector==1 else 4)
-		var height: float=bank.size_for("utility_pole",float(SIZES[3 if sector==1 else 4])).y*scale
-		for offset in [0.12,0.18]:
-			var points:=PackedVector2Array()
-			for j in range(21):
-				var u: float=float(j)/20.0
-				points.append(Vector2(lerpf(a,b,u),base-height*(1.0-float(offset))+sin(u*PI)*height*0.12))
-			game.draw_polyline(points,Color("252a30"),1.5,true)
+			draw_sprite(game,art,screen,origin,scale,ground,anchor,x,id,sector,4,1.0,0.96,lights)
 	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 
 func draw_front(game,art,sector: int) -> void:
@@ -199,6 +174,10 @@ func draw_front(game,art,sector: int) -> void:
 		for f in [0.09,0.89]:
 			draw_sprite(game,art,screen,origin,scale,game.FLOOR_Y+17.0,anchor,lerpf(left,right,float(f)),"rock",sector,5,0.48,0.85,lights)
 	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
+
+func draw_home(game,visible: Rect2,ground: float,left: float,right: float,height: float) -> void:
+	if Rect2(left,ground-height,right-left,height).intersects(visible):
+		dressing.room(game,left,right,ground,height)
 
 func draw_container(game,r: Rect2,sector: int,small: bool) -> void:
 	# Orthographic oblique view, constant depth/light direction, within
