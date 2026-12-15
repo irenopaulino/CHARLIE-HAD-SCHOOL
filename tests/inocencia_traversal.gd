@@ -5,43 +5,128 @@ const LIMIT: int=60*1200
 var detours: Array[Vector2]=[]
 var detour_mission: int=-2
 
-# Input-only navigation. Required mission outcomes remain mandatory.
+# Test-only local collision-aware route planner. It never moves the game
+# state directly. Unlike the old single-wall detour, routes account for
+# every streamed collider, including terrain, crates and moving machinery.
+const GRID: float=48.0
+var route_goal:=Vector2.INF
+var plan_cooldown: int=0
+var no_route: bool=false
+
+func line_clear(game,a: Vector2,b: Vector2,margin: float=0.0) -> bool:
+	var d: Vector2=b-a
+	if d.length()<0.01: return true
+	var length: float=d.length()
+	var direction: Vector2=d/length
+	var broad:=Rect2(a.min(b),(a-b).abs()).grow(game.PLAYER_R+margin+2.0)
+	for w in game.walls:
+		if not w.alive or w.flying: continue
+		var r: Rect2=w.rect
+		if not broad.intersects(r): continue
+		var hit: float=game.ray_rect(a,direction,r.grow(game.PLAYER_R-0.5+margin),length)
+		if hit>=0.0: return false
+	return true
+
+func grid_id(p: Vector2) -> Vector2i:
+	return Vector2i(roundi(p.x/GRID),roundi(p.y/GRID))
+
+func world_point(id: Vector2i) -> Vector2:
+	return Vector2(id)*GRID
+
+func nearest_free(grid: AStarGrid2D,at: Vector2,game,from_player: bool) -> Vector2i:
+	var center: Vector2i=grid_id(at)
+	var best:=Vector2i(-1,-1)
+	var cost: float=INF
+	for radius in range(0,7):
+		for y in range(-radius,radius+1):
+			for x in range(-radius,radius+1):
+				if maxi(absi(x),absi(y))!=radius: continue
+				var id: Vector2i=center+Vector2i(x,y)
+				if not grid.region.has_point(id) or grid.is_point_solid(id): continue
+				var p: Vector2=world_point(id)
+				if from_player and not line_clear(game,at,p): continue
+				var d: float=p.distance_squared_to(at)
+				if d<cost:
+					best=id
+					cost=d
+		if best.x>=0: return best
+	return best
+
+func plan_route(game,target: Vector2) -> void:
+	detours.clear()
+	no_route=false
+	route_goal=target
+	plan_cooldown=18
+	var a: Vector2=game.pos
+	var lo: Vector2=(a.min(target)-Vector2(580,1800)).max(Vector2.ONE*GRID)
+	var hi: Vector2=(a.max(target)+Vector2(580,1800)).min(game.world_size-Vector2.ONE*GRID)
+	var first:=Vector2i(floori(lo.x/GRID),floori(lo.y/GRID))
+	var last:=Vector2i(ceili(hi.x/GRID),ceili(hi.y/GRID))
+	var area:=Rect2i(first,last-first+Vector2i.ONE)
+	if area.size.x<2 or area.size.y<2 or area.size.x*area.size.y>40000:
+		no_route=true
+		return
+	var grid:=AStarGrid2D.new()
+	grid.region=area
+	grid.cell_size=Vector2.ONE*GRID
+	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	var bounds:=Rect2(Vector2(first)*GRID,Vector2(area.size)*GRID)
+	for w in game.walls:
+		if not w.alive or w.flying: continue
+		var r: Rect2=w.rect.grow(game.PLAYER_R+7.0)
+		if not r.intersects(bounds): continue
+		var low:=Vector2i(ceili(r.position.x/GRID),ceili(r.position.y/GRID))
+		var high:=Vector2i(floori(r.end.x/GRID),floori(r.end.y/GRID))
+		if high.x<low.x or high.y<low.y: continue
+		var blocked: Rect2i=Rect2i(low,high-low+Vector2i.ONE).intersection(area)
+		if blocked.has_area(): grid.fill_solid_region(blocked,true)
+	var begin: Vector2i=nearest_free(grid,a,game,true)
+	var goal: Vector2i=nearest_free(grid,target,game,false)
+	if begin.x<0 or goal.x<0:
+		no_route=true
+		return
+	var path: Array[Vector2i]=grid.get_id_path(begin,goal,true)
+	if path.size()<2:
+		no_route=true
+		return
+	# Simplify only by verified line of sight. Keep room around corners.
+	var current: Vector2=a
+	var cursor: int=0
+	while cursor<path.size():
+		var next: int=cursor
+		for j in range(cursor,mini(path.size(),cursor+28)):
+			if line_clear(game,current,world_point(path[j]),2.0): next=j
+			else: break
+		var q: Vector2=world_point(path[next])
+		if current.distance_to(q)>10.0: detours.append(q)
+		current=q
+		cursor=next+1
+	if line_clear(game,current,target,2.0): detours.append(target)
+	if detours.is_empty(): no_route=true
+
 func travel_target(game,target: Vector2,id: int) -> Vector2:
+	plan_cooldown=maxi(0,plan_cooldown-1)
 	if detour_mission!=id:
 		detour_mission=id
 		detours.clear()
-	while not detours.is_empty() and game.pos.distance_to(detours[0])<32.0:
+		route_goal=Vector2.INF
+		plan_cooldown=0
+	while not detours.is_empty() and game.pos.distance_to(detours[0])<24.0:
 		detours.pop_front()
+	if line_clear(game,game.pos,target,2.0):
+		detours.clear()
+		no_route=false
+		return target
+	if not detours.is_empty():
+		if route_goal.distance_to(target)>850.0 or not line_clear(game,game.pos,detours[0]):
+			detours.clear()
+			plan_cooldown=0
+		else:
+			return detours[0]
+	if plan_cooldown==0: plan_route(game,target)
 	if not detours.is_empty(): return detours[0]
-	var delta: Vector2=target-game.pos
-	if absf(delta.x)<100.0: return target
-	var direction: float=signf(delta.x)
-	var ahead: float=minf(absf(delta.x),950.0)
-	var nearest: float=INF
-	var obstacle:=Rect2()
-	for w in game.walls:
-		if not w.alive or w.flying: continue
-		var r: Rect2=w.rect.grow(game.PLAYER_R+24.0)
-		var face: float=r.position.x if direction>0.0 else r.end.x
-		var d: float=(face-game.pos.x)*direction
-		if d< -40.0 or d>ahead or d>=nearest: continue
-		var y: float=game.pos.y+delta.y*clampf(d/absf(delta.x),0.0,1.0)
-		if y<r.position.y or y>r.end.y: continue
-		if r.size.y>1800.0: continue
-		nearest=d
-		obstacle=r
-	if not obstacle.has_area(): return target
-	var side_x: float=obstacle.position.x-35.0 if direction>0.0 else obstacle.end.x+35.0
-	var exit_x: float=obstacle.end.x+55.0 if direction>0.0 else obstacle.position.x-55.0
-	var above: float=obstacle.position.y-45.0
-	var below: float=obstacle.end.y+45.0
-	var ceiling: float=maxf(game.ceiling_y(side_x),game.ceiling_y(exit_x))+game.PLAYER_R+35.0
-	var floor: float=minf(game.solid_ground_at(side_x),game.solid_ground_at(exit_x))-game.PLAYER_R-35.0
-	var y: float=above
-	if above<ceiling or (below<floor and absf(below-game.pos.y)<absf(above-game.pos.y)): y=below
-	if y<ceiling or y>floor: return target
-	detours.assign([Vector2(side_x,game.pos.y),Vector2(side_x,y),Vector2(exit_x,y)])
-	return detours[0]
+	return target
 
 func pilot(game) -> Dictionary:
 	var id: int=game.next_mission()
@@ -53,8 +138,8 @@ func pilot(game) -> Dictionary:
 		result.precision=true
 		return result
 	if absf(game.pos.x-target.x)>2400.0:
-		var step: float=signf(target.x-game.pos.x)*950.0
-		result.target=travel_target(game,game.point(clampf(game.pos.x+step,100.0,game.exit_marker().x)),id)
+		var step: float=signf(target.x-game.pos.x)*1250.0
+		result.target=game.point(clampf(game.pos.x+step,100.0,game.exit_marker().x))
 		return result
 	if id==1 and game.mechanisms.has("signal"):
 		var m: Dictionary=game.mechanisms["signal"]
@@ -118,6 +203,8 @@ func run() -> void:
 	var stuck: int=0
 	var last_count: int=-1
 	var left_house: bool=false
+	var progress_anchor: Vector2=game.pos
+	var progress_ticks: int=0
 	for tick in range(LIMIT):
 		if game.finished: break
 		zones[game.act]=true
@@ -130,8 +217,11 @@ func run() -> void:
 		else:
 			var plan: Dictionary=pilot(game)
 			var target: Vector2=plan.target
+			if not plan.precision and not plan.fight and not plan.hold:
+				target=travel_target(game,target,game.next_mission())
 			var delta: Vector2=target-game.pos
-			var direction: Vector2=(delta/(35.0 if plan.precision else 130.0)).limit_length(1.0)
+			var divisor: float=35.0 if plan.precision else (65.0 if not detours.is_empty() else 130.0)
+			var direction: Vector2=(delta/divisor).limit_length(1.0)
 			var aiming: Vector2=Vector2(plan.aim)-game.laser_eye()
 			if plan.fight:
 				var radial: Vector2=delta.normalized()
@@ -141,19 +231,30 @@ func run() -> void:
 				drive(game,Vector2.ZERO,aiming,false,bool(plan.fire))
 				stuck=0
 			else:
-				if stuck>75 and not plan.precision:
+				if stuck>75 and no_route and detours.is_empty() and not plan.precision:
 					var up:=Vector2(0,-1 if (stuck/100)%2==0 else 1)
 					direction=(direction*0.3+up).normalized()
-				drive(game,direction,aiming,delta.length()>350.0 and not plan.fire and detours.is_empty() and not plan.precision,bool(plan.fire) or (stuck>75 and not plan.precision))
+				drive(game,direction,aiming,delta.length()>350.0 and not plan.fire and detours.is_empty() and not plan.precision and not no_route,bool(plan.fire) or (stuck>75 and no_route and not plan.precision))
 		game._physics_process(DT)
 		if game.pos.distance_to(last)<0.5: stuck+=1
 		else: stuck=0
 		last=game.pos
+		progress_ticks+=1
+		if progress_ticks>=120:
+			if game.pos.distance_to(progress_anchor)<18.0 and not game.home_exit_pending():
+				detours.clear()
+				plan_cooldown=0
+			progress_anchor=game.pos
+			progress_ticks=0
 		if not left_house and game.pos.x>game.HOME_RIGHT+50.0:
 			left_house=true
 			print("INOCENCIA home exit cleared: ",game.pos," t=",float(tick)/60.0)
 		if tick%3600==0:
 			print("INOCENCIA navigation: pos=",game.pos," next=",game.next_mission()," objective=",game.objective_target()," detours=",detours)
+			if stuck>75:
+				for wall in game.walls:
+					if wall.alive and wall.rect.grow(game.PLAYER_R+90.0).has_point(game.pos):
+						print("INOCENCIA nearby collider: ",wall.get("uid","")," ",wall.rect," fixed=",wall.fixed)
 		if tick%120==0: await process_frame
 	print("INOCENCIA result: sectors=",zones.size()," operations=",game.completed_missions.size()," finished=",game.finished," x=",game.pos.x," deaths=",game.deaths," seconds=",game.level_seconds)
 	if not game.finished or zones.size()!=8 or game.completed_missions.size()!=8:

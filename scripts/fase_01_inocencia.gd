@@ -398,7 +398,12 @@ func field_key(i: int) -> String:
 	return "field_%d"%i
 
 func field_origin(i: int) -> Vector2:
-	return point(float(FIELD_SITES[i][0]),-140.0)
+	var x: float=float(FIELD_SITES[i][0])
+	# Railway auxiliary switchgear is in an overhead maintenance bay.
+	# Its optional circuit must not obstruct the main aerial travel lane.
+	if zone(x)==3 and str(FIELD_SITES[i][1])=="circuit":
+		return point(x,-860.0)
+	return point(x,-140.0)
 
 func new_field(i: int,p: Vector2) -> Dictionary:
 	return {"index":i,"kind":str(FIELD_SITES[i][1]),"origin":p,"result":"unvisited","roles":[],"dead":[],"clock":0.0,"observations":[false,false],"entry":0,"last":p,"run":0.0,"ram_hit":false}
@@ -2434,6 +2439,12 @@ func draw_field_sites(visible: Rect2) -> void:
 				draw_line(p+Vector2(0,-390),q,hue,8)
 				draw_string(ThemeDB.fallback_font,q+Vector2(-75,-65),["DEFESA","ACESSO","FRIO"][j]+" "+str(op.costs[j]),HORIZONTAL_ALIGNMENT_LEFT,-1,20,hue)
 			draw_string(ThemeDB.fallback_font,p+Vector2(-80,-420),"FONTE "+str(op.supply),HORIZONTAL_ALIGNMENT_LEFT,-1,25,tint)
+			if marks.has(key+"_emergency"):
+				var emergency: Rect2=marks[key+"_emergency"].rect
+				if marks[key+"_emergency"].alive:
+					draw_string(ThemeDB.fallback_font,emergency.position+Vector2(-30,-12),"EMERGENCIA",HORIZONTAL_ALIGNMENT_LEFT,-1,18,GOLD)
+			if zone(p.x)==3:
+				draw_string(ThemeDB.fallback_font,p+Vector2(-180,-455),"MANUTENCAO | DESVIO AUXILIAR",HORIZONTAL_ALIGNMENT_LEFT,-1,20,tint)
 		elif op.kind=="trace":
 			for j in range(2):
 				var q: Vector2=field_trace_point(op,j)

@@ -31,7 +31,7 @@ jobs:
         run: |
           set -o pipefail
           failures=0
-          for test in parallax_art_smoke inocencia_home_exit inocencia_integration inocencia_presence inocencia_field_content; do
+          for test in parallax_art_smoke inocencia_home_exit inocencia_rail_clearance inocencia_integration inocencia_presence inocencia_field_content; do
             echo "::group::$test"
             if ! timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"; then failures=1; fi
             if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then failures=1; fi
@@ -47,7 +47,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p qa-captures
-          timeout 180 xvfb-run -a -s '-screen 0 1280x800x24' Godot_v4.5-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tests/inocencia_visual_qa.gd 2>&1 | tee visual_qa.log
+          timeout 180 xvfb-run -a -s '-screen 0 1280x800x24' Godot_v4.5-stable_linux.x86_64 --path . --audio-driver Dummy --rendering-method gl_compatibility --script res://tests/inocencia_visual_qa.gd 2>&1 | tee visual_qa.log
           if grep -E 'ERROR:|Parse Error:|FAIL:' visual_qa.log; then exit 1; fi
 
       - name: Store internal visual evidence
