@@ -33,10 +33,19 @@ Esta ordem substitui a divisão anterior de ambientes da Fase 01. São cinco fas
 ## 3. Sistemas existentes
 Preservar os poderes, controles, física, colisões, velocidades, modos de dash, destruição, game feel aprovado, câmera e configurações mobile/desktop vigentes. Dash sequencial mantém ON/OFF e modo original, sem mira automática ou pausa global; paredes não acionam latch. Não inventar novos poderes ou botões, mana, estamina, cooldown artificial, árvore de atributos ou nerfs globais. Não substituir sistemas estáveis por experimentos. Correções pontuais são permitidas quando necessárias para entregar uma experiência funcional, sem alterar decisões aprovadas unilateralmente.
 
+## Core loop obrigatório — salas e arenas
+
+A campanha é uma sequência de salas conectadas em side-scrolling. O jogador entra em uma sala, as passagens são fechadas, cumpre as condições locais e a saída abre para avançar. Existem três tipos oficiais:
+- Combate: derrotar todos os inimigos da sala, incluindo reforços programados, para liberar a saída.
+- Puzzle: resolver o puzzle ambiental para liberar a saída; não exige combate.
+- Mista: resolver o puzzle e derrotar todos os inimigos; a saída permanece fechada enquanto qualquer condição estiver pendente.
+
+O chefe é uma arena de combate. O voo e a destruição não permitem contornar a condição de saída por cima ou por baixo. Variar geografia, composição dos robôs, obstáculos e puzzles sem abandonar este ciclo. Não impor sequência fixa entre puzzle e combate numa sala mista, salvo necessidade específica do design. Não exigir rastreamento ou busca de pistas para abrir salas.
+
 ## 4. Produção de gameplay
 Partir sempre da experiência: o que acontece, por que acontece, qual objetivo faz sentido, que decisão o jogador pode tomar, como o ambiente reage e o que vem depois. Escolher os sistemas existentes somente depois de definir o acontecimento.
 
-Construir fases reais, integradas e completas: ação, confrontos, emboscadas, destruição, exploração, descobertas, perigos, fugas, mudanças ambientais, puzzles e clímax. Variar propósito, composição, geografia, ritmo, escala, consequência e intenção dos inimigos. Arenas finitas são válidas quando justificadas; não tornar toda porta uma recompensa por exterminar ondas. Inimigos defendem, perseguem, interceptam, protegem, recuam ou operam instalações. Chefes exigem leitura, adaptação e decisões interessantes, não quatro fechaduras de poderes nem HP inflado.
+Construir fases reais, integradas e completas: ação, confrontos, emboscadas, destruição, exploração, descobertas, perigos, fugas, mudanças ambientais, puzzles e clímax. Variar propósito, composição, geografia, ritmo, escala, consequência e intenção dos inimigos. O fechamento das salas e a liberação da saída obedecem ao core loop obrigatório acima. A variedade vem do conteúdo e da combinação de combate e puzzles, não de abandonar o ciclo. Inimigos defendem, perseguem, interceptam, protegem, recuam ou operam instalações. Chefes exigem leitura, adaptação e decisões interessantes, não quatro fechaduras de poderes nem HP inflado.
 
 Puzzles são problemas reais de lógica, dedução, física, matemática intuitiva, espaço ou decisões narrativas. Fornecer pistas justas, regras coerentes, consequências visíveis e recuperação. Pegar, levar e encaixar não constitui puzzle por si só. Após descobrir a solução, execução breve ou divertida.
 
