@@ -1737,9 +1737,7 @@ func update_weapons(dt: float) -> void:
 	if lightning:
 		var hand: Vector2=electric_hand()
 		update_electric(hand,dt)
-		if arcs.size()>1 and time>=next_arc_pressure:
-			laser_pressure_emit(hand,(Vector2(arcs[1])-hand).normalized(),true)
-			next_arc_pressure=time+0.12
+		# Continuous discharge: no expanding pressure rings at the hand.
 	else: electric_clear_target()
 
 func electric_set_direction(direction: Vector2) -> void:
@@ -1869,10 +1867,7 @@ func update_electric(origin: Vector2, dt: float) -> void:
 		electric_apply(e,lightning_dps*dt*pow(ELECTRIC_FALLOFF,index),dt)
 	if electric_chain.is_empty():
 		arcs.append(electric_empty_tip(origin,direction))
-	elif time >= next_electric_fx:
-		for index in range(1,arcs.size()):
-			burst(arcs[index],Vector2.ZERO,BLUE,2)
-		next_electric_fx = time+0.085
+	# Contact sparks are local to the electrical channel, not persistent debris.
 	if not electric_was_active or time-last_zap>0.14:
 		var pitch: float = randf_range(0.85,1.2)
 		sound(zap_sound,-18.0 if electric_chain.is_empty() else -15.0,pitch)
@@ -2268,26 +2263,24 @@ func draw_arc_lightning(a: Vector2, b: Vector2, index: int) -> void:
 	var direction: Vector2 = (b-a)/length
 	var normal: Vector2 = direction.orthogonal()
 	var points := PackedVector2Array([a])
-	var count: int = clampi(ceili(length/36.0),4,12)
-	var amplitude: float = minf(13.0,length*0.12)
+	var count: int = clampi(ceili(length/24.0),4,18)
+	var amplitude: float = minf(12.0,length*0.10)
+	var pulse: float = floorf(time*24.0)
 	for j in range(1,count):
 		var t: float = float(j)/count
-		points.append(a.lerp(b,t)+normal*sin(time*92.0+j*7.0+index)*amplitude*sin(t*PI))
+		var jitter: float = sin(float(j)*7.91+pulse*2.31+float(index)*3.7)
+		points.append(a.lerp(b,t)+normal*jitter*amplitude*sin(t*PI))
 	points.append(b)
 	var strength: float = pow(ELECTRIC_FALLOFF,index)
-	for j in range(points.size()-1):
-		var taper: float=1.0
-		if electric_chain.is_empty(): taper=maxf(0.05,1.0-pow(float(j+1)/float(points.size()-1),3.0))
-		draw_line(points[j],points[j+1],Color(0.2,0.55,1.0,0.22*taper),maxf(0.5,(5.0+3.0*strength)*taper),true)
-		draw_line(points[j],points[j+1],Color(0.52,0.87,1.0,taper),maxf(0.4,(2.0+strength)*taper),true)
-		draw_line(points[j],points[j+1],Color(1,1,1,taper),maxf(0.3,0.9*taper),true)
-	# Short sparks only on actual contacts; no decorative branches pretending to hit.
+	draw_polyline(points,Color(0.18,0.47,0.98,0.28),6.0+2.0*strength,true)
+	draw_polyline(points,Color(0.38,0.78,1.0,0.96),2.5+strength,true)
+	draw_polyline(points,Color(0.94,0.99,1.0,1.0),1.15,true)
 	if not electric_chain.is_empty() and index < electric_chain.size():
 		var target = electric_chain[index]
-		var r: float = minf(target.radius,24.0)
+		var r: float = minf(target.radius,18.0)
 		for k in range(2):
-			var d: Vector2 = Vector2.from_angle(time*26.0+index*1.7+k*PI)
-			draw_line(b+d*r*0.5,b+d*r,Color(0.62,0.90,1.0,0.8),1.5,true)
+			var d: Vector2 = Vector2.from_angle(pulse*0.87+float(index)*1.7+float(k)*PI)
+			draw_line(b+d*r*0.25,b+d*r*0.72,Color(0.62,0.90,1.0,0.8),1.2,true)
 
 func visual_flight_side() -> float:
 	if not boost and absf(hover_input.x)>0.12: return signf(hover_input.x)
