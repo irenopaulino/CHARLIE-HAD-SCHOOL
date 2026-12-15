@@ -88,10 +88,10 @@ func back(g,visible: Rect2) -> void:
 		elif sector in [2,3,5,6,7]:
 			facade(g,x+4,floor-16,177,h*0.82,k,2)
 			var sign_text: String={2:"ENERGIA",3:"TERMINAL",5:"OBRAS",6:"GARAGEM",7:"ACESSO"}.get(sector,"")
-			if posmod(k,3)==0: sign(g,Vector2(x+28,floor-66),sign_text,124.0)
+			if posmod(k,3)==0: draw_sign(g,Vector2(x+28,floor-66),sign_text,124.0)
 		else:
 			facade(g,x+4,floor-16,177,h+70,k,2)
-			if posmod(k,3)==0: sign(g,Vector2(x+22,floor-65),"COMERCIO" if sector==4 else "CENTRO",124.0)
+			if posmod(k,3)==0: draw_sign(g,Vector2(x+22,floor-65),"COMERCIO" if sector==4 else "CENTRO",124.0)
 		if posmod(k,2)==0:
 			dress.lamp(g,x+177,floor-13,108.0)
 		g.draw_rect(Rect2(x,floor-16,190,12),Color("6d6b64"))
@@ -101,7 +101,7 @@ func back(g,visible: Rect2) -> void:
 	g.draw_rect(Rect2(visible.position.x,floor-3,visible.size.x,3),Color("242d35"))
 	g.draw_set_transform(g.sd_draw_offset(),0.0,Vector2.ONE*scale)
 
-func sign(g,p: Vector2,label: String,w: float) -> void:
+func draw_sign(g,p: Vector2,label: String,w: float) -> void:
 	box(g,Rect2(p,Vector2(w,17)),Color("33434b"),1.0)
 	g.draw_string(ThemeDB.fallback_font,p+Vector2(6,12),label,HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("d4c7a8"))
 
