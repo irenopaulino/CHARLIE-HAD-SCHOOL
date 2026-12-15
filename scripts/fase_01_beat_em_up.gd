@@ -13,6 +13,8 @@ const Camera=preload("res://scripts/runtime/flight_camera.gd")
 const Art=preload("res://scripts/runtime/parallax_art.gd")
 var flight_camera=Camera.new()
 var parallax_art=Art.new()
+const AuthoredEnvironment=preload("res://scripts/runtime/authored_environment.gd")
+var environment=AuthoredEnvironment.new()
 var rig_height: float=44.0
 var product_ready: bool=false
 var act: int=0
@@ -344,11 +346,11 @@ func map_region() -> Rect2: return Rect2(room_left(act),ceiling_at(act),room_rig
 func exit_marker() -> Vector2: return Vector2(LENGTH-100,765)
 
 func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
-	parallax_art.draw_wall(self,w,visible,zone(w.rect.get_center().x))
+	environment.draw_surface(self,parallax_art,w,visible,zone(w.rect.get_center().x))
 	return true
 
 func draw_environment_backdrop(visible: Rect2) -> void:
-	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),FLOOR_Y)
+	environment.draw_back(self,parallax_art,visible,act)
 	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
 		parallax_art.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
 	if act==2:
@@ -364,7 +366,13 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 			draw_line(source,q,Color("89c8a2") if alive_prop("circuit_%d"%j) else Color("664b4b"),3,true)
 
 func draw_environment_foreground() -> void:
-	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),FLOOR_Y)
+	environment.draw_front(self,parallax_art,act)
+
+func draw_enemy(e) -> void:
+	if e.role=="colossus" or e.role in ["armored","kinetic","magnetic","ram_guard"]:
+		super.draw_enemy(e)
+	else:
+		environment.draw_robot(self,e)
 
 func _draw() -> void:
 	super._draw()

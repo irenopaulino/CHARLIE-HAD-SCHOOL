@@ -2,6 +2,7 @@ extends SceneTree
 const Art=preload("res://scripts/runtime/parallax_art.gd")
 const Modular=preload("res://scripts/runtime/modular_environment.gd")
 const Modules=preload("res://scripts/runtime/environment_modules.gd")
+const Authored=preload("res://scripts/runtime/authored_environment.gd")
 func _initialize() -> void:
 	var art=Art.new()
 	var m=Modular.new()
@@ -31,6 +32,17 @@ func _initialize() -> void:
 							var shifted: Rect2=m.module_rect(screen,origin+Vector2(0,80),zoom,20000.0,sector,layer,cell)
 							assert(is_equal_approx(r.size.y,shifted.size.y))
 						checks+=1
+	var layout=Authored.new()
+	var view:=Vector2(1152,648)
+	var origin:=Vector2(1500,630)
+	for layer in range(6):
+		var x: float=layout.projected_x(view,origin,2.4,1700,1800,layer)
+		var moved: float=layout.projected_x(view,origin+Vector2(20,0),2.4,1700,1800,layer)
+		assert(absf(x-moved-48.0*float(Authored.X[layer]))<0.02)
+		var y: float=layout.projected_ground(view,origin,2.4,880,layer)
+		var moved_y: float=layout.projected_ground(view,origin+Vector2(0,20),2.4,880,layer)
+		assert(absf(y-moved_y-48.0*float(Authored.Y[layer]))<0.02)
+	assert(absf(layout.projected_ground(view,origin,2.4,880,5)-600.0)<0.02)
 	var bounds: Array=[0,22500,56250,106875,157500,208125,258750,309375,343125]
 	var blend: Vector3=art.sector_mix(22500,bounds)
 	assert(int(blend.x)==0 and int(blend.y)==1 and absf(blend.z-0.5)<0.001)
