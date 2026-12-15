@@ -1,4 +1,4 @@
-# CHARLIE HAD SCHOOL
+# CHARLIE KILLING ROBOTS
 
 Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição física, exploração e puzzles de raciocínio.
 
