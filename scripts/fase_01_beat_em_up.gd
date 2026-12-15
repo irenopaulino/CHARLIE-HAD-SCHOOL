@@ -506,7 +506,7 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 			var h: float=water_levels[j]*(r.size.y-12)
 			draw_rect(Rect2(r.position.x+6,r.end.y-6-h,r.size.x-12,h),Color("426978"))
 			draw_line(Vector2(r.position.x+6,r.end.y-6-h),Vector2(r.end.x-6,r.end.y-6-h),Color("8cb2b7"),2)
-			city.sign(self,p+Vector2(0,-24),"TANQUE "+str(j+1),135)
+			city.draw_sign(self,p+Vector2(0,-24),"TANQUE "+str(j+1),135)
 	if act in [2,5,7]:
 		for j in range(switch_count(act)-1):
 			var a: Vector2=puzzle_point(act,j)-Vector2(0,34)
@@ -538,14 +538,14 @@ func _draw() -> void:
 			var q: Vector2=puzzle_point(act,j)
 			var lit: bool=switch_lit(switch_id(act,j))
 			var hue: Color=Color("a9d7a0") if lit else Color("d16d58")
-			city.sign(self,q+Vector2(-54,-73),str(labels[j]),108)
+			city.draw_sign(self,q+Vector2(-54,-73),str(labels[j]),108)
 			draw_arc(q,14.0,0,TAU,20,hue,1.5)
 			draw_string(ThemeDB.fallback_font,q+Vector2(-18,27),"ON" if lit else "OFF",HORIZONTAL_ALIGNMENT_LEFT,-1,12,hue)
 	if act==2:
-		city.sign(self,Vector2(room_center(2)-66,510),"REDE %d / 7 kW"%grid_load(),132)
+		city.draw_sign(self,Vector2(room_center(2)-66,510),"REDE %d / 7 kW"%grid_load(),132)
 	elif act==3:
 		var p: Vector2=scale_plate().get_center()
-		city.sign(self,p+Vector2(-85,-155),"PESO %.1f / 4 t"%scale_load(),170)
+		city.draw_sign(self,p+Vector2(-85,-155),"PESO %.1f / 4 t"%scale_load(),170)
 		draw_line(p-Vector2(330,7),p+Vector2(330,-7),Color("a9d7a0") if puzzle_solved else Color("d16d58"),3)
 	for hazard in traversal_hazards():
 		draw_rect(hazard,Color("31505d"))
