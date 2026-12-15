@@ -27,6 +27,9 @@ func _initialize() -> void:
 						assert(r.size.x>0 and r.size.y>0)
 						assert(absf((r.position.x-moved.position.x)-10.0*zoom*float(Modular.X[layer]))<0.03)
 						assert(r.end.y>0 and r.position.y<screen.y)
+						if layer>0 and layer<5:
+							var shifted: Rect2=m.module_rect(screen,origin+Vector2(0,80),zoom,20000.0,sector,layer,cell)
+							assert(is_equal_approx(r.size.y,shifted.size.y))
 						checks+=1
 	var bounds: Array=[0,22500,56250,106875,157500,208125,258750,309375,343125]
 	var blend: Vector3=art.sector_mix(22500,bounds)

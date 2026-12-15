@@ -12,6 +12,26 @@ const GRID: float=48.0
 var route_goal:=Vector2.INF
 var plan_cooldown: int=0
 var no_route: bool=false
+var valve_attempt: String=""
+var valve_ticks: int=0
+var valve_mode: int=0
+
+func service_position(game,q: Vector2,mode: int) -> Vector2:
+	# Actual attack approach, from a clear side of the valve; no fixture flags.
+	var offsets: Array[Vector2]=[Vector2(0,-170),Vector2(160,0),Vector2(-160,0),Vector2(0,170),Vector2(100,-120),Vector2(-100,-120)]
+	for i in range(offsets.size()):
+		var at: Vector2=q+offsets[(mode+i)%offsets.size()]
+		if not game.spawn_clear(at,game.PLAYER_R+12.0): continue
+		var clear: bool=true
+		var d: Vector2=q-at
+		for wall in game.walls:
+			if not wall.alive or wall.rect.has_point(q): continue
+			if game.ray_rect(at,d.normalized(),wall.rect,d.length())>=0.0:
+				clear=false
+				break
+		if clear: return at
+	return q+Vector2(0,-170)
+
 
 func line_clear(game,a: Vector2,b: Vector2,margin: float=0.0) -> bool:
 	var d: Vector2=b-a
@@ -131,7 +151,7 @@ func travel_target(game,target: Vector2,id: int) -> Vector2:
 func pilot(game) -> Dictionary:
 	var id: int=game.next_mission()
 	var target: Vector2=game.objective_target()
-	var result: Dictionary={"target":target,"aim":target,"fire":false,"fight":false,"hold":false,"precision":false}
+	var result: Dictionary={"target":target,"aim":target,"fire":false,"fight":false,"hold":false,"precision":false,"ram":false}
 	if game.home_exit_pending():
 		detours.clear()
 		result.target=game.home_exit_target()
@@ -180,11 +200,28 @@ func pilot(game) -> Dictionary:
 					break
 			if key!="":
 				var q: Vector2=game.marks[key].rect.get_center()
-				var offset:=Vector2(0,200)
-				result.target=q+offset
+				if valve_attempt!=key:
+					valve_attempt=key
+					valve_ticks=0
+					valve_mode=0
+				if game.pos.distance_to(q)<500.0: valve_ticks+=1
+				if valve_ticks>=180:
+					valve_ticks=0
+					valve_mode+=1
+					detours.clear()
+					plan_cooldown=0
+					print("INOCENCIA service retry ",key," hp=",game.marks[key].hp," mode=",valve_mode)
+				result.target=service_position(game,q,valve_mode)
 				result.aim=q
-				result.fire=game.pos.distance_to(q)<420.0
-				result.hold=result.fire and game.pos.distance_to(Vector2(result.target))<35.0
+				result.fire=game.pos.distance_to(q)<300.0
+				result.hold=result.fire and game.pos.distance_to(Vector2(result.target))<22.0
+				# After two attempts, deliberately ram the destructible valve
+				# using existing dash input, rather than holding a blocked beam.
+				if valve_mode%3==2 and game.pos.distance_to(q)<280.0 and line_clear(game,game.pos,q+(game.pos-q).normalized()*65.0):
+					result.target=q
+					result.ram=true
+					result.hold=false
+					result.fire=false
 			else:
 				result.target=Vector2(m.p)
 				result.hold=game.pos.distance_to(Vector2(result.target))<45.0
@@ -217,13 +254,15 @@ func run() -> void:
 		else:
 			var plan: Dictionary=pilot(game)
 			var target: Vector2=plan.target
-			if not plan.precision and not plan.fight and not plan.hold:
+			if not plan.precision and not plan.fight and not plan.hold and not plan.ram:
 				target=travel_target(game,target,game.next_mission())
 			var delta: Vector2=target-game.pos
 			var divisor: float=35.0 if plan.precision else (65.0 if not detours.is_empty() else 130.0)
 			var direction: Vector2=(delta/divisor).limit_length(1.0)
 			var aiming: Vector2=Vector2(plan.aim)-game.laser_eye()
-			if plan.fight:
+			if plan.ram:
+				drive(game,delta.normalized(),aiming,true,false)
+			elif plan.fight:
 				var radial: Vector2=delta.normalized()
 				var move: Vector2=radial*clampf((delta.length()-320.0)/250.0,-0.7,0.85)+radial.orthogonal()*0.65
 				drive(game,move.limit_length(1.0),aiming,false,true)

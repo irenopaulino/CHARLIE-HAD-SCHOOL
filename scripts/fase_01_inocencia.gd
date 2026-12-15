@@ -1725,7 +1725,12 @@ func mission_target(id: int) -> Vector2:
 			if mechanism_done("power"):
 				return Vector2(mechanisms["power"].p)+Vector2(1400,0)
 			return event_at(23)
-		5: return event_at(27)
+		5:
+			if mechanisms.has("water2"):
+				for j in [2,1,0]:
+					var valve_id: String="water2_valve_%d"%j
+					if not disconnected(valve_id): return marks[valve_id].rect.get_center()
+			return event_at(27)
 		6:
 			if not mechanism_done("records"): return event_at(31)
 			if boss_state.has("jailer"):
@@ -2231,7 +2236,7 @@ func objective_hint() -> String:
 	if id==0: return "Observe a maquina ou examine o sinal na janela."
 	if id==1: return "Compare as direcoes de pelo menos dois transmissores."
 	if id==4: return "Fonte 6: producao 4, refrigeracao 3, elevador 3."
-	if id==5: return "Observe os niveis e a saida de drenagem."
+	if id==5: return "Abra o dreno C e as ligacoes A > B e B > C; aguarde baixar os niveis."
 	if id==6 and not mechanism_done("records"): return "Leia os registros; depois reconstrua a ordem."
 	return ""
 
@@ -2338,7 +2343,15 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 					var q: Vector2=p+Vector2(float(j-1)*470.0,300.0)
 					var h: float=float(m.levels[j])*550.0
 					draw_rect(Rect2(q+Vector2(-170,100-h),Vector2(340,h)),Color(0.22,0.55,0.69,0.73))
-					draw_line(q+Vector2(0,-560),q,BLUE if m.open[j] else Color("6a8594"),10)
+					var valve_id: String=str(id)+"_valve_%d"%j
+					var valve: Vector2=Vector2(m.p)+Vector2(float(j-1)*470.0,-560.0)
+					var hue: Color=Color("78c3b1") if m.open[j] else Color("d1a77c")
+					draw_line(valve,q,hue.darkened(0.22),10)
+					draw_arc(valve,58.0,0,TAU,40,hue,3.0,true)
+					draw_string(ThemeDB.fallback_font,valve+Vector2(-75,-68),["A > B","B > C","DRENO C"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,20,hue)
+					draw_string(ThemeDB.fallback_font,q+Vector2(-48,140),"%d%%"%roundi(float(m.levels[j])*100.0),HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color("c4e3e3"))
+					if marks.has(valve_id) and mark_alive(valve_id):
+						draw_line(valve-Vector2(18,0),valve+Vector2(18,0),hue,3.0,true)
 				draw_line(p+Vector2(-470,-560),p+Vector2(470,-560),Color("8da7b1"),12)
 			"power":
 				for j in range(3):
