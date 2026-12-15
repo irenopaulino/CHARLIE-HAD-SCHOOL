@@ -5,6 +5,9 @@ Diretriz complementar à [diretriz mestre](DIRETRIZ-MESTRE.md). Toda regra anter
 ## Diagnóstico
 O diretor identificou monotonia em aproximadamente dois minutos. Repetir tarefas de entrega, encaixes, salas de poder e ondas não produz a aventura pretendida. A evolução técnica já alcançada é infraestrutura para o produto.
 
+## Estrutura obrigatória
+Salas de combate, salas de puzzle e salas mistas. Ao entrar, as passagens fecham. A saída abre somente após derrotar todos os inimigos, resolver o puzzle ou cumprir ambas as condições, conforme o tipo. A variedade dos encontros não altera esse core loop.
+
 ## Método obrigatório
 1. Definir acontecimento e propósito antes de escolher as habilidades que o jogador poderá utilizar.
 2. Descrever objetivo, intenção inimiga, geografia, decisão, reação do mundo, recompensa e transição.
