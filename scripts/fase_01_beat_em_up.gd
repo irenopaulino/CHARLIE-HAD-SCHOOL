@@ -441,6 +441,13 @@ func sd_draw_scale() -> float:
 	if sd_state==2: return sd_zoom
 	return lerpf(campaign_zoom(),sd_zoom,sd_mix)
 func articulated_power_origins() -> bool: return true
+func _physics_process(dt: float) -> void:
+	city.prepare(self)
+	super._physics_process(dt)
+
+func presentation_particle_ratio() -> float:
+	return 0.55 if touch_mode else super.presentation_particle_ratio()
+
 func update_camera(dt: float) -> void:
 	var moving_fast: bool=boost or sd_state in [1,3]
 	var target_zoom: float=0.68 if act==9 else (0.74 if moving_fast else 0.82)
