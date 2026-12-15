@@ -2108,6 +2108,9 @@ func swept_wall_candidate(start: Vector2,motion: Vector2,bounds: Rect2) -> bool:
 	# Tolerance covers the solver's accepted boundary epsilon and overlaps.
 	return maxf(start.x,end.x)>=bounds.position.x-0.001 and minf(start.x,end.x)<=bounds.end.x+0.001 and maxf(start.y,end.y)>=bounds.position.y-0.001 and minf(start.y,end.y)<=bounds.end.y+0.001
 
+func show_movable_debug_mark(_w: Dictionary) -> bool:
+	return true
+
 func _draw() -> void:
 	var s: Vector2 = screen_size()
 	draw_rect(Rect2(Vector2.ZERO, s), Color("111923"))
@@ -2127,7 +2130,7 @@ func _draw() -> void:
 			draw_rect(r, Color("596776") if w.fixed else Color("9aabb7"), false, 1)
 		var ratio: float = w.hp / w.max
 		if ratio < 0.95: draw_rect(Rect2(r.position, Vector2(r.size.x * ratio, 3)), GOLD)
-		if w.movable: draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color("b7a68a"), 2)
+		if w.movable and show_movable_debug_mark(w): draw_line(r.position + Vector2(5, 5), r.end - Vector2(5, 5), Color("b7a68a"), 2)
 		if w.heat > 0.01:
 			draw_circle(w.heat_pos, 4.0 + 7.0 * w.heat, Color(1.0, 0.26, 0.06, w.heat * 0.7))
 			draw_circle(w.heat_pos, 2.0, Color(1.0, 0.83, 0.45, w.heat))

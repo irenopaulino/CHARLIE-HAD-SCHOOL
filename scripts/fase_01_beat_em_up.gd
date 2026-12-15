@@ -345,6 +345,9 @@ func objective_target() -> Vector2:
 func map_region() -> Rect2: return Rect2(room_left(act),ceiling_at(act),room_right(act)-room_left(act),FLOOR_Y-ceiling_at(act))
 func exit_marker() -> Vector2: return Vector2(LENGTH-100,765)
 
+func show_movable_debug_mark(_w: Dictionary) -> bool:
+	return false
+
 func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
 	environment.draw_surface(self,parallax_art,w,visible,zone(w.rect.get_center().x))
 	return true

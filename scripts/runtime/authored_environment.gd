@@ -6,8 +6,8 @@ const X=[0.035,0.16,0.34,0.62,0.88,1.15]
 const Y=[0.06,0.20,0.38,0.66,0.88,1.0]
 const SIZES=[0.30,0.28,0.45,0.69,0.91,1.0]
 const HEIGHT_OFFSETS=[0.0,100.0,62.0,34.0,12.0,0.0]
-const SKY=[Color("323e53"),Color("3b4656"),Color("35464b"),Color("37414f"),Color("392e2d"),Color("213b40"),Color("2c3c49"),Color("38262e")]
-const HORIZON=[Color("b48264"),Color("a78c78"),Color("8b8d73"),Color("948b88"),Color("947056"),Color("4a6969"),Color("667e87"),Color("926156")]
+const SKY=[Color("35405a"),Color("3e475d"),Color("35454f"),Color("3b4052"),Color("3d3239"),Color("253640"),Color("302f43"),Color("3b293b")]
+const HORIZON=[Color("d39b6e"),Color("be8d6a"),Color("a1946e"),Color("a48276"),Color("b17b51"),Color("566d72"),Color("7f6e80"),Color("a46958")]
 const AIR=[Color("8596a1"),Color("939ca4"),Color("879690"),Color("8d9baa"),Color("b7a08b"),Color("8aa5a1"),Color("8da6b4"),Color("b69594")]
 # x fractions within each arena. Only authored combinations of believable
 # objects: no silo next to bedroom, no pipes floating through windows.
@@ -87,6 +87,16 @@ func strip(game,art,screen: Vector2,origin: Vector2,scale: float,ground: float,a
 	for k in range(cell-count,cell+count+1):
 		draw_sprite(game,art,screen,origin,scale,ground,anchor,anchor+float(k)*step,id,sector,layer,1.0,alpha,lights)
 
+func landscape_edge(game,screen: Vector2,y: float,depth: float,shift: float,c: Color) -> void:
+	var pts:=PackedVector2Array()
+	for i in range(-1,82):
+		var x: float=float(i)*screen.x/80.0
+		var u: float=(x+shift)/maxf(screen.x,1.0)
+		pts.append(Vector2(x,y+sin(u*TAU*1.4)*depth+sin(u*TAU*3.1)*depth*0.37))
+	pts.append(Vector2(screen.x*1.02,screen.y))
+	pts.append(Vector2(-screen.x*0.02,screen.y))
+	game.draw_colored_polygon(pts,c)
+
 func ground_band(game,screen: Vector2,y0: float,y1: float,c: Color) -> void:
 	var top: float=clampf(y0,0,screen.y)
 	var bottom: float=clampf(y1,0,screen.y)
@@ -127,15 +137,15 @@ func draw_back(game,art,visible: Rect2,sector: int) -> void:
 		var far: float=projected_ground(screen,origin,scale,ground,2)
 		var near: float=projected_ground(screen,origin,scale,ground,3)
 		var front: float=projected_ground(screen,origin,scale,ground,4)
-		ground_band(game,screen,far,near,Color("475647"))
-		ground_band(game,screen,near,front,Color("555b40") if sector!=3 else Color("5b5850"))
-		ground_band(game,screen,front,screen.y,Color("615a45") if sector!=3 else Color("5b5147"))
+		landscape_edge(game,screen,far-9.0,9.0,origin.x*scale*0.34,Color("465a50"))
+		landscape_edge(game,screen,near-7.0,6.0,origin.x*scale*0.62,Color("65704b") if sector!=3 else Color("66605a"))
+		landscape_edge(game,screen,front-4.0,4.0,origin.x*scale*0.88,Color("81734e") if sector!=3 else Color("716153"))
 	else:
 		# Real continuous back wall: floor-to-roof, in world coordinates.
 		game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 		var wall:=Rect2(left,game.ceiling_at(sector),right-left,ground-game.ceiling_at(sector))
 		game.draw_rect(wall,SKY[sector].darkened(0.20))
-		tile(game,"stone" if sector==5 else "metal_panel",wall,visible,Vector2(156,96),Vector2(0,ground),Color("787b77") if sector==5 else Color("747c81"))
+		tile(game,"stone" if sector==5 else "metal_panel",wall,visible,Vector2(480,294),Vector2(0,ground),Color("859798") if sector==5 else Color("938b9b"))
 		# Horizontal structural seams and grounded columns carry the ceiling.
 		for x in range(floori(left/185.0)*185,ceili(right/185.0)*185,185):
 			if float(x)<left+12 or float(x)>right-12: continue
@@ -188,6 +198,46 @@ func draw_front(game,art,sector: int) -> void:
 			draw_sprite(game,art,screen,origin,scale,game.FLOOR_Y+17.0,anchor,lerpf(left,right,float(f)),"rock",sector,5,0.48,0.85,lights)
 	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 
+func draw_container(game,r: Rect2,sector: int,small: bool) -> void:
+	# Orthographic oblique view, constant depth/light direction, within
+	# the physical object. Distinct wooden freight and industrial cases.
+	var p: Vector2=r.position
+	var s: Vector2=r.size
+	var d: float=minf(s.x,s.y)*0.17
+	var a:=p+Vector2(0,d)
+	var b:=p+Vector2(s.x-d,d)
+	var c:=p+Vector2(s.x,0)
+	var q:=p+Vector2(s.x-d,s.y)
+	var wood: bool=sector<4
+	var face: Color=Color("99704a") if wood else Color("596a75")
+	var top: Color=Color("c5a076") if wood else Color("8d9ba0")
+	var shade: Color=Color("604331") if wood else Color("37434e")
+	var ink: Color=Color("30292b")
+	game.draw_rect(r,ink)
+	game.draw_colored_polygon(PackedVector2Array([a,b,q,p+Vector2(0,s.y)]),face)
+	game.draw_colored_polygon(PackedVector2Array([a,p+Vector2(d,0),c,b]),top)
+	game.draw_colored_polygon(PackedVector2Array([b,c,p+Vector2(s.x,s.y-d),q]),shade)
+	if wood:
+		for j in range(1,5):
+			var y: float=d+(s.y-d)*float(j)/5.0
+			game.draw_line(Vector2(p.x+3,y),Vector2(b.x-3,y),shade,0.9,true)
+			game.draw_line(Vector2(p.x+4,y+1),Vector2(b.x-5,y+1),top.darkened(0.14),0.55,true)
+		for side in [3.0,s.x-d-5.0]:
+			game.draw_rect(Rect2(p+Vector2(side,d+2),Vector2(3,s.y-d-4)),top.darkened(0.12))
+	else:
+		for j in [0.25,0.76]:
+			var y: float=d+(s.y-d)*float(j)
+			game.draw_rect(Rect2(p+Vector2(2,y),Vector2(s.x-d-4,3)),shade)
+		game.draw_rect(Rect2(p+Vector2((s.x-d)*0.31,d+5),Vector2((s.x-d)*0.38,4)),ink)
+		var label:=Rect2(p+Vector2(6,s.y-14),Vector2(s.x*0.42,8))
+		game.draw_rect(label,Color("b9ad83"))
+		for j in range(3):
+			game.draw_line(label.position+Vector2(2,2+j*2),label.position+Vector2(label.size.x-2,2+j*2),shade,0.6)
+	for corner in [a+Vector2(3,3),b+Vector2(-3,3),q+Vector2(-3,-3),p+Vector2(3,s.y-3)]:
+		game.draw_circle(corner,1.0,ink)
+	game.draw_polyline(PackedVector2Array([a,p+Vector2(d,0),c,p+Vector2(s.x,s.y-d),q,p+Vector2(0,s.y),a,b,c]),ink,0.9,true)
+	game.draw_line(b,q,ink,0.9,true)
+
 func draw_surface(game,art,w: Dictionary,visible: Rect2,sector: int) -> void:
 	var r: Rect2=w.rect
 	var clipped: Rect2=r.intersection(visible)
@@ -198,13 +248,13 @@ func draw_surface(game,art,w: Dictionary,visible: Rect2,sector: int) -> void:
 		# grass in subterranean soil. The walkable top exactly equals collider.
 		if sector<3:
 			game.draw_rect(clipped,Color("675040"))
-			tile(game,"earth",r,visible,Vector2(112,70),Vector2(0,r.position.y),Color.WHITE)
+			tile(game,"earth",r,visible,Vector2(480,300),Vector2(0,r.position.y),Color.WHITE)
 			var cap:=Rect2(r.position,Vector2(r.size.x,21))
-			tile(game,"grass_ground",cap,visible,Vector2(96,30),Vector2(0,r.position.y),Color.WHITE)
+			tile(game,"grass_ground",cap,visible,Vector2(336,105),Vector2(0,r.position.y),Color.WHITE)
 			game.draw_line(Vector2(clipped.position.x,r.position.y),Vector2(clipped.end.x,r.position.y),Color("a49a58"),1.25,true)
 		else:
 			game.draw_rect(clipped,Color("42464a"))
-			tile(game,"stone" if sector in [3,5] else "metal_panel",r,visible,Vector2(113,72),Vector2(0,r.position.y),Color("a6a49b"))
+			tile(game,"stone" if sector in [3,5] else "metal_panel",r,visible,Vector2(480,300),Vector2(0,r.position.y),Color("ada6a5"))
 			var lip:=Rect2(r.position,Vector2(r.size.x,13.0))
 			game.draw_rect(lip,Color("69645a") if sector==3 else Color("656c6c"))
 			game.draw_line(lip.position,Vector2(lip.end.x,lip.position.y),Color("ada79a"),2.0,true)
@@ -224,10 +274,13 @@ func draw_surface(game,art,w: Dictionary,visible: Rect2,sector: int) -> void:
 			game.draw_line(Vector2(clipped.position.x,r.end.y),Vector2(clipped.end.x,r.end.y),Color(0.67,0.70,0.70,0.20),1.0,true)
 		else:
 			game.draw_rect(clipped,Color("333a3d"))
-			tile(game,"metal_panel",r,visible,Vector2(144,88),Vector2(0,r.end.y),Color("888780"))
+			tile(game,"metal_panel",r,visible,Vector2(480,294),Vector2(0,r.end.y),Color("898294"))
 			var lip:=Rect2(r.position.x,r.end.y-17,r.size.x,17)
 			game.draw_rect(lip,Color("41494b"))
 			game.draw_line(Vector2(clipped.position.x,r.end.y-2),Vector2(clipped.end.x,r.end.y-2),Color("938d7e"),2.0,true)
+		return
+	if id.begins_with("crate_") or id=="boss_cover":
+		draw_container(game,r,sector,id.begins_with("crate_b"))
 		return
 	if id.begins_with("weight_") or id.begins_with("circuit_"):
 		var c: Color=Color("837966") if id.begins_with("weight_") else Color("677e83")
