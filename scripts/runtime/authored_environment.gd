@@ -2,13 +2,14 @@ extends RefCounted
 # Authored art for the compact production campaign. Every object is anchored
 # to a real horizon, floor, ceiling or structure. No random screen-height rows.
 const Modules=preload("res://scripts/runtime/environment_modules.gd")
+const Palette=preload("res://scripts/runtime/charlie_palette.gd")
 const X=[0.035,0.16,0.34,0.62,0.88,1.15]
 const Y=[0.06,0.20,0.38,0.66,0.88,1.0]
 const SIZES=[0.30,0.28,0.45,0.69,0.91,1.0]
 const HEIGHT_OFFSETS=[0.0,100.0,62.0,34.0,12.0,0.0]
-const SKY=[Color("35405a"),Color("3e475d"),Color("35454f"),Color("3b4052"),Color("3d3239"),Color("253640"),Color("302f43"),Color("3b293b")]
-const HORIZON=[Color("d39b6e"),Color("be8d6a"),Color("a1946e"),Color("a48276"),Color("b17b51"),Color("566d72"),Color("7f6e80"),Color("a46958")]
-const AIR=[Color("8596a1"),Color("939ca4"),Color("879690"),Color("8d9baa"),Color("b7a08b"),Color("8aa5a1"),Color("8da6b4"),Color("b69594")]
+const SKY=[Palette.STEEL,Palette.STEEL,Palette.STEEL,Palette.STEEL,Palette.ABYSS,Palette.ABYSS,Palette.ABYSS,Palette.ABYSS]
+const HORIZON=[Palette.COLD,Palette.COLD,Palette.COLD,Palette.COLD,Palette.STEEL,Palette.STEEL,Palette.STEEL,Palette.THREAT]
+const AIR=[Palette.COLD,Palette.COLD,Palette.COLD,Palette.COLD,Palette.STEEL,Palette.STEEL,Palette.STEEL,Palette.STEEL]
 # x fractions within each arena. Only authored combinations of believable
 # objects: no silo next to bedroom, no pipes floating through windows.
 const DISTANT=[
@@ -60,7 +61,7 @@ func sprite_rect(screen: Vector2,origin: Vector2,scale: float,ground: float,anch
 func tint(sector: int,layer: int,alpha: float) -> Color:
 	# Atmospheric depth is desaturation through a cool veil, not multiplying
 	# every object by near-black gray. Keep a readable warm near plane.
-	var base: Color=Color.WHITE.lerp(AIR[sector],float([0.49,0.42,0.31,0.13,0.07,0.12][layer]))
+	var base: Color=Color.WHITE.lerp(AIR[sector],float([0.34,0.25,0.18,0.10,0.06,0.12][layer]))
 	base.a=alpha
 	return base
 
@@ -137,9 +138,9 @@ func draw_back(game,art,visible: Rect2,sector: int) -> void:
 		var far: float=projected_ground(screen,origin,scale,ground,2)
 		var near: float=projected_ground(screen,origin,scale,ground,3)
 		var front: float=projected_ground(screen,origin,scale,ground,4)
-		landscape_edge(game,screen,far-9.0,9.0,origin.x*scale*0.34,Color("465a50"))
-		landscape_edge(game,screen,near-7.0,6.0,origin.x*scale*0.62,Color("65704b") if sector!=3 else Color("66605a"))
-		landscape_edge(game,screen,front-4.0,4.0,origin.x*scale*0.88,Color("81734e") if sector!=3 else Color("716153"))
+		landscape_edge(game,screen,far-9.0,9.0,origin.x*scale*0.34,Palette.ORGANIC.darkened(0.30))
+		landscape_edge(game,screen,near-7.0,6.0,origin.x*scale*0.62,Palette.ORGANIC if sector!=3 else Palette.STEEL.lerp(Palette.EARTH,0.28))
+		landscape_edge(game,screen,front-4.0,4.0,origin.x*scale*0.88,Palette.EARTH.darkened(0.22) if sector!=3 else Palette.EARTH.darkened(0.28))
 	else:
 		# Real continuous back wall: floor-to-roof, in world coordinates.
 		game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
