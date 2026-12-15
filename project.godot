@@ -1,8 +1,8 @@
-; CHARLIE HAD SCHOOL — jogo de ação e aventura, Godot 4.5
+; CHARLIE KILLING ROBOTS — jogo de ação e aventura, Godot 4.5
 config_version=5
 
 [application]
-config/name="CHARLIE HAD SCHOOL"
+config/name="CHARLIE KILLING ROBOTS"
 run/main_scene="res://scenes/fase_01_inocencia.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
