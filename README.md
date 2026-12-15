@@ -7,6 +7,9 @@ Charlie é um menino com superpoderes que descobre não ser humano ao mesmo temp
 
 **O jogo é o produto. A mecânica trabalha para o jogo, nunca o contrário.**
 
+## Core loop
+Entrar na sala → fechar passagens → derrotar todos os robôs, resolver o puzzle ou cumprir ambas as condições (sala mista) → abrir saída → avançar.
+
 ## Desenvolvimento
 - [Diretriz mestre vigente](docs/DIRETRIZ-MESTRE.md)
 - [Protocolo de produção](docs/PROTOCOLO-MUDANCA-DE-PARADIGMA.md)
