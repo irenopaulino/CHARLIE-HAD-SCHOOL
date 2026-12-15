@@ -7,7 +7,7 @@ func _draw() -> void:
 		return
 	var s: Vector2 = get_viewport_rect().size
 	draw_rect(Rect2(12, 12, 410, 124), Color(0.04, 0.06, 0.09, 0.9))
-	label(Vector2(24, 34), "CHARLIE HAD SCHOOL / FASE 01", 19)
+	label(Vector2(24, 34), "CHARLIE KILLING ROBOTS / FASE 01", 19)
 	label(Vector2(24, 56), game.objective_text(), 15, Color("cad3de"))
 	var health_ratio: float = clampf(game.health / game.HEALTH_MAX, 0.0, 1.0)
 	draw_rect(Rect2(24, 67, 260, 13), Color("313944"))
