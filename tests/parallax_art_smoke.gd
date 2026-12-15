@@ -21,5 +21,14 @@ func _initialize() -> void:
 			assert(a.size.x>0 and a.size.y>0 and b.size.x>0)
 			assert(absf(a.size.x/a.size.y-1536.0/float(Art.HEIGHTS[sector][j]))<0.01)
 			assert(a.position.x<=0 and a.end.x>=0)
-	print("OK: 48 art regions, bounded cache, transitions, repeat coverage and isotropic scale")
+	for sector in range(8):
+		var width: float=art.near_world_width(sector,44.0)
+		var metres: float=width/1536.0*float(Art.REFERENCE_PIXELS[sector])/44.0*Art.CHARLIE_METRES
+		assert(absf(metres-float(Art.REFERENCE_METRES[sector]))<0.001)
+		for aspect in [Vector2(1152,648),Vector2(1920,648),Vector2(864,648)]:
+			var a: Rect2=art.layer_rect(aspect,Vector2(12000,5800),2.0,6000,6600,sector,3,0,44.0)
+			assert(is_equal_approx(a.size.x,width*2.0))
+			var sky: Rect2=art.layer_rect(aspect,Vector2(12000,5800),2.0,6000,6600,sector,0,0,44.0)
+			assert(sky.position.y<=0.001 and sky.end.y>=aspect.y-0.001)
+	print("OK: 48 art regions, cache, transitions, isotropic scale, world landmarks and sky coverage")
 	quit()

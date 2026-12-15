@@ -1,0 +1,2 @@
+# Auditoria das emendas
+48 regiões tratadas em 8 atlas, 1536×1536 RGBA. Mistura de borda de 28 px com janela cosseno e RGB pré-multiplicado por alfa; WebP qualidade 91, alfa 100. Diferença absoluta média por região na coluna inicial/final, RGBA pré-multiplicado, escala 0–255: média de 3,4508 para 0,6896 (−80,0%); pior média de região de 21,87 para 1,47. Total 2.610.826 bytes. SHA Git dos oito arquivos conferido contra bytes locais. A métrica não prova ausência perceptual de emendas ou repetição de motivos; inspeção em movimento necessária. Sem teste Godot neste ambiente.

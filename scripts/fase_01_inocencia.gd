@@ -1,6 +1,10 @@
 extends "res://scripts/runtime/world_runtime.gd"
 # A INOCENCIA. Authored narrative campaign; the player power engine is independent.
 const LENGTH: float = 343125.0
+# Scale convention: 44 world units approximate Charlie's neutral height of 1.30 m.
+const HOME_LEFT: float=785.0
+const HOME_RIGHT: float=1005.0
+const HOME_HEIGHT: float=104.0
 const HEIGHT: float = 34000.0
 const FLOOR_Y: float = 33000.0
 const CHUNK: float = 5625.0
@@ -9,8 +13,8 @@ const BOUNDS = [0,22500,56250,106875,157500,208125,258750,309375,343125]
 const NAMES = ["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
 const CUES = [
 	[870,"home","O quarto de Charlie"],
-	[1150,"watch","Um ruido metalico na janela"],
-	[1800,"exit_home","A maquina fugiu"],
+	[1015,"watch","Um ruido metalico na janela"],
+	[1200,"exit_home","A maquina fugiu"],
 	[4300,"flight","Siga a maquina"],
 	[9000,"trail","Ela esta indo para o bairro"],
 	[24125,"street","Algo se move entre as casas"],
@@ -295,6 +299,13 @@ func add_geo(list: Array, rect: Rect2, material: int=1, fixed: bool=false, movab
 	if label!="": marks[label]=w
 	return w
 
+func solid_ground_at(x: float) -> float:
+	var slab: float=CHUNK/5.0
+	return terrain_y((floorf(x/slab)+0.5)*slab)
+
+func home_ground() -> float:
+	return solid_ground_at(870.0)
+
 func make_chunk(c: int) -> void:
 	if chunk_walls.has(c): return
 	var a: Array=[]
@@ -309,38 +320,39 @@ func make_chunk(c: int) -> void:
 	match z:
 		0:
 			if c==0:
-				var y: float=terrain_y(1800.0)
-				add_geo(a,Rect2(250,y-1210,1050,100),2)
-				add_geo(a,Rect2(250,y-1110,75,1110),1)
-				add_geo(a,Rect2(1240,y-1110,65,110),1)
-				add_geo(a,Rect2(1240,y-750,65,460),1)
-				add_geo(a,Rect2(350,y-550,630,65),1)
-				add_geo(a,Rect2(440,y-635,190,75),1,false,true)
-				add_geo(a,Rect2(690,y-995,80,65),0,false,true)
-				add_geo(a,Rect2(940,y-820,75,70),0,false,true)
-				add_geo(a,Rect2(1000,y-160,110,130),0,false,true)
+				var y: float=home_ground()
+				# Window opening: 48 units, larger than the 30-unit collision diameter.
+				add_geo(a,Rect2(HOME_LEFT,y-HOME_HEIGHT-10.0,HOME_RIGHT-HOME_LEFT+10.0,10),2,false,false,"home_roof")
+				add_geo(a,Rect2(HOME_LEFT,y-HOME_HEIGHT,10,HOME_HEIGHT),1,false,false,"home_left")
+				add_geo(a,Rect2(HOME_RIGHT,y-HOME_HEIGHT,10,16),1,false,false,"home_window_top")
+				add_geo(a,Rect2(HOME_RIGHT,y-40,10,40),1,false,false,"home_window_sill")
+				add_geo(a,Rect2(802,y-20,62,20),1,false,true,"home_bed")
+				add_geo(a,Rect2(925,y-27,43,27),1,false,true,"home_desk")
+				add_geo(a,Rect2(980,y-17,15,17),0,false,true,"home_crate")
 			else:
-				var y: float=terrain_y(x+1900)
-				add_geo(a,Rect2(x+1500,y-760,80,760),1)
-				add_geo(a,Rect2(x+2050,y-930,65,930),0)
-				add_geo(a,Rect2(x+3400,y-100,160,85),0,false,true)
+				var y: float=solid_ground_at(x+1500)
+				add_geo(a,Rect2(x+1500,y-118,10,118),1,false,false,"garden_wall_%d"%c)
+				add_geo(a,Rect2(x+2050,solid_ground_at(x+2050)-148,9,148),0,false,false,"street_pole_%d"%c)
+				add_geo(a,Rect2(x+3400,solid_ground_at(x+3400)-31,49,31),0,false,true)
 		1:
 			for q in [x+500,x+3100]:
-				var y: float=terrain_y(q)
-				var h: float=680.0+float(c%4)*170.0
-				add_geo(a,Rect2(q,y-h,1500,90),1)
-				add_geo(a,Rect2(q,y-h+90,80,h-90),1)
-				add_geo(a,Rect2(q+1420,y-h+90,80,h-330),1)
-				add_geo(a,Rect2(q+420,y-100,110,75),1,false,true)
-			add_geo(a,Rect2(x+2500,terrain_y(x+2500)-1150,35,1150),1)
+				var y: float=solid_ground_at(q)
+				var h: float=100.0+float(c%4)*19.0
+				var key: String="street_%d_%d"%[c,int(q)]
+				add_geo(a,Rect2(q,y-h,220,12),1,false,false,key+"_roof")
+				add_geo(a,Rect2(q,y-h+12,10,h-12),1,false,false,key+"_wall")
+				add_geo(a,Rect2(q+210,y-h+12,10,h-82),1,false,false,key+"_lintel")
+				add_geo(a,Rect2(q+80,y-28,35,28),1,false,true)
+			add_geo(a,Rect2(x+2500,solid_ground_at(x+2500)-150,9,150),1,false,false,"street_pole_%d"%c)
 		2:
 			for q in [x+400,x+2300,x+4200]:
-				var y: float=terrain_y(q)
-				var h: float=1150.0+float((c+int(q))%5)*170.0
-				add_geo(a,Rect2(q,y-h,100,h),1)
-				add_geo(a,Rect2(q-220,y-h+180,540,80),0)
+				var y: float=solid_ground_at(q)
+				var h: float=145.0+float((c+int(q))%5)*20.0
+				var key: String="forest_%d_%d"%[c,int(q)]
+				add_geo(a,Rect2(q,y-h,18,h),1,false,false,key+"_trunk")
+				add_geo(a,Rect2(q-28,y-h+36,74,10),0,false,false,key+"_branch")
 			var q: float=x+1900
-			add_geo(a,Rect2(q,terrain_y(q)-300,380,300),2)
+			add_geo(a,Rect2(q,solid_ground_at(q)-55,85,55),2,false,false,"forest_rock_%d"%c)
 		3:
 			var y: float=flight_y(x+2700)+360.0
 			add_geo(a,Rect2(x,y,CHUNK,75),2,true)
@@ -674,12 +686,12 @@ func reset() -> void:
 	progress_saved=false
 	story_left=0.0
 	actor_counter=0
-	pos=Vector2(870.0,terrain_y(870.0)-880.0)
+	pos=Vector2(882.0,home_ground()-62.0)
 	stream(0)
 	rig_height=maxf(1.0,charlie_visual.standing_bounds().size.y)
 	update_camera(0.0)
 	product_ready=true
-	add_actor(Vector2(1065.0,terrain_y(1065.0)-875.0),3,"watcher",65,23,18000.0)
+	add_actor(Vector2(1042.0,home_ground()-64.0),3,"watcher",65,18,18000.0)
 	say("CHARLIE HAD SCHOOL | A INOCENCIA",5.0)
 	save_checkpoint()
 
@@ -1649,7 +1661,7 @@ func complete_mission(id: int) -> void:
 	say("OPERACAO CONCLUIDA | "+str(MISSION_RESULTS[id]),4.5)
 
 func home_trace_point() -> Vector2:
-	return Vector2(1430.0,terrain_y(1430.0)-875.0)
+	return Vector2(1048.0,home_ground()-64.0)
 
 func machine_defeated(id: String) -> bool:
 	return boss_state.has(id) and bool(boss_state[id].dead)
@@ -2259,12 +2271,13 @@ func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
 	return true
 
 func draw_environment_foreground() -> void:
-	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),local_floor())
+	parallax_art.draw_foreground(self,BOUNDS,flight_y(pos.x),terrain_y(pos.x))
 
 func draw_environment_backdrop(visible: Rect2) -> void:
-	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),local_floor())
-	if visible.position.x<1305.0 and visible.end.x>325.0:
-		parallax_art.draw_home(self,visible,terrain_y(1800.0))
+	# Terrain baseline, not nearest movable platform, controls scenery.
+	parallax_art.draw_background(self,BOUNDS,flight_y(pos.x),terrain_y(pos.x))
+	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
+		parallax_art.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
 	for id in mechanisms:
 		var m: Dictionary=mechanisms[id]
 		var p: Vector2=m.p

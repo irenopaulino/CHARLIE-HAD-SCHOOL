@@ -13,8 +13,14 @@ const CACHE_LIMIT: int = 3
 const TRANSITION: float = 850.0
 const X_SCROLL = [0.035,0.12,0.30,0.60,0.72,1.25]
 const Y_SCROLL = [0.04,0.12,0.24,0.42,0.54,0.78]
-const WIDTHS = [1800.0,1600.0,1400.0,1300.0,900.0,420.0]
-const BOTTOMS = [0.63,0.78,0.97,1.10,1.02,1.04]
+# Measured reference landmarks in the near strip (door, garage, visible
+# tree, signal post, cargo door, maintenance door, security door, service door).
+const REFERENCE_PIXELS = [78.0,82.0,151.0,125.0,123.0,91.0,112.0,77.0]
+const REFERENCE_METRES = [2.05,2.30,4.8,3.8,3.5,2.10,2.40,2.10]
+const GROUND_PIXELS = [155.0,166.0,160.0,167.0,160.0,144.0,162.0,132.0]
+const CHARLIE_METRES: float=1.30
+# Optical depth and physical reference sizes are separate.
+const SIZE_FACTORS = [2.3,0.76,0.83,1.0,0.82,0.62]
 const OPACITY = [1.0,0.90,0.88,0.90,0.40,0.45]
 const BASE = [Color("161a2b"),Color("171e2c"),Color("152027"),Color("172333"),Color("231f2e"),Color("102225"),Color("171f31"),Color("2a1724")]
 const SURFACES = [Color("65504e"),Color("64575c"),Color("3d4b43"),Color("52525e"),Color("51444b"),Color("36494a"),Color("454f60"),Color("513e48")]
@@ -67,45 +73,61 @@ func stable_origin(game) -> Vector2:
 	if game.sd_state==2: return game.sd_origin
 	return Vector2(game.presentation_origin()).lerp(game.sd_origin,game.sd_mix)
 
-func layer_rect(screen: Vector2,origin: Vector2,scale: float,flight_line: float,ground_y: float,sector: int,layer: int,clock: float) -> Rect2:
-	var width: float=maxf(screen.x*0.70,float(WIDTHS[layer])*scale)
-	var height: float=width*float(HEIGHTS[sector][layer])/ATLAS_WIDTH
-	# Scale remains isotropic. Fast camera motion changes position, never texture size.
-	var altitude: float=clampf((flight_line-(origin.y+screen.y/(2.0*scale)))*scale/screen.y,-1.2,1.2)
-	var drift_y: float=altitude*screen.y*float(Y_SCROLL[layer])*0.32
+func near_world_width(sector: int,body_height: float) -> float:
+	return float(ATLAS_WIDTH)*body_height/CHARLIE_METRES*float(REFERENCE_METRES[sector])/float(REFERENCE_PIXELS[sector])
+
+func layer_rect(screen: Vector2,origin: Vector2,scale: float,_flight_line: float,ground_y: float,sector: int,layer: int,clock: float,body_height: float=44.0) -> Rect2:
+	var width: float=near_world_width(sector,body_height)*float(SIZE_FACTORS[layer])*scale
+	var source_height: float=float(HEIGHTS[sector][layer])
+	# The sky/ceiling is an unmeasured atmosphere plate. Only that plate may
+	# expand to cover the screen. Architecture never scales to viewport width.
+	if layer==0: width=maxf(width,maxf(screen.x,screen.y*float(ATLAS_WIDTH)/source_height))
+	var height: float=width*source_height/ATLAS_WIDTH
+	var centre: Vector2=origin+screen/(2.0*scale)
 	var wind: float=0.0
 	if layer==0: wind=clock*2.4
 	elif layer==4: wind=clock*(18.0 if sector==3 else 5.0)
-	var x: float=-fposmod(origin.x*scale*float(X_SCROLL[layer])+wind,width)
-	var bottom: float=screen.y*float(BOTTOMS[layer])+drift_y
-	if layer==3:
-		var ground_screen: float=(ground_y-origin.y)*scale
-		var near_ground: float=1.0-smoothstep(0.0,screen.y*0.7,absf(ground_screen-screen.y*0.72))
-		bottom=lerpf(bottom,ground_screen+screen.y*0.13,near_ground*0.82)
-	if layer==5:
-		# The foreground is confined to the lower edge so it cannot conceal combat.
-		bottom=screen.y+height*0.13
-		height=minf(height,screen.y*0.19)
-		width=height*ATLAS_WIDTH/float(HEIGHTS[sector][layer])
-		width=maxf(width,screen.x*0.48)
-		height=width*float(HEIGHTS[sector][layer])/ATLAS_WIDTH
-		x=-fposmod(origin.x*scale*float(X_SCROLL[layer]),width)
-		bottom=screen.y+height*0.17
+	# Use camera centre so zoom is centred, with world-space horizontal phase.
+	var x: float=-fposmod(centre.x*scale*float(X_SCROLL[layer])+wind-screen.x*0.5,width)
+	var delta: float=(ground_y-centre.y)*scale
+	var bottom: float=screen.y*0.5+delta*float(Y_SCROLL[layer])
+	match layer:
+		0:
+			# Limit vertical drift of the background plate without exposing a gap.
+			var y: float=clampf(-height*0.5+screen.y*0.5+delta*float(Y_SCROLL[0]),screen.y-height,0.0)
+			bottom=y+height
+		1: bottom+=screen.y*0.10
+		2: bottom+=screen.y*0.15
+		3:
+			# Behind the physical plane; the painted baseline is lower than
+			# the actual surface, so the terrain occludes the decorative path.
+			var tail: float=(source_height-float(GROUND_PIXELS[sector]))*width/ATLAS_WIDTH
+			bottom=screen.y*0.5+delta*float(Y_SCROLL[3])+tail+screen.y*0.12
+		4: bottom+=screen.y*0.27
+		5:
+			# Small foreground silhouettes anchored to the lower frame.
+			var cap: float=screen.y*0.17
+			if height>cap:
+				width*=cap/height
+				height=cap
+			x=-fposmod(centre.x*scale*float(X_SCROLL[5])-screen.x*0.5,width)
+			bottom=screen.y+height*0.14
 	return Rect2(x,bottom-height,width,height)
 
 func draw_tiled(game,texture: Texture2D,rect: Rect2,screen: Vector2,alpha: float) -> void:
 	if texture==null or alpha<=0.002 or rect.size.x<=0.0: return
 	if rect.end.y<0.0 or rect.position.y>screen.y: return
 	var q: Rect2=rect
-	# Bounded by design: foreground tile width >= 48% screen, others >= 70%.
-	var tiles: int=mini(5,ceili((screen.x-q.position.x)/q.size.x))
+	# At supported zooms, complete coverage without viewport-driven asset resizing.
+	var tiles: int=ceili((screen.x-q.position.x)/q.size.x)
+	if tiles>64: return
 	for i in range(maxi(0,tiles)):
 		game.draw_texture_rect(texture,q,false,Color(1,1,1,alpha))
 		q.position.x+=q.size.x
 
 func draw_layer(game,layers: Array,sector: int,index: int,screen: Vector2,origin: Vector2,scale: float,flight_line: float,ground_y: float,clock: float,weight: float) -> void:
 	if layers.size()!=6 or weight<=0.002: return
-	var r: Rect2=layer_rect(screen,origin,scale,flight_line,ground_y,sector,index,clock)
+	var r: Rect2=layer_rect(screen,origin,scale,flight_line,ground_y,sector,index,clock,game.rig_height)
 	draw_tiled(game,layers[index],r,screen,float(OPACITY[index])*weight)
 
 func glow(game,at: Vector2,radius: float,tint: Color,power: float) -> void:
@@ -158,7 +180,7 @@ func draw_foreground(game,bounds: Array,flight_line: float,ground_y: float) -> v
 	var a: int=int(mix.x)
 	var b: int=int(mix.y)
 	# No near occlusion in the bedroom or during precise Super Dash planning.
-	if game.pos.x<1305.0 or game.sd_state==2: return
+	if (game.pos.x>=785.0 and game.pos.x<=1015.0) or game.sd_state==2: return
 	game.draw_set_transform(Vector2.ZERO)
 	draw_layer(game,layers_for(a),a,5,screen,origin,scale,flight_line,ground_y,game.time,1.0-mix.z)
 	if a!=b: draw_layer(game,layers_for(b),b,5,screen,origin,scale,flight_line,ground_y,game.time,mix.z)
@@ -188,6 +210,32 @@ func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 	var c: Color=material_color(game,r,sector,fixed,int(w.material))
 	var ink: Color=Color("171a24") if sector!=5 else Color("101f22")
 	var edge: Color=c.lightened(0.25)
+	var uid: String=str(w.get("uid",""))
+	if uid.begins_with("forest_") and uid.ends_with("_trunk"):
+		c=Color("413d40")
+		game.draw_rect(r,c)
+		game.draw_rect(r,Color("22262a"),false,1.6)
+		game.draw_line(r.position+Vector2(4,2),r.position+Vector2(5,r.size.y-2),Color("64574d"),2.0,true)
+		game.draw_line(r.position+Vector2(12,10),r.position+Vector2(11,r.size.y-8),Color("302d31"),1.5,true)
+		var crown: Vector2=r.position+Vector2(r.size.x*0.5,8)
+		for offset in [Vector2(-19,-6),Vector2(13,-12),Vector2(3,-27)]:
+			game.draw_circle(crown+offset,24,Color("27353b"))
+		return
+	if uid.begins_with("forest_") and uid.ends_with("_branch"):
+		game.draw_rect(r,Color("574b46"))
+		game.draw_rect(r,Color("25272b"),false,1.4)
+		return
+	if uid=="home_bed":
+		game.draw_rect(r,Color("4b3541"))
+		game.draw_rect(Rect2(r.position,Vector2(r.size.x,6.0)),Color("9b7c79"))
+		game.draw_rect(Rect2(r.position+Vector2(3,1),Vector2(14,5)),Color("c9b1a2"))
+		game.draw_rect(r,Color("272029"),false,1.4)
+		return
+	if uid=="home_desk":
+		game.draw_rect(r,Color("765a47"))
+		game.draw_rect(Rect2(r.position+Vector2(3,7),Vector2(r.size.x-6,3)),Color("4b3940"))
+		game.draw_rect(r,Color("251e26"),false,1.4)
+		return
 	game.draw_rect(clipped,c)
 	var is_mass: bool=fixed and r.size.y>1500.0
 	if is_mass:
@@ -228,31 +276,30 @@ func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 			if y>r.position.y+5.0 and y<r.end.y-2.0:
 				game.draw_line(Vector2(clipped.position.x,y),Vector2(clipped.end.x,y),c.darkened(0.13),1.0)
 
-func draw_home(game,visible: Rect2,ground: float) -> void:
-	# Interior decor is deliberately non-interactive; all collision remains in make_chunk.
-	var room:=Rect2(325.0,ground-1110.0,915.0,1110.0)
+func draw_home(game,visible: Rect2,ground: float,left: float,right: float,height: float) -> void:
+	var room:=Rect2(left+10.0,ground-height,right-left-10.0,height)
 	var clip: Rect2=room.intersection(visible)
 	if not clip.has_area(): return
-	game.draw_rect(clip,Color("413640"))
-	var light_band:=Rect2(room.position,Vector2(room.size.x,26.0)).intersection(visible)
-	if light_band.has_area(): game.draw_rect(light_band,Color("605057"))
-	for i in range(floori((clip.position.x-room.position.x)/42.0),ceili((clip.end.x-room.position.x)/42.0)):
-		var x: float=room.position.x+i*42.0
-		if x>room.position.x and x<room.end.x: game.draw_line(Vector2(x,clip.position.y),Vector2(x,clip.end.y),Color("4b3d46"),1.0)
-	var window:=Rect2(930.0,ground-1010.0,140.0,102.0)
-	if visible.intersects(window):
-		game.draw_rect(window.grow(6.0),Color("211c27"))
-		game.draw_rect(window,Color("69778e"))
-		game.draw_rect(window.grow(-4.0),Color("29364f"))
-		game.draw_circle(window.position+Vector2(104,27),14,Color("a7b0c0"))
-		game.draw_line(window.position+Vector2(70,0),window.position+Vector2(70,102),Color("2b2531"),4.0)
-		game.draw_line(window.position+Vector2(0,51),window.position+Vector2(140,51),Color("2b2531"),4.0)
-		game.draw_rect(Rect2(window.position-Vector2(5,3),Vector2(24,108)),Color("635060"))
-		game.draw_rect(Rect2(window.position+Vector2(121,-3),Vector2(24,108)),Color("635060"))
-	for x in [450.0,615.0,785.0]:
-		var picture:=Rect2(x,ground-970.0,44.0,57.0)
-		if visible.intersects(picture):
-			game.draw_rect(picture.grow(3.0),Color("201c24"))
-			game.draw_rect(picture,Color("8a7566"))
-			game.draw_rect(picture.grow(-4.0),Color("544c55"))
-			game.draw_circle(picture.get_center(),9.0,Color("a69a83"))
+	game.draw_rect(clip,Color("51414a"))
+	game.draw_rect(Rect2(room.position,Vector2(room.size.x,4.0)),Color("776064"))
+	for i in range(1,ceili(room.size.x/15.0)):
+		var x: float=room.position.x+i*15.0
+		game.draw_line(Vector2(x,room.position.y+4),Vector2(x,ground-5),Color("5a4850"),0.7)
+	game.draw_rect(Rect2(room.position.x,ground-5,room.size.x,5),Color("3a2d35"))
+	var window:=Rect2(900.0,ground-91.0,44.0,39.0)
+	game.draw_rect(window.grow(2.0),Color("282532"))
+	game.draw_rect(window,Color("8190a7"))
+	game.draw_rect(window.grow(-2.0),Color("2e4059"))
+	game.draw_circle(window.position+Vector2(30,10),6,Color("b9c4cb"))
+	game.draw_line(window.position+Vector2(22,0),window.position+Vector2(22,39),Color("40303c"),2.0)
+	game.draw_line(window.position+Vector2(0,19),window.position+Vector2(44,19),Color("40303c"),2.0)
+	game.draw_rect(Rect2(window.position-Vector2(2,1),Vector2(7,41)),Color("79606a"))
+	game.draw_rect(Rect2(window.position+Vector2(39,-1),Vector2(7,41)),Color("79606a"))
+	for x in [814.0,843.0,873.0]:
+		var picture:=Rect2(x,ground-82.0,13.0,17.0)
+		game.draw_rect(picture.grow(1.0),Color("2d252b"))
+		game.draw_rect(picture,Color("a18978"))
+		game.draw_rect(picture.grow(-2.0),Color("615662"))
+	game.draw_circle(Vector2(865.0,ground-height+10.0),3.5,Color("d4a371"))
+	for i in range(5,0,-1):
+		game.draw_circle(Vector2(865.0,ground-height+10.0),float(i)*5.0,Color(0.95,0.62,0.35,0.035))
