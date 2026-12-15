@@ -37,7 +37,7 @@ var hazard_wait: float=0.0
 var completed_missions: Dictionary={}
 var story_clues: Dictionary={}
 var room_state: Dictionary={}
-var zoom_blend: float=1.0
+var zoom_blend: float=0.82
 
 func zone(x: float) -> int:
 	for i in range(NAMES.size()):
@@ -133,7 +133,9 @@ func reset() -> void:
 	completed_missions.clear()
 	story_clues.clear()
 	room_state.clear()
-	zoom_blend=1.0
+	zoom_blend=0.82
+	flight_camera.gameplay_profile=true
+	flight_camera.rest_ground=0.80
 	flight_camera.reset()
 	for i in range(NAMES.size()):
 		var x: float=room_left(i)
@@ -440,11 +442,24 @@ func sd_draw_scale() -> float:
 	return lerpf(campaign_zoom(),sd_zoom,sd_mix)
 func articulated_power_origins() -> bool: return true
 func update_camera(dt: float) -> void:
-	zoom_blend=lerpf(zoom_blend,0.69 if act==9 else 1.0,1.0-exp(-dt*4.0))
-	cam=flight_camera.tick(dt,pos,vel,hover_input,visual_flight_side(),presentation_visible_size(),world_size,local_floor(),rig_height,hover_speed,boost or sd_state in [1,3])
+	var moving_fast: bool=boost or sd_state in [1,3]
+	var target_zoom: float=0.68 if act==9 else (0.74 if moving_fast else 0.82)
+	zoom_blend=lerpf(zoom_blend,target_zoom,1.0-exp(-dt*3.5))
+	var threat:=Vector2.ZERO
+	var weight: float=0.0
+	var view: Vector2=presentation_visible_size()
+	for e in enemies:
+		if not e.alive or e.encounter!=act: continue
+		var offset: Vector2=e.pos-pos
+		if absf(offset.x)>view.x*0.8 or absf(offset.y)>view.y*0.8: continue
+		var w: float=1.0/maxf(60.0,offset.length())
+		threat+=offset*w
+		weight+=w
+	if weight>0.0: threat/=weight
+	cam=flight_camera.tick(dt,pos,vel,hover_input,visual_flight_side(),view,world_size,local_floor(),rig_height,hover_speed,moving_fast,threat)
 	shake=move_toward(shake,0.0,dt*72.0)
 	camera_kick*=exp(-dt*20.0)
-	shake_offset=(camera_kick+Vector2(sin(time*89.0),cos(time*113.0))*shake*0.35).limit_length(14.0)*camera_fx_scale
+	shake_offset=(camera_kick+Vector2(sin(time*89.0),cos(time*113.0))*shake*0.35).limit_length(8.0)*camera_fx_scale
 
 func player_visual_ground_offset(bounds: Rect2) -> Vector2:
 	var blend: float=1.0-smoothstep(PLAYER_R+2.0,PLAYER_R+16.0,local_floor()-pos.y)
