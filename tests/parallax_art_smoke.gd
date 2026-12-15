@@ -49,7 +49,8 @@ func _initialize() -> void:
 	var light: Array=[[Vector2(0,0),Vector2(150,0),Color("ff6044"),100.0]]
 	var hit: Color=art.surface_light(Vector2(50,0),light,0.52,1.0)
 	var far: Color=art.surface_light(Vector2(50,500),light,0.52,1.0)
-	assert(hit.r>hit.b and hit.r>far.r and far==Color.WHITE)
+	assert(hit.r>hit.b and hit.r>far.r and far==art.ambient_tint(0.52,1.0))
+	assert(hit.r<=1.0 and hit.g<=1.0 and hit.b<=1.0)
 	assert(art.surface_light(Vector2(50,0),light,0.0,1.0)==Color.WHITE)
 	print("OK: ",cases," visible layer cases; local power falloff and depth; 48 atlas regions")
 	quit()

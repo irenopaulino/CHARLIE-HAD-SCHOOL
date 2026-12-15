@@ -144,16 +144,22 @@ func light_weight(p: Vector2,a: Vector2,b: Vector2,radius: float) -> float:
 		q=a+delta*clampf((p-a).dot(delta)/delta.length_squared(),0.0,1.0)
 	return 1.0-smoothstep(0.0,maxf(1.0,radius),p.distance_to(q))
 
+func ambient_tint(depth: float,alpha: float) -> Color:
+	# Leave headroom below 1.0: Compatibility may quantize vertex color to
+	# UNORM. The unlit and lit paths share the same base to avoid popping.
+	var level: float=1.0-0.40*depth
+	return Color(level,level,level,alpha)
+
 func surface_light(p: Vector2,lights: Array,depth: float,alpha: float) -> Color:
-	var tint:=Color(1,1,1,alpha)
+	var tint: Color=ambient_tint(depth,alpha)
 	for item in lights:
 		var strength: float=light_weight(p,item[0],item[1],item[3])*depth
 		var hue: Color=item[2]
 		# Multiply the actual sampled texture, with a colored local lift.
-		tint.r+=strength*(hue.r*0.60-0.08)
-		tint.g+=strength*(hue.g*0.60-0.08)
-		tint.b+=strength*(hue.b*0.60-0.08)
-	return tint
+		tint.r+=strength*hue.r*0.85
+		tint.g+=strength*hue.g*0.85
+		tint.b+=strength*hue.b*0.85
+	return Color(clampf(tint.r,0.0,1.0),clampf(tint.g,0.0,1.0),clampf(tint.b,0.0,1.0),alpha)
 
 func light_intersects(rect: Rect2,lights: Array) -> bool:
 	for item in lights:
@@ -168,7 +174,7 @@ func draw_lit_tile(game,texture: AtlasTexture,rect: Rect2,screen: Vector2,alpha:
 	if not clip.has_area(): return
 	var depth: float=float(LIGHT_DEPTH[layer])
 	if depth<=0.0 or lights.is_empty() or not light_intersects(clip,lights):
-		game.draw_texture_rect(texture,rect,false,Color(1,1,1,alpha))
+		game.draw_texture_rect(texture,rect,false,ambient_tint(depth,alpha))
 		return
 	# Subdivide only the visible affected tiles. UVs sample the same atlas
 	# region (half-texel inset); no full-screen colored overlay.
