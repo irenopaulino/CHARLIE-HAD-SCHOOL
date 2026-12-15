@@ -42,6 +42,7 @@ const DETAILS=[
 	[["lamp",0.18],["pipe_bank",0.48],["lamp",0.83]],
 	[["pipe_bank",0.21],["gantry",0.79]]
 ]
+const SCENERY=[preload("res://assets/phase01_atmosphere/casa.svg"),preload("res://assets/phase01_atmosphere/bairro.svg"),preload("res://assets/phase01_atmosphere/floresta.svg"),preload("res://assets/phase01_atmosphere/ferrovia.svg"),preload("res://assets/phase01_atmosphere/fabrica.svg"),preload("res://assets/phase01_atmosphere/profundezas.svg"),preload("res://assets/phase01_atmosphere/complexo.svg"),preload("res://assets/phase01_atmosphere/colosso.svg")]
 var bank=Modules.new()
 
 func projected_ground(screen: Vector2,origin: Vector2,scale: float,ground: float,layer: int) -> float:
@@ -131,37 +132,37 @@ func draw_back(game,art,visible: Rect2,sector: int) -> void:
 	var pts:=PackedVector2Array([Vector2.ZERO,Vector2(screen.x,0),screen,Vector2(0,screen.y)])
 	var cols:=PackedColorArray([SKY[sector],SKY[sector],HORIZON[sector],HORIZON[sector]])
 	game.draw_polygon(pts,cols)
+	# Unique composed backgrounds, not repeating geometric blocks. Exterior
+	# image follows both camera axes but remains below the open flight sky.
+	var tex: Texture2D=SCENERY[sector]
 	if sector<4:
-		strip(game,art,screen,origin,scale,ground+125.0,anchor,sector,0,"cloud",0.60,lights)
-		strip(game,art,screen,origin,scale,ground,anchor,sector,1,"hills",0.82,lights)
-		strip(game,art,screen,origin,scale,ground,anchor,sector,2,"forest_line",0.91,lights)
-		var far: float=projected_ground(screen,origin,scale,ground,2)
-		var near: float=projected_ground(screen,origin,scale,ground,3)
-		var front: float=projected_ground(screen,origin,scale,ground,4)
-		landscape_edge(game,screen,far-9.0,9.0,origin.x*scale*0.34,Palette.ORGANIC.darkened(0.30))
-		landscape_edge(game,screen,near-7.0,6.0,origin.x*scale*0.62,Palette.ORGANIC if sector!=3 else Palette.STEEL.lerp(Palette.EARTH,0.28))
-		landscape_edge(game,screen,front-4.0,4.0,origin.x*scale*0.88,Palette.EARTH.darkened(0.22) if sector!=3 else Palette.EARTH.darkened(0.28))
+		var sky_top:=Color("1b263e")
+		var sky_low:=Color("8a7370") if sector in [0,1] else Color("526779")
+		game.draw_polygon(pts,PackedColorArray([sky_top,sky_top,sky_low,sky_low]))
+		for j in range(28):
+			var sx: float=fposmod(float(j*137+19)-origin.x*scale*0.035,screen.x)
+			var sy: float=fposmod(float(j*71+11)-origin.y*scale*0.04,maxf(1.0,screen.y*0.67))
+			game.draw_circle(Vector2(sx,sy),1.1 if j%5==0 else 0.65,Color(0.83,0.85,0.83,0.48))
+		var world_w: float=(right-left)*1.55
+		var world_h: float=world_w*0.5
+		var bottom: float=projected_ground(screen,origin,scale,ground,2)+40.0*scale
+		var center: float=projected_x(screen,origin,scale,anchor,anchor,2)
+		game.draw_texture_rect(tex,Rect2(Vector2(center-world_w*scale*0.5,bottom-world_h*scale),Vector2(world_w,world_h)*scale),false)
+		ground_band(game,screen,bottom,screen.y,Palette.ORGANIC.darkened(0.25))
 	else:
-		# Real continuous back wall: floor-to-roof, in world coordinates.
+		# A separate continuous composition for each interior, locked to the actual room.
 		game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
 		var wall:=Rect2(left,game.ceiling_at(sector),right-left,ground-game.ceiling_at(sector))
-		game.draw_rect(wall,SKY[sector].darkened(0.20))
-		tile(game,"stone" if sector==5 else "metal_panel",wall,visible,Vector2(480,294),Vector2(0,ground),Color("859798") if sector==5 else Color("938b9b"))
-		# Horizontal structural seams and grounded columns carry the ceiling.
-		for x in range(floori(left/185.0)*185,ceili(right/185.0)*185,185):
-			if float(x)<left+12 or float(x)>right-12: continue
-			game.draw_rect(Rect2(float(x)-9,wall.position.y,18,wall.size.y),Color("444c4e"))
-			game.draw_line(Vector2(x-7,wall.position.y),Vector2(x-7,ground),Color("96978b"),1.5,true)
-			game.draw_rect(Rect2(float(x)-14,ground-22,28,22),Color("565d5d"))
+		game.draw_texture_rect(tex,wall,false)
 		game.draw_set_transform(Vector2.ZERO)
 	# Render independent depth planes in far-to-near order; objects are placed
 	# deliberately rather than interleaved randomly at different heights.
-	for layer in [2,3,4]:
+	for layer in [3,4]:
 		var entries: Array=DISTANT[sector] if layer==2 else (NEAR[sector] if layer==3 else DETAILS[sector])
 		for item in entries:
 			var x: float=lerpf(left,right,float(item[1]))
 			var opacity: float=0.66 if layer==2 else (0.94 if layer==3 else 1.0)
-			if sector>=4 and layer==2: opacity=0.48
+			if sector>=4: opacity=0.45 if layer==3 else 0.72
 			draw_sprite(game,art,screen,origin,scale,ground,anchor,x,str(item[0]),sector,layer,1.0,opacity,lights)
 	# Cable spans connect the actual poles on the two exterior sets.
 	if sector in [1,3]:
