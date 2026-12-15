@@ -2,6 +2,9 @@
 
 Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição física, exploração e puzzles de raciocínio.
 
+## Sinopse
+Charlie é um menino com superpoderes que descobre não ser humano ao mesmo tempo em que passa a ser perseguido por um exército de robôs. Enquanto enfrenta e destrói essas máquinas, busca compreender sua verdadeira origem. No final, Charlie descobre que sua origem não define quem ele é: o que importa é onde ele deseja estar.
+
 **O jogo é o produto. A mecânica trabalha para o jogo, nunca o contrário.**
 
 ## Desenvolvimento
@@ -16,5 +19,11 @@ Branch de trabalho: game-development. Godot 4.5 Compatibility, PC/mobile/Web. Ab
 
 A documentação anterior encontra-se em docs/archive exclusivamente como histórico técnico. Suas ordens estão revogadas; não constituem roteiro de produção.
 
-## Fase 01 — A Inocência
-Campanha atual: 675.000 unidades, oito setores. Testes adicionais: `tests/inocencia_integration.gd` e `tests/inocencia_traversal.gd`. A validação da branch test não substitui a validação do commit integrado em game-development.
+## Campanha oficial
+1. Cidade
+2. Floresta
+3. Dentro da água
+4. Bunker subaquático inimigo
+5. Planeta de origem
+
+Cena ativa: `scenes/fase_01_inocencia.tscn`. O mapa em desenvolvimento ainda precisa ser adequado integralmente ao cenário urbano da Fase 01. A validação de fixtures históricas não substitui a validação da campanha ativa.
