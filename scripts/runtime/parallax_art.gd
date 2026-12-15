@@ -25,6 +25,8 @@ const OPACITY = [1.0,0.90,0.88,0.90,0.40,0.45]
 const BASE = [Color("161a2b"),Color("171e2c"),Color("152027"),Color("172333"),Color("231f2e"),Color("102225"),Color("171f31"),Color("2a1724")]
 const SURFACES = [Color("65504e"),Color("64575c"),Color("3d4b43"),Color("52525e"),Color("51444b"),Color("36494a"),Color("454f60"),Color("513e48")]
 const LIGHTS = [Color("e4a872"),Color("e5a778"),Color("98aea0"),Color("bcc7dc"),Color("e4a170"),Color("91c5b3"),Color("91b8d8"),Color("e26c5b")]
+const Modular=preload("res://scripts/runtime/modular_environment.gd")
+var modular=Modular.new()
 var cache: Dictionary = {}
 var order: Array[int] = []
 
@@ -54,8 +56,7 @@ func layers_for(sector: int) -> Array:
 	return layers
 
 func warm(sector: int) -> void:
-	# Called on reset and near transitions, not once per draw or on every tick.
-	if sector>=0 and sector<THEMES.size() and not cache.has(sector): layers_for(sector)
+	modular.warm(sector)
 
 func sector_mix(x: float,bounds: Array) -> Vector3:
 	for i in range(1,bounds.size()-1):
@@ -228,42 +229,11 @@ func draw_ambient(game,screen: Vector2,origin: Vector2,scale: float,sector: int)
 		color.a=0.045+0.11*(0.5+0.5*sin(t*1.7+float(i)*1.63))
 		game.draw_circle(Vector2(x,y),1.0+float(i%3)*0.55,color,true,-1.0,true)
 
-func draw_background(game,bounds: Array,flight_line: float,ground_y: float) -> void:
-	var screen: Vector2=game.screen_size()
-	var scale: float=maxf(game.sd_draw_scale(),0.01)
-	var origin: Vector2=stable_origin(game)
-	var mix: Vector3=sector_mix(game.pos.x,bounds)
-	var a: int=int(mix.x)
-	var b: int=int(mix.y)
-	var t: float=mix.z
-	var first: Array=layers_for(a)
-	var second: Array=layers_for(b) if b!=a else first
-	game.draw_set_transform(Vector2.ZERO)
-	game.draw_rect(Rect2(Vector2.ZERO,screen),BASE[a].lerp(BASE[b],t))
-	var lights: Array=power_lights(game)
-	for i in range(5):
-		# Opaque sky uses source-over: keep the outgoing plate opaque and
-		# blend incoming over it, avoiding a dip to the fallback flat color.
-		var outgoing: float=1.0 if i==0 else 1.0-t
-		draw_layer(game,first,a,i,screen,origin,scale,flight_line,ground_y,game.time,outgoing,lights)
-		if a!=b: draw_layer(game,second,b,i,screen,origin,scale,flight_line,ground_y,game.time,t,lights)
-	draw_ambient(game,screen,origin,scale,int(mix.y) if t>0.5 else int(mix.x))
-	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
+func draw_background(game,bounds: Array,_flight_line: float,ground_y: float) -> void:
+	modular.backdrop(game,self,bounds,ground_y)
 
-func draw_foreground(game,bounds: Array,flight_line: float,ground_y: float) -> void:
-	var screen: Vector2=game.screen_size()
-	var scale: float=maxf(game.sd_draw_scale(),0.01)
-	var origin: Vector2=stable_origin(game)
-	var mix: Vector3=sector_mix(game.pos.x,bounds)
-	var a: int=int(mix.x)
-	var b: int=int(mix.y)
-	# No near occlusion in the bedroom or during precise Super Dash planning.
-	if (game.pos.x>=785.0 and game.pos.x<=1015.0) or game.sd_state==2: return
-	game.draw_set_transform(Vector2.ZERO)
-	var lights: Array=power_lights(game)
-	draw_layer(game,layers_for(a),a,5,screen,origin,scale,flight_line,ground_y,game.time,1.0-mix.z,lights)
-	if a!=b: draw_layer(game,layers_for(b),b,5,screen,origin,scale,flight_line,ground_y,game.time,mix.z,lights)
-	game.draw_set_transform(game.sd_draw_offset(),0.0,Vector2.ONE*scale)
+func draw_foreground(game,bounds: Array,_flight_line: float,ground_y: float) -> void:
+	modular.foreground(game,self,bounds,ground_y)
 
 func material_color(game,r: Rect2,sector: int,fixed: bool,material: int) -> Color:
 	var c: Color=SURFACES[sector]
@@ -317,14 +287,9 @@ func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 	var edge: Color=c.lightened(0.25)
 	var uid: String=str(w.get("uid",""))
 	if uid.begins_with("forest_") and uid.ends_with("_trunk"):
-		c=Color("413d40")
-		game.draw_rect(r,c)
-		game.draw_rect(r,Color("22262a"),false,1.6)
-		game.draw_line(r.position+Vector2(4,2),r.position+Vector2(5,r.size.y-2),Color("64574d"),2.0,true)
-		game.draw_line(r.position+Vector2(12,10),r.position+Vector2(11,r.size.y-8),Color("302d31"),1.5,true)
-		var crown: Vector2=r.position+Vector2(r.size.x*0.5,8)
-		for offset in [Vector2(-19,-6),Vector2(13,-12),Vector2(3,-27)]:
-			game.draw_circle(crown+offset,24,Color("27353b"))
+		modular.surface(game,w,visible,sector)
+		# Collision outline stays confined to the actual trunk.
+		game.draw_rect(r,Color("22262a",0.35),false,1.0)
 		return
 	if uid.begins_with("forest_") and uid.ends_with("_branch"):
 		game.draw_rect(r,Color("574b46"))
@@ -342,6 +307,7 @@ func draw_wall(game,w: Dictionary,visible: Rect2,sector: int) -> void:
 		game.draw_rect(r,Color("251e26"),false,1.4)
 		return
 	game.draw_rect(clipped,c)
+	modular.surface(game,w,visible,sector)
 	if r.size.x>6.0 and r.size.y>6.0:
 		draw_material_marks(game,r,clipped,c,sector,fixed)
 	var is_mass: bool=fixed and r.size.y>1500.0
