@@ -18,6 +18,9 @@ Salas de combate, salas de puzzle e salas mistas. Ao entrar, as passagens fecham
 7. Puzzles: problema, pistas, inferência, solução, feedback, recuperação. Evitar tarefas de transporte disfarçadas.
 8. Integrar e revisar o conteúdo durante a produção; executar a validação e entregar a fase completa para avaliação somente no gate final. Só aprovar pelo produto efetivamente jogado.
 
+## Integração de cenário e puzzles
+Projetar cada sala como uma unidade de level design, arte, colisões, objetos, combate e puzzle. A arquitetura deve explicar a função dos assets e mecanismos; a solução deve modificar perceptivelmente o espaço ou o sistema local e permitir a progressão conforme o tipo de sala. Validar encaixe no jogo, não em mockups isolados. Elementos decorativos e parallax continuam permitidos como partes coerentes do ambiente.
+
 ## Fase 01
 Reconstruir o fluxo inteiro como aventura: abertura interessante, acontecimentos conectados, variedade crescente, exploração, decisões, perigos, respiros intelectuais, Colosso e conclusão. Aproveitar a base existente sem perpetuar a antiga rota de salas de poderes. A prioridade é novidade perceptível e qualidade do produto. Não refazer poderes ou controles para cumprir este plano.
 
