@@ -6,11 +6,11 @@ func run() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.continuous_audio=false
-	check(game.world_size.x==8520.0,"compact authored route")
+	check(game.world_size.x==15400.0,"expanded side-scrolling route")
 	check(game.BOUNDS.size()==9,"eight contiguous acts")
 	for i in range(8):
 		var height: float=game.FLOOR_Y-game.ceiling_at(i)
-		check(height== (430.0 if i==7 else 235.0),"bounded flight band %d"%i)
+		check(height>=320.0 and height<=590.0,"varied flight band %d"%i)
 		var idx: int=game.named_index("ceiling_%d"%i)
 		check(idx>=0 and game.walls[idx].fixed and game.walls[idx].rect.end.y==game.ceiling_at(i),"physical roof %d"%i)
 		if i in [2,4,6]:
@@ -31,8 +31,14 @@ func run() -> void:
 	check(not game.gate_closed("front_0"),"victory opens passage")
 	game.pos=Vector2(game.BOUNDS[1]+65,765)
 	game.advance_stage(DT)
-	check(game.act==1 and game.gate_closed("rear_1"),"arena locks both directions")
+	check(game.act==1 and not game.gate_closed("rear_1") and not game.encounter_started,"room has an approach before arena")
+	game.pos=Vector2(game.room_left(1)+360,765)
+	game.player_before_tick=game.pos
+	game.advance_stage(DT)
+	check(game.encounter_started and game.gate_closed("rear_1") and game.active_enemies()>0,"arena locks when combat begins")
 	game.enter_room(2)
+	game.pos=game.puzzle_point(2,1)
+	game.player_before_tick=game.pos
 	check(game.gate_closed("front_2"),"counterweight locks route")
 	for j in [0,1]:
 		game.break_wall(game.walls[game.named_index("weight_%d"%j)],Vector2.RIGHT,1000,false)
@@ -43,10 +49,29 @@ func run() -> void:
 	game.advance_stage(DT)
 	check(not game.gate_closed("front_4"),"correct circuit choice opens route")
 	game.enter_room(6)
-	for j in [2,0,1]:
+	check(game.relay_on==[true,false,true],"linked circuit begins unsolved")
+	game.pos=game.puzzle_point(6,1)
+	game.player_before_tick=game.pos
+	game.advance_stage(DT)
+	check(game.relay_on==[false,true,false] and not game.encounter_started,"middle relay flips all three; no automatic solution")
+	game.advance_stage(DT)
+	check(game.relay_on==[false,true,false],"holding contact does not repeatedly toggle")
+	for j in [0,2]:
 		game.pos=game.puzzle_point(6,j)
+		game.player_before_tick=game.pos
 		game.advance_stage(DT)
-	check(game.encounter_started and game.gate_closed("front_6"),"correct order triggers security fight")
+	check(game.relay_on.count(true)==3 and game.encounter_started and game.gate_closed("front_6"),"linked circuit unlocks final defense")
+	game.enter_room(3)
+	var hazard: Rect2=game.traversal_hazards()[0]
+	game.pos=Vector2(hazard.get_center().x,hazard.position.y-100)
+	game.player_before_tick=game.pos
+	var before: float=game.health
+	game.update_traversal(DT)
+	check(game.health==before,"flight above rail avoids contact")
+	game.pos=hazard.get_center()
+	game.player_before_tick=game.pos
+	game.update_traversal(DT)
+	check(game.health<before,"energized rail has actual damage")
 	game.queue_free()
 	await process_frame
 	quit(failures)
