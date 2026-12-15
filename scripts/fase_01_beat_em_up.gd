@@ -35,10 +35,10 @@ func zone(x: float) -> int:
 func room_left(i: int) -> float: return float(BOUNDS[i])
 func room_right(i: int) -> float: return float(BOUNDS[i+1])
 func room_center(i: int) -> float: return (room_left(i)+room_right(i))*0.5
-func ceiling_at(i: int) -> float: return 270.0 if i==7 else 485.0
+func ceiling_at(i: int) -> float: return 450.0 if i==7 else 645.0
 func home_ground() -> float: return FLOOR_Y
 func solid_ground_at(_x: float) -> float: return FLOOR_Y
-func flight_y(x: float) -> float: return 570.0 if zone(x)==7 else 690.0
+func flight_y(x: float) -> float: return 665.0 if zone(x)==7 else 765.0
 func point(x: float) -> Vector2: return Vector2(x,flight_y(x))
 
 func prop(id: String,r: Rect2,material: int=1,movable: bool=false) -> int:
@@ -61,7 +61,7 @@ func alive_prop(id: String) -> bool:
 	return i>=0 and bool(walls[i].alive)
 
 func puzzle_point(i: int,j: int) -> Vector2:
-	return Vector2(room_center(i)+float(j-1)*150.0,650.0)
+	return Vector2(room_center(i)+float(j-1)*150.0,758.0)
 
 func reset() -> void:
 	product_ready=false
@@ -220,7 +220,7 @@ func update_archive() -> void:
 	record_contact=touch
 
 func boss_zone() -> Rect2: return arena_rect(7)
-func boss_spawn_position() -> Vector2: return Vector2(room_center(7)+180,640)
+func boss_spawn_position() -> Vector2: return Vector2(room_center(7)+180,665)
 func boss_supply_rect() -> Rect2: return Rect2(room_left(7)+160,780,54,48)
 func start_boss() -> void:
 	encounter_started=true
@@ -337,11 +337,11 @@ func objective_hint() -> String:
 # No arrow pointing kilometres away. Targets are local physical gates.
 func objective_target() -> Vector2:
 	if act==0 and not encounter_started: return Vector2(HOME_RIGHT+55,FLOOR_Y-64)
-	if cleared and act<7: return Vector2(room_right(act)+50,690)
+	if cleared and act<7: return Vector2(room_right(act)+50,765)
 	return Vector2(-1,-1)
 
 func map_region() -> Rect2: return Rect2(room_left(act),ceiling_at(act),room_right(act)-room_left(act),FLOOR_Y-ceiling_at(act))
-func exit_marker() -> Vector2: return Vector2(LENGTH-100,690)
+func exit_marker() -> Vector2: return Vector2(LENGTH-100,765)
 
 func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
 	parallax_art.draw_wall(self,w,visible,zone(w.rect.get_center().x))
@@ -352,11 +352,11 @@ func draw_environment_backdrop(visible: Rect2) -> void:
 	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
 		parallax_art.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
 	if act==2:
-		var center:=Vector2(room_center(2),560)
+		var center:=Vector2(room_center(2),695)
 		draw_line(center-Vector2(200,0),center+Vector2(200,0),Color("ac9d83"),7,true)
 		draw_line(center,center+Vector2(0,45),Color("ac9d83"),5,true)
 	if act==4:
-		var source:=Vector2(room_center(4),555)
+		var source:=Vector2(room_center(4),695)
 		draw_rect(Rect2(source-Vector2(35,20),Vector2(70,40)),Color("38575c"))
 		draw_string(ThemeDB.fallback_font,source-Vector2(28,-5),"6 kW",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("c3e6c9"))
 		for j in range(3):
@@ -374,7 +374,7 @@ func _draw() -> void:
 		var count: int=0
 		for j in range(3):
 			if not displaced("weight_%d"%j): count+=1
-		draw_string(ThemeDB.fallback_font,Vector2(room_center(2)-88,535),"%d CARGAS / 2"%count,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("efcd91"))
+		draw_string(ThemeDB.fallback_font,Vector2(room_center(2)-88,675),"%d CARGAS / 2"%count,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("efcd91"))
 	elif act==4 and not cleared:
 		for j in range(3):
 			var q: Vector2=puzzle_point(4,j)

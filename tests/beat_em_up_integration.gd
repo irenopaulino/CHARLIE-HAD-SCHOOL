@@ -8,6 +8,13 @@ func run() -> void:
 	game.continuous_audio=false
 	check(game.world_size.x==8520.0,"compact authored route")
 	check(game.BOUNDS.size()==9,"eight contiguous acts")
+	for i in range(8):
+		var height: float=game.FLOOR_Y-game.ceiling_at(i)
+		check(height== (430.0 if i==7 else 235.0),"bounded flight band %d"%i)
+		var idx: int=game.named_index("ceiling_%d"%i)
+		check(idx>=0 and game.walls[idx].fixed and game.walls[idx].rect.end.y==game.ceiling_at(i),"physical roof %d"%i)
+		if i in [2,4,6]:
+			check(game.puzzle_point(i,1).y-38.0>game.ceiling_at(i),"puzzle accessible below roof")
 	for i in range(7):
 		check(game.gate_closed("front_%d"%i),"closed forward gate %d"%i)
 	# Actual movement exits window, no following surveillance or fetch objective.
@@ -22,7 +29,7 @@ func run() -> void:
 		game.hurt(e,e.hp+10000.0,Vector2.ZERO,false,"generic")
 	game.advance_stage(DT)
 	check(not game.gate_closed("front_0"),"victory opens passage")
-	game.pos=Vector2(game.BOUNDS[1]+65,690)
+	game.pos=Vector2(game.BOUNDS[1]+65,765)
 	game.advance_stage(DT)
 	check(game.act==1 and game.gate_closed("rear_1"),"arena locks both directions")
 	game.enter_room(2)
