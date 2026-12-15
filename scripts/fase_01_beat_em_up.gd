@@ -1,10 +1,13 @@
 extends "res://scripts/runtime/world_runtime.gd"
 # A INOCENCIA — direct beat 'em up route. No tracking, open world, or fetch chain.
 # Existing player power engine, physics, AI, controls and art stay shared.
-const LENGTH: float=8520.0
+const LENGTH: float=15400.0
 const FLOOR_Y: float=880.0
 const HEIGHT: float=1120.0
-const BOUNDS=[0,1320,2320,3320,4320,5320,6320,7320,8520]
+const BOUNDS=[0,1800,4000,5750,7950,9950,12150,13900,15400]
+const CEILINGS=[560.0,410.0,320.0,480.0,460.0,390.0,430.0,290.0]
+const WEIGHT_VALUES=[1,2,4]
+const COUNTERWEIGHT=4
 const NAMES=["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
 const HOME_LEFT: float=785.0
 const HOME_RIGHT: float=1005.0
@@ -23,8 +26,9 @@ var encounter_started: bool=false
 var wave_index: int=0
 var wave_delay: float=0.0
 var puzzle_failed: bool=false
-var record_order: Array[int]=[]
-var record_contact: int=-1
+var relay_on: Array[bool]=[true,false,true]
+var relay_contact: int=-1
+var hazard_wait: float=0.0
 var completed_missions: Dictionary={}
 var room_state: Dictionary={}
 var zoom_blend: float=1.0
@@ -37,7 +41,7 @@ func zone(x: float) -> int:
 func room_left(i: int) -> float: return float(BOUNDS[i])
 func room_right(i: int) -> float: return float(BOUNDS[i+1])
 func room_center(i: int) -> float: return (room_left(i)+room_right(i))*0.5
-func ceiling_at(i: int) -> float: return 450.0 if i==7 else 645.0
+func ceiling_at(i: int) -> float: return float(CEILINGS[i])
 func home_ground() -> float: return FLOOR_Y
 func solid_ground_at(_x: float) -> float: return FLOOR_Y
 func flight_y(x: float) -> float: return 665.0 if zone(x)==7 else 765.0
@@ -77,8 +81,9 @@ func reset() -> void:
 	wave_index=0
 	wave_delay=0.0
 	puzzle_failed=false
-	record_order.clear()
-	record_contact=-1
+	relay_on.assign([true,false,true])
+	relay_contact=-1
+	hazard_wait=0.0
 	completed_missions.clear()
 	room_state.clear()
 	zoom_blend=1.0
@@ -101,19 +106,28 @@ func reset() -> void:
 		var x: float=room_center(i)
 		prop("crate_%d"%i,Rect2(x-70,FLOOR_Y-52,54,52),1,true)
 		prop("crate_b_%d"%i,Rect2(x+160,FLOOR_Y-38,44,38),0,true)
-	# Forest: 3 loads against 2, physical removal or displacement.
+	# Physical geometry with alternate flight paths.
+	fixed_prop("branch_bridge",Rect2(room_left(2)+380,630,250,24))
+	prop("fallen_trunk",Rect2(room_left(2)+690,800,65,80),1,false)
+	fixed_prop("rail_platform",Rect2(room_left(3)+430,710,285,24))
+	prop("rail_barrier",Rect2(room_left(3)+780,770,55,110),2,false)
+	fixed_prop("depths_overhang",Rect2(room_left(5)+340,ceiling_at(5),110,300))
+	fixed_prop("depths_rise",Rect2(room_left(5)+665,730,125,150))
+	fixed_prop("depths_platform",Rect2(room_left(5)+1200,650,240,24))
+	# Forest: match the four-unit counterweight.
 	for j in range(3):
 		var q: Vector2=puzzle_point(2,j)
 		var idx: int=prop("weight_%d"%j,Rect2(q-Vector2(24,24),Vector2(48,48)),2,true)
 		walls[idx]["home"]=q
+		walls[idx]["weight_value"]=WEIGHT_VALUES[j]
 	# Factory: 6 supply, 4 production, 3 cooling, 3 lift.
 	for j in range(3):
 		var q: Vector2=puzzle_point(4,j)
 		prop("circuit_%d"%j,Rect2(q-Vector2(23,23),Vector2(46,46)),1,true)
-	# Archive: three terminals in a compact room; ordering by evidence.
+	# Three linked, reversible switches; no investigation or records.
 	for j in range(3):
 		var q: Vector2=puzzle_point(6,j)
-		fixed_prop("archive_%d"%j,Rect2(q+Vector2(-27,32),Vector2(54,12)))
+		fixed_prop("relay_base_%d"%j,Rect2(q+Vector2(-27,32),Vector2(54,12)))
 	pos=Vector2(950,y-64)
 	rig_height=maxf(1.0,charlie_visual.standing_bounds().size.y)
 	parallax_art.warm(0)
@@ -131,16 +145,12 @@ func enter_room(i: int) -> void:
 	wave_index=0
 	wave_delay=0.0
 	puzzle_failed=false
-	record_order.clear()
-	record_contact=-1
-	if i>0:
-		set_gate("rear_%d"%i,true)
-		# Prior door stays open, but the rear collision seals the active room.
+	relay_on.assign([true,false,true])
+	relay_contact=-1
+	hazard_wait=0.0
 	bullets.clear()
 	parallax_art.warm(i)
 	announce(NAMES[i])
-	if i in [1,3,5]: start_wave(i,0)
-	elif i==7: start_boss()
 	save_checkpoint()
 
 func arena_rect(i: int) -> Rect2:
@@ -151,16 +161,26 @@ func start_wave(i: int,index: int) -> void:
 	encounter_started=true
 	wave_index=index
 	wave_delay=0.0
+	if i>0: set_gate("rear_%d"%i,true)
 	var kinds: Array=[]
+	var armor: int=-1
 	match i:
 		0: kinds=[0,3]
-		1: kinds=[0,1,3] if index==0 else [3,3,2]
-		3: kinds=[3,0,3,1] if index==0 else [2,3,1]
+		1: kinds=[0,0,3,1] if index==0 else [3,3,2,0,1]
+		2: kinds=[1,3,2]
+		3:
+			kinds=[3,3,0,1] if index==0 else [2,3,3]
+			if index==1: armor=0
 		4: kinds=[3,2,0]
-		5: kinds=[1,2,0] if index==0 else [3,3,2,0]
-		6: kinds=[3,1,2]
-	spawn_group(kinds,arena_rect(i),i)
-	announce("DERROTE A SEGURANCA | %d"%kinds.size())
+		5: kinds=[1,1,2,0] if index==0 else [3,3,2,0,1]
+		6: kinds=[3,1,2,3]
+	var area: Rect2=arena_rect(i)
+	var left: float=clampf(pos.x-120.0,area.position.x,maxf(area.position.x,area.end.x-520.0))
+	var local:=Rect2(left,area.position.y,minf(780.0,area.end.x-left),area.size.y)
+	var first: int=enemies.size()
+	spawn_group(kinds,local,i,armor)
+	for k in range(first,enemies.size()): enemies[k].region=area
+	announce(["DEFENDA-SE","CERCO ROBOTICO","SEGURANCA DO GUINCHO","GUARNICAO FERROVIARIA","SEGURANCA INDUSTRIAL","ATAQUE NAS PROFUNDEZAS","DEFESA DO PORTAO","COLOSSO"][i])
 
 func active_enemies() -> int:
 	return remaining(act)
@@ -184,11 +204,26 @@ func displaced(id: String) -> bool:
 	var w: Dictionary=walls[i]
 	return w.rect.get_center().distance_to(Vector2(w.get("home",w.rect.get_center())))>58.0
 
-func update_forest() -> void:
-	var weights: int=0
+func forest_load() -> int:
+	var total: int=0
 	for j in range(3):
-		if not displaced("weight_%d"%j): weights+=1
-	if weights<2: open_route()
+		if not displaced("weight_%d"%j): total+=WEIGHT_VALUES[j]
+	return total
+
+func update_forest() -> void:
+	if puzzle_failed:
+		if active_enemies()==0: open_route()
+		return
+	if forest_load()==COUNTERWEIGHT:
+		open_route()
+		return
+	var available: int=0
+	for j in range(3):
+		if alive_prop("weight_%d"%j): available+=WEIGHT_VALUES[j]
+	if available<COUNTERWEIGHT:
+		puzzle_failed=true
+		start_wave(2,0)
+		announce("TRAVA DE EMERGENCIA ATIVADA")
 
 func update_factory() -> void:
 	var production: bool=alive_prop("circuit_0")
@@ -202,30 +237,28 @@ func update_factory() -> void:
 		open_route()
 	if puzzle_failed and active_enemies()==0: open_route()
 
-func update_archive() -> void:
+func update_relays() -> void:
 	if encounter_started:
 		if active_enemies()==0: open_route()
 		return
 	var touch: int=-1
 	for j in range(3):
-		if pos.distance_to(puzzle_point(6,j))<38.0: touch=j
-	if touch>=0 and touch!=record_contact:
-		var expected: int=[2,0,1][record_order.size()]
-		if touch==expected:
-			record_order.append(touch)
-			announce("SEQUENCIA %d/3"%record_order.size())
-		else:
-			record_order.clear()
-			if touch==2: record_order.append(2)
-			announce("ORDEM INCORRETA | RELEIA AS PISTAS")
-		if record_order.size()==3: start_wave(6,0)
-	record_contact=touch
+		if pos.distance_to(puzzle_point(6,j))<32.0: touch=j
+	if touch>=0 and touch!=relay_contact:
+		for j in range(maxi(0,touch-1),mini(2,touch+1)+1):
+			relay_on[j]=not relay_on[j]
+		sound(zap_sound,-15.0,1.1)
+		if relay_on.count(true)==3:
+			start_wave(6,0)
+			announce("REDE ATIVA | DEFENDA O PORTAO")
+	relay_contact=touch
 
 func boss_zone() -> Rect2: return arena_rect(7)
-func boss_spawn_position() -> Vector2: return Vector2(room_center(7)+180,665)
+func boss_spawn_position() -> Vector2: return Vector2(room_center(7)+100,620)
 func boss_supply_rect() -> Rect2: return Rect2(room_left(7)+160,780,54,48)
 func start_boss() -> void:
 	encounter_started=true
+	set_gate("rear_7",true)
 	stage=5
 	wave=1
 	var e=Alvo.new(boss_spawn_position(),2)
@@ -244,33 +277,66 @@ func start_boss() -> void:
 	prop("boss_cover",boss_supply_rect(),2,true)
 	announce("COLOSSO | DESTRUA A BLINDAGEM")
 
+func traversal_hazards() -> Array[Rect2]:
+	var result: Array[Rect2]=[]
+	if act==3:
+		result.append(Rect2(room_left(3)+265,846,440,34))
+	elif act==5:
+		result.append(Rect2(room_left(5)+440,840,350,40))
+		result.append(Rect2(room_left(5)+1040,840,260,40))
+	return result
+
+func update_traversal(dt: float) -> void:
+	hazard_wait=maxf(0.0,hazard_wait-dt)
+	if hazard_wait>0.0: return
+	for hazard in traversal_hazards():
+		var r: Rect2=hazard.grow(PLAYER_R*0.65)
+		var delta: Vector2=pos-player_before_tick
+		var hit: bool=r.has_point(pos) or r.has_point(player_before_tick)
+		if not hit and absf(delta.x)>0.01:
+			for edge in [r.position.x,r.end.x]:
+				var t: float=(float(edge)-player_before_tick.x)/delta.x
+				if t>=0.0 and t<=1.0:
+					var y: float=lerpf(player_before_tick.y,pos.y,t)
+					if y>=r.position.y and y<=r.end.y: hit=true
+		if hit:
+			damage_player(9.0,"hazard",hazard.get_center(),pos)
+			hazard_wait=0.65
+			break
+
 func advance_stage(dt: float) -> void:
 	if not product_ready or finished: return
+	update_traversal(dt)
 	if cleared:
 		if act<7 and pos.x>=room_right(act)+42.0:
 			enter_room(act+1)
 		return
 	match act:
 		0:
-			if not encounter_started and pos.x>HOME_RIGHT+35.0:
+			if not encounter_started and pos.x>HOME_RIGHT+85.0:
 				start_wave(0,0)
 			if encounter_started and active_enemies()==0: open_route()
 		1,3,5:
-			if encounter_started and active_enemies()==0:
+			if not encounter_started:
+				var trigger: float=room_left(act)+(850.0 if act in [3,5] else 320.0)
+				if pos.x>=trigger: start_wave(act,0)
+			elif active_enemies()==0:
 				if wave_index==0:
 					wave_delay+=dt
 					if wave_delay>=0.85: start_wave(act,1)
 				else: open_route()
 		2: update_forest()
 		4: update_factory()
-		6: update_archive()
+		6: update_relays()
 		7:
-			if encounter_started and active_enemies()==0: open_route()
+			if not encounter_started:
+				if pos.x>=room_left(7)+245.0: start_boss()
+			elif active_enemies()==0: open_route()
 
 func save_checkpoint() -> void:
 	if not product_ready: return
 	super.save_checkpoint()
-	room_state={"act":act,"cleared":cleared,"started":encounter_started,"wave":wave_index,"delay":wave_delay,"failed":puzzle_failed,"order":record_order.duplicate(),"contact":record_contact,"missions":completed_missions.duplicate()}
+	room_state={"act":act,"cleared":cleared,"started":encounter_started,"wave":wave_index,"delay":wave_delay,"failed":puzzle_failed,"relays":relay_on.duplicate(),"contact":relay_contact,"hazard_wait":hazard_wait,"missions":completed_missions.duplicate()}
 
 func restore_checkpoint() -> void:
 	super.restore_checkpoint()
@@ -281,8 +347,9 @@ func restore_checkpoint() -> void:
 	wave_index=int(room_state.wave)
 	wave_delay=float(room_state.delay)
 	puzzle_failed=bool(room_state.failed)
-	record_order.assign(room_state.order)
-	record_contact=int(room_state.contact)
+	relay_on.assign(room_state.relays)
+	relay_contact=int(room_state.contact)
+	hazard_wait=float(room_state.hazard_wait)
 	completed_missions=room_state.missions.duplicate()
 	flight_camera.reset()
 	update_camera(0.0)
@@ -319,11 +386,11 @@ func objective_text() -> String:
 	if finished: return "FASE 01 CONCLUIDA"
 	if cleared: return "AVANCE PARA A DIREITA"
 	if act==0 and not encounter_started: return "SAIA PELA JANELA"
-	if act==2: return "EQUILIBRE O CONTRAPESO"
+	if act==2 and not puzzle_failed: return "EQUILIBRE O GUINCHO"
 	if act==4 and not puzzle_failed: return "DISTRIBUA A ENERGIA"
-	if act==6 and not encounter_started: return "ORDENE OS TRES REGISTROS"
+	if act==6 and not encounter_started: return "ATIVE OS TRES RELES"
 	if act==7: return "DERROTE O COLOSSO"
-	return ["DEFENDA SUA CASA","ROMPA O CERCO DA VIGILANCIA","LIBERE A PASSAGEM","ATRAVESSE A FERROVIA","CONTENHA A SEGURANCA","ABRA CAMINHO NAS PROFUNDEZAS","ESCAPE DO ARQUIVO","DERROTE O COLOSSO"][act]
+	return ["DEFENDA SUA CASA","ROMPA O CERCO ROBOTICO","ROMPA A TRAVA DE EMERGENCIA","ATRAVESSE A FERROVIA","CONTENHA A SEGURANCA","ABRA CAMINHO NAS PROFUNDEZAS","DEFENDA O PORTAO","DERROTE O COLOSSO"][act]
 
 func objective_detail() -> String:
 	if encounter_started and not cleared: return "%s | INIMIGOS: %d"%[NAMES[act],active_enemies()]
@@ -331,12 +398,17 @@ func objective_detail() -> String:
 
 func objective_hint() -> String:
 	if cleared or finished: return ""
-	if act==2: return "REMOVA DUAS CARGAS: O CONTRAPESO DE 2 DEVE VENCER"
-	if act==4 and not puzzle_failed: return "CORTE A PRODUCAO: 4 + 3 + 3 > 6. PRESERVE FRIO E ELEVADOR."
-	if act==6 and not encounter_started: return "A TRANSFERENCIA PRECEDE A CHEGADA. A VIGILANCIA VEM DEPOIS."
+	if act==2 and not puzzle_failed: return "CARGAS E CONTRAPESO DEVEM TER O MESMO VALOR"
+	if act==4 and not puzzle_failed: return "CAPACIDADE: 6 | FRIO E ELEVADOR SAO ESSENCIAIS"
+	if act==6 and not encounter_started: return "CADA RELE INVERTE A SI MESMO E OS VIZINHOS"
+	if act==3 and not encounter_started: return "TRILHO ENERGIZADO | VOE ACIMA DO CONTATO"
+	if act==5 and not encounter_started: return "CONTORNE AS ESTRUTURAS E EVITE O PISO ENERGIZADO"
+	if act==7 and encounter_started:
+		var boss=boss_actor()
+		if boss!=null:
+			return ["BLINDAGEM EXTERNA","PLACA INTERNA","DEFESA DO NUCLEO","NUCLEO EXPOSTO"][clampi(boss.boss_layer,0,3)]
 	return ""
 
-# No arrow pointing kilometres away. Targets are local physical gates.
 func objective_target() -> Vector2:
 	if act==0 and not encounter_started: return Vector2(HOME_RIGHT+55,FLOOR_Y-64)
 	if cleared and act<7: return Vector2(room_right(act)+50,765)
@@ -381,20 +453,31 @@ func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
-	if act==2 and not cleared:
-		var count: int=0
+	if act==2 and not cleared and not puzzle_failed:
+		draw_string(ThemeDB.fallback_font,Vector2(room_center(2)-92,675),"CARGA %d / CONTRAPESO %d"%[forest_load(),COUNTERWEIGHT],HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("efcd91"))
 		for j in range(3):
-			if not displaced("weight_%d"%j): count+=1
-		draw_string(ThemeDB.fallback_font,Vector2(room_center(2)-88,675),"%d CARGAS / 2"%count,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("efcd91"))
+			if not displaced("weight_%d"%j):
+				var q: Vector2=puzzle_point(2,j)
+				draw_string(ThemeDB.fallback_font,q+Vector2(-32,-36),"PESO %d"%WEIGHT_VALUES[j],HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("efcd91"))
 	elif act==4 and not cleared:
 		for j in range(3):
 			var q: Vector2=puzzle_point(4,j)
 			draw_string(ThemeDB.fallback_font,q+Vector2(-55,-37),["PRODUCAO 4","FRIO 3","ELEVADOR 3"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("c4d9c8"))
 	elif act==6 and not encounter_started:
+		for j in range(2):
+			draw_line(puzzle_point(6,j),puzzle_point(6,j+1),Color("89a5b0"),4,true)
 		for j in range(3):
 			var q: Vector2=puzzle_point(6,j)
-			var hue: Color=Color("98d0b4") if record_order.has(j) else Color("b0c2d5")
+			var hue: Color=Color("98d0b4") if relay_on[j] else Color("cb8469")
 			draw_rect(Rect2(q-Vector2(36,24),Vector2(72,48)),Color("223341"))
 			draw_rect(Rect2(q-Vector2(36,24),Vector2(72,48)),hue,false,1.5)
-			draw_string(ThemeDB.fallback_font,q+Vector2(-32,4),["CHEGADA","VIGILANCIA","TRANSFER."][j],HORIZONTAL_ALIGNMENT_LEFT,-1,11,hue)
+			draw_string(ThemeDB.fallback_font,q+Vector2(-32,4),["A","B","C"][j]+(" ON" if relay_on[j] else " OFF"),HORIZONTAL_ALIGNMENT_LEFT,-1,11,hue)
+	for hazard in traversal_hazards():
+		draw_rect(hazard,Color("483b32"))
+		draw_rect(hazard,Color("dfac6e"),false,2)
+		for j in range(0,int(hazard.size.x),24):
+			var q: Vector2=hazard.position+Vector2(j,0)
+			draw_line(q,q+Vector2(12,hazard.size.y),Color("bd854a"),2)
+		var pulse: float=0.55+sin(time*15.0)*0.3
+		draw_line(hazard.position,Vector2(hazard.end.x,hazard.position.y),Color(0.95,0.71,0.32,pulse),3,true)
 	draw_set_transform(Vector2.ZERO)
