@@ -1,23 +1,25 @@
 extends "res://scripts/runtime/world_runtime.gd"
-# A INOCENCIA — direct beat 'em up route. No tracking, open world, or fetch chain.
-# Existing player power engine, physics, AI, controls and art stay shared.
-const LENGTH: float=15400.0
+# CHARLIE KILLING ROBOTS — Phase 01: city. All ten rooms share the approved power runtime.
+const LENGTH: float=15900.0
 const FLOOR_Y: float=880.0
 const HEIGHT: float=1120.0
-const BOUNDS=[0,1800,4000,5750,7950,9950,12150,13900,15400]
-const CEILINGS=[560.0,410.0,320.0,480.0,460.0,390.0,430.0,290.0]
-const WEIGHT_VALUES=[1,2,4]
-const COUNTERWEIGHT=4
-const NAMES=["CASA","BAIRRO","FLORESTA","FERROVIA","FABRICA","PROFUNDEZAS","COMPLEXO","COLOSSO"]
+const BOUNDS=[0,1700,3450,4950,6800,8500,10000,11650,13150,14350,15900]
+const CEILINGS=[550.0,360.0,430.0,360.0,270.0,420.0,380.0,420.0,310.0,250.0]
+const NAMES=["RUA DE CASA","AVENIDA","SUBESTACAO","TERMINAL DE ONIBUS","CENTRO","OBRAS PUBLICAS","GARAGEM","PORTAO DE SEGURANCA","PRACA","COLOSSO"]
+const TYPES=["combat","combat","puzzle","mixed","combat","puzzle","combat","mixed","combat","boss"]
+const WAVE_COUNTS=[1,2,0,2,2,0,2,1,2,1]
+const CLUES={0:"ROBO: ALVO IDENTIFICADO. BIOLOGIA NAO HUMANA.",3:"CHARLIE: TODOS ELES TRAZEM O MESMO EMBLEMA.",6:"CHARLIE: ESSES ROBOS NAO SAO DAQUI.",9:"CHARLIE: PRECISO SAIR DA CIDADE."}
 const HOME_LEFT: float=785.0
 const HOME_RIGHT: float=1005.0
 const HOME_HEIGHT: float=104.0
 const Camera=preload("res://scripts/runtime/flight_camera.gd")
 const Art=preload("res://scripts/runtime/parallax_art.gd")
+const AuthoredEnvironment=preload("res://scripts/runtime/authored_environment.gd")
+const CityEnvironment=preload("res://scripts/runtime/city_environment.gd")
 var flight_camera=Camera.new()
 var parallax_art=Art.new()
-const AuthoredEnvironment=preload("res://scripts/runtime/authored_environment.gd")
 var environment=AuthoredEnvironment.new()
+var city=CityEnvironment.new()
 var rig_height: float=44.0
 var product_ready: bool=false
 var act: int=0
@@ -25,18 +27,22 @@ var cleared: bool=false
 var encounter_started: bool=false
 var wave_index: int=0
 var wave_delay: float=0.0
-var puzzle_failed: bool=false
+var puzzle_solved: bool=false
+var grid_on: Array[bool]=[true,true,true,true]
+var valves: Array[bool]=[true,false,false]
+var water_levels: Array[float]=[0.90,0.40]
 var relay_on: Array[bool]=[true,false,true]
-var relay_contact: int=-1
+var switch_contact: int=-1
 var hazard_wait: float=0.0
 var completed_missions: Dictionary={}
+var story_clues: Dictionary={}
 var room_state: Dictionary={}
 var zoom_blend: float=1.0
 
 func zone(x: float) -> int:
-	for i in range(8):
+	for i in range(NAMES.size()):
 		if x<float(BOUNDS[i+1]): return i
-	return 7
+	return NAMES.size()-1
 
 func room_left(i: int) -> float: return float(BOUNDS[i])
 func room_right(i: int) -> float: return float(BOUNDS[i+1])
@@ -44,7 +50,7 @@ func room_center(i: int) -> float: return (room_left(i)+room_right(i))*0.5
 func ceiling_at(i: int) -> float: return float(CEILINGS[i])
 func home_ground() -> float: return FLOOR_Y
 func solid_ground_at(_x: float) -> float: return FLOOR_Y
-func flight_y(x: float) -> float: return 665.0 if zone(x)==7 else 765.0
+func flight_y(x: float) -> float: return (FLOOR_Y+ceiling_at(zone(x)))*0.5
 func point(x: float) -> Vector2: return Vector2(x,flight_y(x))
 
 func prop(id: String,r: Rect2,material: int=1,movable: bool=false) -> int:
@@ -66,8 +72,45 @@ func alive_prop(id: String) -> bool:
 	var i: int=named_index(id)
 	return i>=0 and bool(walls[i].alive)
 
+func urban(id: String,kind: String,r: Rect2,material: int=1,movable: bool=true,paint: String="74625a",load_t: float=0.0) -> int:
+	var i: int=prop(id,r,material,movable)
+	walls[i]["urban"]=kind
+	walls[i]["paint"]=paint
+	walls[i]["load_t"]=load_t
+	if not movable: walls[i].fixed=true
+	return i
+
+func car(i: int,dx: float,id: String,paint: String="74625a",ground: float=FLOOR_Y) -> void:
+	urban(id,"car",Rect2(room_left(i)+dx,ground-52,148,52),1,true,paint,2.0)
+
+func bus(i: int,dx: float,id: String,ground: float=FLOOR_Y) -> void:
+	urban(id,"bus",Rect2(room_left(i)+dx,ground-86,282,86),2,true,"726e54",6.0)
+
+func bin_prop(i: int,dx: float,id: String,ground: float=FLOOR_Y) -> void:
+	urban(id,"dumpster",Rect2(room_left(i)+dx,ground-45,72,45),1,true,"586b57",1.0)
+
+func beam(i: int,dx: float,y: float,w: float,h: float,id: String) -> void:
+	urban(id,"beam",Rect2(room_left(i)+dx,y,w,h),2,false)
+
+func switch_id(i: int,j: int) -> String:
+	return "%s_%d"%[{2:"grid",5:"valve",7:"relay"}.get(i,"switch"),j]
+
+func switch_count(i: int) -> int: return 4 if i==2 else 3
+
 func puzzle_point(i: int,j: int) -> Vector2:
-	return Vector2(room_center(i)+float(j-1)*150.0,758.0)
+	var spacing: float=180.0
+	var count: int=switch_count(i)
+	return Vector2(room_center(i)+(float(j)-float(count-1)*0.5)*spacing,730.0-float(j%2)*108.0)
+
+func switch_lit(id: String) -> bool:
+	var bits: PackedStringArray=id.split("_")
+	if bits.size()!=2 or not bits[1].is_valid_int(): return false
+	var j: int=int(bits[1])
+	match bits[0]:
+		"grid": return j>=0 and j<grid_on.size() and grid_on[j]
+		"valve": return j>=0 and j<valves.size() and valves[j]
+		"relay": return j>=0 and j<relay_on.size() and relay_on[j]
+	return false
 
 func reset() -> void:
 	product_ready=false
@@ -75,24 +118,28 @@ func reset() -> void:
 	world_size=Vector2(LENGTH,HEIGHT)
 	world_floor=FLOOR_Y
 	act=0
-	stage=0
+	stage=1
 	cleared=false
 	encounter_started=false
 	wave_index=0
 	wave_delay=0.0
-	puzzle_failed=false
+	puzzle_solved=false
+	grid_on.assign([true,true,true,true])
+	valves.assign([true,false,false])
+	water_levels.assign([0.90,0.40])
 	relay_on.assign([true,false,true])
-	relay_contact=-1
+	switch_contact=-1
 	hazard_wait=0.0
 	completed_missions.clear()
+	story_clues.clear()
 	room_state.clear()
 	zoom_blend=1.0
 	flight_camera.reset()
-	for i in range(8):
+	for i in range(NAMES.size()):
 		var x: float=room_left(i)
 		fixed_prop("ceiling_%d"%i,Rect2(x,0,room_right(i)-x,ceiling_at(i)))
 		fixed_prop("floor_%d"%i,Rect2(x,FLOOR_Y,room_right(i)-x,HEIGHT-FLOOR_Y))
-		if i<7: gate("front_%d"%i,Rect2(room_right(i)-12,0,24,FLOOR_Y),true)
+		if i<NAMES.size()-1: gate("front_%d"%i,Rect2(room_right(i)-12,0,24,FLOOR_Y),true)
 		if i>0: gate("rear_%d"%i,Rect2(x-12,0,24,FLOOR_Y),false)
 	var y: float=home_ground()
 	fixed_prop("home_roof",Rect2(HOME_LEFT,y-HOME_HEIGHT-10,HOME_RIGHT-HOME_LEFT+10,10))
@@ -101,170 +148,205 @@ func reset() -> void:
 	fixed_prop("home_window_sill",Rect2(HOME_RIGHT,y-40,10,40))
 	prop("home_bed",Rect2(802,y-20,62,20),1,true)
 	prop("home_desk",Rect2(925,y-27,43,27),1,true)
-	# Cover belongs to the actual arena, not a random strip of background.
-	for i in [1,3,5,6]:
-		var x: float=room_center(i)
-		prop("crate_%d"%i,Rect2(x-70,FLOOR_Y-52,54,52),1,true)
-		prop("crate_b_%d"%i,Rect2(x+160,FLOOR_Y-38,44,38),0,true)
-	# Physical geometry with alternate flight paths.
-	fixed_prop("branch_bridge",Rect2(room_left(2)+380,630,250,24))
-	prop("fallen_trunk",Rect2(room_left(2)+690,800,65,80),1,false)
-	fixed_prop("rail_platform",Rect2(room_left(3)+430,710,285,24))
-	prop("rail_barrier",Rect2(room_left(3)+780,770,55,110),2,false)
-	fixed_prop("depths_overhang",Rect2(room_left(5)+340,ceiling_at(5),110,300))
-	fixed_prop("depths_rise",Rect2(room_left(5)+665,730,125,150))
-	fixed_prop("depths_platform",Rect2(room_left(5)+1200,650,240,24))
-	# Forest: match the four-unit counterweight.
-	for j in range(3):
-		var q: Vector2=puzzle_point(2,j)
-		var idx: int=prop("weight_%d"%j,Rect2(q-Vector2(24,24),Vector2(48,48)),2,true)
-		walls[idx]["home"]=q
-		walls[idx]["weight_value"]=WEIGHT_VALUES[j]
-	# Factory: 6 supply, 4 production, 3 cooling, 3 lift.
-	for j in range(3):
-		var q: Vector2=puzzle_point(4,j)
-		prop("circuit_%d"%j,Rect2(q-Vector2(23,23),Vector2(46,46)),1,true)
-	# Three linked, reversible switches; no investigation or records.
-	for j in range(3):
-		var q: Vector2=puzzle_point(6,j)
-		fixed_prop("relay_base_%d"%j,Rect2(q+Vector2(-27,32),Vector2(54,12)))
+	# Street furnishings, vehicles and architecture are collision geometry, not decoration.
+	car(0,1380,"car_home")
+	bin_prop(0,1545,"bin_home")
+	car(1,480,"car_avenue_a","556b70")
+	bus(1,900,"bus_avenue")
+	bin_prop(1,1400,"bin_avenue")
+	urban("hydrant_avenue","hydrant",Rect2(room_left(1)+300,843,24,37),1,true,"8e4144",0.2)
+	beam(1,660,646,170,23,"avenue_awning")
+	# Substation: the grid powers an actual service gate and essential street equipment.
+	beam(2,300,785,120,95,"substation_transformer")
+	beam(2,1070,810,150,70,"substation_cabinet")
+	# Bus terminal: three real objects on the load plate.
+	var plate: Rect2=scale_plate()
+	urban("terminal_scale","platform",plate,2,false)
+	bus(3,room_center(3)-room_left(3)-300,"bus_scale",plate.position.y)
+	car(3,room_center(3)-room_left(3)+5,"car_scale","675b73",plate.position.y)
+	bin_prop(3,room_center(3)-room_left(3)+195,"bin_scale",plate.position.y)
+	beam(3,330,608,290,24,"terminal_canopy")
+	beam(3,1360,685,100,195,"terminal_column")
+	# Center: high and low alternatives; traffic can be thrown or used as cover.
+	car(4,280,"car_center_a","7a5554")
+	car(4,1050,"car_center_b","4a606d")
+	bin_prop(4,1400,"bin_center")
+	beam(4,550,610,320,24,"center_balcony")
+	beam(4,1180,ceiling_at(4),80,315,"center_sign_support")
+	# Works: local water network, valves and exposed energized ground.
+	beam(5,270,780,130,100,"works_pump")
+	beam(5,1100,804,95,76,"works_drain")
+	bin_prop(5,1300,"bin_works")
+	# Parking garage: ramps, pillars and cover create tight flying lanes.
+	beam(6,340,ceiling_at(6),105,300,"garage_overhang")
+	beam(6,740,748,125,132,"garage_ramp")
+	beam(6,1060,630,300,24,"garage_deck")
+	car(6,500,"car_garage_a","526b63")
+	car(6,1380,"car_garage_b","695e57")
+	bin_prop(6,920,"bin_garage")
+	# Security gate: linked circuit plus defenders.
+	beam(7,200,770,120,110,"security_housing")
+	bin_prop(7,1220,"bin_security")
+	# Public square and final urban arena.
+	car(8,320,"car_square","665e71")
+	bus(8,730,"bus_square")
+	beam(8,580,648,120,22,"square_shelter")
+	bin_prop(9,185,"bin_boss")
+	car(9,1190,"car_boss","745d51")
+	for i in [2,5,7]:
+		for j in range(switch_count(i)):
+			var q: Vector2=puzzle_point(i,j)
+			urban(switch_id(i,j),"valve" if i==5 else "switch",Rect2(q+Vector2(-24,-49),Vector2(48,30)),2,false)
 	pos=Vector2(950,y-64)
 	rig_height=maxf(1.0,charlie_visual.standing_bounds().size.y)
 	parallax_art.warm(0)
 	parallax_art.warm(1)
 	product_ready=true
 	update_camera(0.0)
-	announce("A INOCENCIA | SAIA PELA JANELA")
+	announce("FASE 01 | CIDADE")
 	save_checkpoint()
 
 func enter_room(i: int) -> void:
 	act=i
-	stage=5 if i==7 else i
+	stage=5 if i==9 else 1
 	cleared=false
 	encounter_started=false
 	wave_index=0
 	wave_delay=0.0
-	puzzle_failed=false
-	relay_on.assign([true,false,true])
-	relay_contact=-1
+	puzzle_solved=false
+	switch_contact=-1
 	hazard_wait=0.0
 	bullets.clear()
-	parallax_art.warm(i)
+	set_gate("rear_%d"%i,true)
 	announce(NAMES[i])
+	if TYPES[i] in ["combat","mixed"]: start_wave(i,0)
+	elif TYPES[i]=="boss": start_boss()
 	save_checkpoint()
 
 func arena_rect(i: int) -> Rect2:
-	var left: float=1035.0 if i==0 else room_left(i)+35.0
+	var left: float=1050.0 if i==0 else room_left(i)+35.0
 	return Rect2(left,ceiling_at(i)+22,room_right(i)-left-35,FLOOR_Y-ceiling_at(i)-44)
 
 func start_wave(i: int,index: int) -> void:
 	encounter_started=true
 	wave_index=index
 	wave_delay=0.0
-	if i>0: set_gate("rear_%d"%i,true)
 	var kinds: Array=[]
 	var armor: int=-1
 	match i:
 		0: kinds=[0,3]
 		1: kinds=[0,0,3,1] if index==0 else [3,3,2,0,1]
-		2: kinds=[1,3,2]
-		3:
-			kinds=[3,3,0,1] if index==0 else [2,3,3]
+		3: kinds=[1,3,0,2] if index==0 else [3,3,2,1]
+		4:
+			kinds=[3,0,3,1,2] if index==0 else [2,3,3,0,1]
 			if index==1: armor=0
-		4: kinds=[3,2,0]
-		5: kinds=[1,1,2,0] if index==0 else [3,3,2,0,1]
-		6: kinds=[3,1,2,3]
+		6: kinds=[1,1,2,0] if index==0 else [3,3,2,0,1]
+		7: kinds=[3,1,2,3]
+		8:
+			kinds=[0,3,3,2,1] if index==0 else [2,2,3,0,3,1]
+			if index==1: armor=0
 	var area: Rect2=arena_rect(i)
-	var left: float=clampf(pos.x-120.0,area.position.x,maxf(area.position.x,area.end.x-520.0))
-	var local:=Rect2(left,area.position.y,minf(780.0,area.end.x-left),area.size.y)
+	var left: float=clampf(pos.x-90.0,area.position.x,maxf(area.position.x,area.end.x-680.0))
+	var local:=Rect2(left,area.position.y,minf(880.0,area.end.x-left),area.size.y)
 	var first: int=enemies.size()
 	spawn_group(kinds,local,i,armor)
 	for k in range(first,enemies.size()): enemies[k].region=area
-	announce(["DEFENDA-SE","CERCO ROBOTICO","SEGURANCA DO GUINCHO","GUARNICAO FERROVIARIA","SEGURANCA INDUSTRIAL","ATAQUE NAS PROFUNDEZAS","DEFESA DO PORTAO","COLOSSO"][i])
+	announce("ROBOS | "+NAMES[i])
 
-func active_enemies() -> int:
-	return remaining(act)
+func active_enemies() -> int: return remaining(act)
 
-func open_route() -> void:
+func combat_done() -> bool:
+	if TYPES[act]=="puzzle": return true
+	return encounter_started and wave_index>=WAVE_COUNTS[act]-1 and active_enemies()==0
+
+func try_open_route() -> void:
 	if cleared: return
+	if TYPES[act] in ["combat","mixed","boss"] and not combat_done(): return
+	if TYPES[act] in ["puzzle","mixed"] and not puzzle_solved: return
 	cleared=true
 	completed_missions[act]=true
-	if act<7:
+	bullets.clear()
+	if act<NAMES.size()-1:
 		set_gate("front_%d"%act,false)
 		if act>0: set_gate("rear_%d"%act,false)
 		announce("PASSAGEM LIBERADA")
+		if CLUES.has(act):
+			story_clues[act]=CLUES[act]
+			announce(str(CLUES[act]))
+			notice_time=5.0
 	else:
+		story_clues[act]=CLUES[act]
 		finished=true
 		announce("FASE CONCLUIDA")
 	save_checkpoint()
 
-func displaced(id: String) -> bool:
-	var i: int=named_index(id)
-	if i<0 or not walls[i].alive: return true
-	var w: Dictionary=walls[i]
-	return w.rect.get_center().distance_to(Vector2(w.get("home",w.rect.get_center())))>58.0
-
-func forest_load() -> int:
+func grid_load() -> int:
 	var total: int=0
-	for j in range(3):
-		if not displaced("weight_%d"%j): total+=WEIGHT_VALUES[j]
+	for j in range(4):
+		if grid_on[j]: total+=[2,3,3,2][j]
 	return total
 
-func update_forest() -> void:
-	if puzzle_failed:
-		if active_enemies()==0: open_route()
-		return
-	if forest_load()==COUNTERWEIGHT:
-		open_route()
-		return
-	var available: int=0
-	for j in range(3):
-		if alive_prop("weight_%d"%j): available+=WEIGHT_VALUES[j]
-	if available<COUNTERWEIGHT:
-		puzzle_failed=true
-		start_wave(2,0)
-		announce("TRAVA DE EMERGENCIA ATIVADA")
+func scale_plate() -> Rect2:
+	return Rect2(room_center(3)-330,FLOOR_Y-16,660,16)
 
-func update_factory() -> void:
-	var production: bool=alive_prop("circuit_0")
-	var cooling: bool=alive_prop("circuit_1")
-	var lift: bool=alive_prop("circuit_2")
-	if not puzzle_failed and (not cooling or not lift):
-		puzzle_failed=true
-		start_wave(4,0)
-		announce("EMERGENCIA | DERROTE A SEGURANCA")
-	elif not puzzle_failed and not production and cooling and lift:
-		open_route()
-	if puzzle_failed and active_enemies()==0: open_route()
+func scale_load() -> float:
+	var plate: Rect2=scale_plate()
+	var load_t: float=0.0
+	for w in walls:
+		if not w.alive or not w.movable: continue
+		var r: Rect2=w.rect
+		if r.end.x>plate.position.x and r.position.x<plate.end.x and absf(r.end.y-plate.position.y)<14.0 and not w.flying:
+			load_t+=float(w.get("load_t",0.0))
+	return load_t
 
-func update_relays() -> void:
-	if encounter_started:
-		if active_enemies()==0: open_route()
-		return
-	var touch: int=-1
-	for j in range(3):
-		if pos.distance_to(puzzle_point(6,j))<32.0: touch=j
-	if touch>=0 and touch!=relay_contact:
-		for j in range(maxi(0,touch-1),mini(2,touch+1)+1):
-			relay_on[j]=not relay_on[j]
+func contact_switch() -> int:
+	if act not in [2,5,7]: return -1
+	for j in range(switch_count(act)):
+		if pos.distance_to(puzzle_point(act,j))<22.0: return j
+	return -1
+
+func update_puzzle(dt: float) -> void:
+	if puzzle_solved: return
+	var touch: int=contact_switch()
+	if touch>=0 and touch!=switch_contact:
+		match act:
+			2: grid_on[touch]=not grid_on[touch]
+			5: valves[touch]=not valves[touch]
+			7:
+				for j in range(maxi(0,touch-1),mini(2,touch+1)+1):
+					relay_on[j]=not relay_on[j]
 		sound(zap_sound,-15.0,1.1)
-		if relay_on.count(true)==3:
-			start_wave(6,0)
-			announce("REDE ATIVA | DEFENDA O PORTAO")
-	relay_contact=touch
+	switch_contact=touch
+	match act:
+		2:
+			puzzle_solved=grid_on[0] and grid_on[1] and grid_load()<=7
+		3:
+			puzzle_solved=scale_load()<=4.0
+		5:
+			if valves[0]: water_levels[0]=minf(1.0,water_levels[0]+dt*0.20)
+			if valves[1]:
+				var flow: float=minf(water_levels[0],minf(1.0-water_levels[1],dt*0.26))
+				water_levels[0]-=flow
+				water_levels[1]+=flow
+			if valves[2]: water_levels[1]=maxf(0.0,water_levels[1]-dt*0.36)
+			puzzle_solved=not valves[0] and valves[1] and valves[2] and water_levels[0]<=0.08 and water_levels[1]<=0.08
+		7:
+			puzzle_solved=relay_on.count(true)==3
+	if puzzle_solved:
+		sound(zap_sound,-12.0,0.85)
+		announce("MECANISMO LIBERADO")
 
-func boss_zone() -> Rect2: return arena_rect(7)
-func boss_spawn_position() -> Vector2: return Vector2(room_center(7)+100,620)
-func boss_supply_rect() -> Rect2: return Rect2(room_left(7)+160,780,54,48)
+func boss_zone() -> Rect2: return arena_rect(9)
+func boss_spawn_position() -> Vector2: return Vector2(room_center(9)+180,610)
+func boss_supply_rect() -> Rect2: return Rect2(room_left(9)+180,800,72,45)
 func start_boss() -> void:
 	encounter_started=true
-	set_gate("rear_7",true)
 	stage=5
 	wave=1
 	var e=Alvo.new(boss_spawn_position(),2)
 	e.role="colossus"
 	e.region=boss_zone()
-	e.encounter=7
+	e.encounter=9
 	e.radius=150.0
 	e.mass=32.0
 	e.hp=BOSS_HP
@@ -273,17 +355,13 @@ func start_boss() -> void:
 	e.boss_layer_hp=BOSS_LAYERS[0]
 	e.attack=1.4
 	enemies.append(e)
-	spawn_group([0,3],boss_zone(),7)
-	prop("boss_cover",boss_supply_rect(),2,true)
+	spawn_group([0,3],boss_zone(),9)
 	announce("COLOSSO | DESTRUA A BLINDAGEM")
 
 func traversal_hazards() -> Array[Rect2]:
 	var result: Array[Rect2]=[]
-	if act==3:
-		result.append(Rect2(room_left(3)+265,846,440,34))
-	elif act==5:
-		result.append(Rect2(room_left(5)+440,840,350,40))
-		result.append(Rect2(room_left(5)+1040,840,260,40))
+	if act==5 and not puzzle_solved and water_levels[0]+water_levels[1]>0.30:
+		result.append(Rect2(room_left(5)+480,852,510,28))
 	return result
 
 func update_traversal(dt: float) -> void:
@@ -306,37 +384,23 @@ func update_traversal(dt: float) -> void:
 
 func advance_stage(dt: float) -> void:
 	if not product_ready or finished: return
-	update_traversal(dt)
 	if cleared:
-		if act<7 and pos.x>=room_right(act)+42.0:
-			enter_room(act+1)
+		if act<NAMES.size()-1 and pos.x>=room_right(act)+42.0: enter_room(act+1)
 		return
-	match act:
-		0:
-			if not encounter_started and pos.x>HOME_RIGHT+85.0:
-				start_wave(0,0)
-			if encounter_started and active_enemies()==0: open_route()
-		1,3,5:
-			if not encounter_started:
-				var trigger: float=room_left(act)+(850.0 if act in [3,5] else 320.0)
-				if pos.x>=trigger: start_wave(act,0)
-			elif active_enemies()==0:
-				if wave_index==0:
-					wave_delay+=dt
-					if wave_delay>=0.85: start_wave(act,1)
-				else: open_route()
-		2: update_forest()
-		4: update_factory()
-		6: update_relays()
-		7:
-			if not encounter_started:
-				if pos.x>=room_left(7)+245.0: start_boss()
-			elif active_enemies()==0: open_route()
+	update_traversal(dt)
+	if act==0 and not encounter_started:
+		if pos.x>HOME_RIGHT+85.0: start_wave(0,0)
+		else: return
+	if TYPES[act] in ["puzzle","mixed"]: update_puzzle(dt)
+	if TYPES[act] in ["combat","mixed"] and encounter_started and active_enemies()==0 and wave_index<WAVE_COUNTS[act]-1:
+		wave_delay+=dt
+		if wave_delay>=0.85: start_wave(act,wave_index+1)
+	try_open_route()
 
 func save_checkpoint() -> void:
 	if not product_ready: return
 	super.save_checkpoint()
-	room_state={"act":act,"cleared":cleared,"started":encounter_started,"wave":wave_index,"delay":wave_delay,"failed":puzzle_failed,"relays":relay_on.duplicate(),"contact":relay_contact,"hazard_wait":hazard_wait,"missions":completed_missions.duplicate()}
+	room_state={"act":act,"cleared":cleared,"started":encounter_started,"wave":wave_index,"delay":wave_delay,"puzzle":puzzle_solved,"grid":grid_on.duplicate(),"valves":valves.duplicate(),"water":water_levels.duplicate(),"relays":relay_on.duplicate(),"contact":switch_contact,"hazard":hazard_wait,"missions":completed_missions.duplicate(),"clues":story_clues.duplicate()}
 
 func restore_checkpoint() -> void:
 	super.restore_checkpoint()
@@ -346,11 +410,15 @@ func restore_checkpoint() -> void:
 	encounter_started=bool(room_state.started)
 	wave_index=int(room_state.wave)
 	wave_delay=float(room_state.delay)
-	puzzle_failed=bool(room_state.failed)
+	puzzle_solved=bool(room_state.puzzle)
+	grid_on.assign(room_state.grid)
+	valves.assign(room_state.valves)
+	water_levels.assign(room_state.water)
 	relay_on.assign(room_state.relays)
-	relay_contact=int(room_state.contact)
-	hazard_wait=float(room_state.hazard_wait)
+	switch_contact=int(room_state.contact)
+	hazard_wait=float(room_state.hazard)
 	completed_missions=room_state.missions.duplicate()
+	story_clues=room_state.clues.duplicate()
 	flight_camera.reset()
 	update_camera(0.0)
 
@@ -372,7 +440,7 @@ func sd_draw_scale() -> float:
 	return lerpf(campaign_zoom(),sd_zoom,sd_mix)
 func articulated_power_origins() -> bool: return true
 func update_camera(dt: float) -> void:
-	zoom_blend=lerpf(zoom_blend,0.69 if act==7 else 1.0,1.0-exp(-dt*4.0))
+	zoom_blend=lerpf(zoom_blend,0.69 if act==9 else 1.0,1.0-exp(-dt*4.0))
 	cam=flight_camera.tick(dt,pos,vel,hover_input,visual_flight_side(),presentation_visible_size(),world_size,local_floor(),rig_height,hover_speed,boost or sd_state in [1,3])
 	shake=move_toward(shake,0.0,dt*72.0)
 	camera_kick*=exp(-dt*20.0)
@@ -386,98 +454,103 @@ func objective_text() -> String:
 	if finished: return "FASE 01 CONCLUIDA"
 	if cleared: return "AVANCE PARA A DIREITA"
 	if act==0 and not encounter_started: return "SAIA PELA JANELA"
-	if act==2 and not puzzle_failed: return "EQUILIBRE O GUINCHO"
-	if act==4 and not puzzle_failed: return "DISTRIBUA A ENERGIA"
-	if act==6 and not encounter_started: return "ATIVE OS TRES RELES"
-	if act==7: return "DERROTE O COLOSSO"
-	return ["DEFENDA SUA CASA","ROMPA O CERCO ROBOTICO","ROMPA A TRAVA DE EMERGENCIA","ATRAVESSE A FERROVIA","CONTENHA A SEGURANCA","ABRA CAMINHO NAS PROFUNDEZAS","DEFENDA O PORTAO","DERROTE O COLOSSO"][act]
+	if act==2: return "RESTABELECA A REDE ELETRICA"
+	if act==5: return "DRENE A AREA ALAGADA"
+	if act==3 and not puzzle_solved: return "LIBERE A BALANCA E DESTRUA OS ROBOS"
+	if act==7 and not puzzle_solved: return "ATIVE A REDE E DESTRUA OS ROBOS"
+	if act==9: return "DERROTE O COLOSSO"
+	return "DESTRUA TODOS OS ROBOS"
 
 func objective_detail() -> String:
-	if encounter_started and not cleared: return "%s | INIMIGOS: %d"%[NAMES[act],active_enemies()]
-	return "%s | ATO %d/8"%[NAMES[act],act+1]
+	var extra: String=""
+	if TYPES[act] in ["combat","mixed","boss"] and encounter_started and not cleared:
+		extra=" | ROBOS %d | ONDA %d/%d"%[active_enemies(),wave_index+1,WAVE_COUNTS[act]]
+	if TYPES[act] in ["puzzle","mixed"] and not cleared:
+		extra+=" | "+("PUZZLE OK" if puzzle_solved else "PUZZLE PENDENTE")
+	return "%s %d/10"%[NAMES[act],act+1]+extra
 
 func objective_hint() -> String:
 	if cleared or finished: return ""
-	if act==2 and not puzzle_failed: return "CARGAS E CONTRAPESO DEVEM TER O MESMO VALOR"
-	if act==4 and not puzzle_failed: return "CAPACIDADE: 6 | FRIO E ELEVADOR SAO ESSENCIAIS"
-	if act==6 and not encounter_started: return "CADA RELE INVERTE A SI MESMO E OS VIZINHOS"
-	if act==3 and not encounter_started: return "TRILHO ENERGIZADO | VOE ACIMA DO CONTATO"
-	if act==5 and not encounter_started: return "CONTORNE AS ESTRUTURAS E EVITE O PISO ENERGIZADO"
-	if act==7 and encounter_started:
+	if act==2: return "7 kW | SINAL E PORTAO SAO ESSENCIAIS"
+	if act==3 and not puzzle_solved: return "BALANCA: %.1f t / LIMITE 4 t"%scale_load()
+	if act==5: return "ISOLE A ENTRADA, ESVAZIE OS DOIS TANQUES"
+	if act==7 and not puzzle_solved: return "CADA RELE INVERTE A SI E OS VIZINHOS"
+	if act==9:
 		var boss=boss_actor()
-		if boss!=null:
-			return ["BLINDAGEM EXTERNA","PLACA INTERNA","DEFESA DO NUCLEO","NUCLEO EXPOSTO"][clampi(boss.boss_layer,0,3)]
+		if boss!=null: return ["BLINDAGEM EXTERNA","PLACA INTERNA","DEFESA DO NUCLEO","NUCLEO EXPOSTO"][clampi(boss.boss_layer,0,3)]
 	return ""
 
 func objective_target() -> Vector2:
 	if act==0 and not encounter_started: return Vector2(HOME_RIGHT+55,FLOOR_Y-64)
-	if cleared and act<7: return Vector2(room_right(act)+50,765)
+	if cleared and act<NAMES.size()-1: return Vector2(room_right(act)+50,765)
 	return Vector2(-1,-1)
 
 func map_region() -> Rect2: return Rect2(room_left(act),ceiling_at(act),room_right(act)-room_left(act),FLOOR_Y-ceiling_at(act))
 func exit_marker() -> Vector2: return Vector2(LENGTH-100,765)
-
-func show_movable_debug_mark(_w: Dictionary) -> bool:
-	return false
+func show_movable_debug_mark(_w: Dictionary) -> bool: return false
 
 func draw_environment_wall(w: Dictionary,visible: Rect2) -> bool:
-	environment.draw_surface(self,parallax_art,w,visible,zone(w.rect.get_center().x))
+	if city.surface(self,w,visible): return true
+	environment.draw_surface(self,parallax_art,w,visible,0)
 	return true
 
 func draw_environment_backdrop(visible: Rect2) -> void:
-	environment.draw_back(self,parallax_art,visible,act)
+	city.back(self,visible)
 	if visible.position.x<HOME_RIGHT and visible.end.x>HOME_LEFT:
 		environment.draw_home(self,visible,home_ground(),HOME_LEFT,HOME_RIGHT,HOME_HEIGHT)
-	if act==2:
-		var center:=Vector2(room_center(2),695)
-		draw_line(center-Vector2(200,0),center+Vector2(200,0),Color("ac9d83"),7,true)
-		draw_line(center,center+Vector2(0,45),Color("ac9d83"),5,true)
-	if act==4:
-		var source:=Vector2(room_center(4),695)
-		draw_rect(Rect2(source-Vector2(35,20),Vector2(70,40)),Color("38575c"))
-		draw_string(ThemeDB.fallback_font,source-Vector2(28,-5),"6 kW",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("c3e6c9"))
-		for j in range(3):
-			var q: Vector2=puzzle_point(4,j)
-			draw_line(source,q,Color("89c8a2") if alive_prop("circuit_%d"%j) else Color("664b4b"),3,true)
+	if act==5:
+		for j in range(2):
+			var p:=Vector2(room_center(5)+float(j*2-1)*230.0,570)
+			var r:=Rect2(p,Vector2(135,240))
+			city.panel(self,r,Color("465968"))
+			var h: float=water_levels[j]*(r.size.y-12)
+			draw_rect(Rect2(r.position.x+6,r.end.y-6-h,r.size.x-12,h),Color("426978"))
+			draw_line(Vector2(r.position.x+6,r.end.y-6-h),Vector2(r.end.x-6,r.end.y-6-h),Color("8cb2b7"),2)
+			city.sign(self,p+Vector2(0,-24),"TANQUE "+str(j+1),135)
+	if act in [2,5,7]:
+		for j in range(switch_count(act)-1):
+			var a: Vector2=puzzle_point(act,j)-Vector2(0,34)
+			var b: Vector2=puzzle_point(act,j+1)-Vector2(0,34)
+			draw_line(a,a-Vector2(0,85),Color("28343d"),7)
+			draw_line(a-Vector2(0,85),Vector2(b.x,a.y-85),Color("596e78"),5)
+			draw_line(Vector2(b.x,a.y-85),b,Color("28343d"),7)
 
 func draw_environment_foreground() -> void:
-	environment.draw_front(self,parallax_art,act)
+	# No foreground overlay that obscures the small player or hides collision.
+	pass
 
 func draw_enemy(e) -> void:
 	if e.role=="colossus" or e.role in ["armored","kinetic","magnetic","ram_guard"]:
 		super.draw_enemy(e)
 	else:
 		environment.draw_robot(self,e)
+		if e.alive:
+			draw_arc(e.pos,5.0,0.0,TAU,12,Color("b48d6c"),1.2)
+			draw_line(e.pos-Vector2(3,0),e.pos+Vector2(3,0),Color("b48d6c"),1.0)
 
 func _draw() -> void:
 	super._draw()
 	if not product_ready: return
 	draw_set_transform(sd_draw_offset(),0.0,Vector2.ONE*sd_draw_scale())
-	if act==2 and not cleared and not puzzle_failed:
-		draw_string(ThemeDB.fallback_font,Vector2(room_center(2)-92,675),"CARGA %d / CONTRAPESO %d"%[forest_load(),COUNTERWEIGHT],HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("efcd91"))
-		for j in range(3):
-			if not displaced("weight_%d"%j):
-				var q: Vector2=puzzle_point(2,j)
-				draw_string(ThemeDB.fallback_font,q+Vector2(-32,-36),"PESO %d"%WEIGHT_VALUES[j],HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("efcd91"))
-	elif act==4 and not cleared:
-		for j in range(3):
-			var q: Vector2=puzzle_point(4,j)
-			draw_string(ThemeDB.fallback_font,q+Vector2(-55,-37),["PRODUCAO 4","FRIO 3","ELEVADOR 3"][j],HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("c4d9c8"))
-	elif act==6 and not encounter_started:
-		for j in range(2):
-			draw_line(puzzle_point(6,j),puzzle_point(6,j+1),Color("89a5b0"),4,true)
-		for j in range(3):
-			var q: Vector2=puzzle_point(6,j)
-			var hue: Color=Color("98d0b4") if relay_on[j] else Color("cb8469")
-			draw_rect(Rect2(q-Vector2(36,24),Vector2(72,48)),Color("223341"))
-			draw_rect(Rect2(q-Vector2(36,24),Vector2(72,48)),hue,false,1.5)
-			draw_string(ThemeDB.fallback_font,q+Vector2(-32,4),["A","B","C"][j]+(" ON" if relay_on[j] else " OFF"),HORIZONTAL_ALIGNMENT_LEFT,-1,11,hue)
+	if act in [2,5,7]:
+		var labels: Array={2:["SINAL 2","PORTAO 3","BOMBA 3","LUZES 2"],5:["ENTRADA","TRANSFERENCIA","DRENO"],7:["A","B","C"]}[act]
+		for j in range(switch_count(act)):
+			var q: Vector2=puzzle_point(act,j)
+			var lit: bool=switch_lit(switch_id(act,j))
+			var hue: Color=Color("a9d7a0") if lit else Color("d16d58")
+			city.sign(self,q+Vector2(-54,-73),str(labels[j]),108)
+			draw_arc(q,14.0,0,TAU,20,hue,1.5)
+			draw_string(ThemeDB.fallback_font,q+Vector2(-18,27),"ON" if lit else "OFF",HORIZONTAL_ALIGNMENT_LEFT,-1,12,hue)
+	if act==2:
+		city.sign(self,Vector2(room_center(2)-66,510),"REDE %d / 7 kW"%grid_load(),132)
+	elif act==3:
+		var p: Vector2=scale_plate().get_center()
+		city.sign(self,p+Vector2(-85,-155),"PESO %.1f / 4 t"%scale_load(),170)
+		draw_line(p-Vector2(330,7),p+Vector2(330,-7),Color("a9d7a0") if puzzle_solved else Color("d16d58"),3)
 	for hazard in traversal_hazards():
-		draw_rect(hazard,Color("483b32"))
-		draw_rect(hazard,Color("dfac6e"),false,2)
-		for j in range(0,int(hazard.size.x),24):
-			var q: Vector2=hazard.position+Vector2(j,0)
-			draw_line(q,q+Vector2(12,hazard.size.y),Color("bd854a"),2)
-		var pulse: float=0.55+sin(time*15.0)*0.3
-		draw_line(hazard.position,Vector2(hazard.end.x,hazard.position.y),Color(0.95,0.71,0.32,pulse),3,true)
+		draw_rect(hazard,Color("31505d"))
+		draw_line(hazard.position,Vector2(hazard.end.x,hazard.position.y),Color("8db6bf"),2)
+		for j in range(0,int(hazard.size.x),40):
+			var q: Vector2=hazard.position+Vector2(j+12,8)
+			draw_line(q,q+Vector2(8,12),Color(0.89,0.71,0.35,0.55+sin(time*13+j)*0.35),2)
 	draw_set_transform(Vector2.ZERO)
