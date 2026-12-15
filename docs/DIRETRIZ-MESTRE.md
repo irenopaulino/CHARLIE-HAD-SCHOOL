@@ -60,6 +60,20 @@ Todos os assets e puzzles devem fazer parte da estrutura da fase. O level design
 - Produzir assets na escala, perspectiva, paleta e camadas do cenário real; verificar encaixe, leitura e colisão no jogo. Não tratar mockups ou imagens avulsas como entrega de integração.
 - Fase 01: todos os elementos devem pertencer à cidade; a floresta, a água, o bunker subaquático e o planeta de origem possuem conjuntos e problemas próprios nas fases correspondentes.
 
+### Repertório de objetos por ambiente
+
+O diretor especificou objetos urbanos (carros, caçambas de lixo, ônibus) e naturais (pedras, troncos) como exemplos do princípio. Usar objetos reconhecíveis e pertencentes à arquitetura e ao contexto de cada sala, em vez de caixas, pesos, relés ou blocos genéricos repetidos por toda a campanha.
+
+| Fase | Objetos e componentes coerentes |
+| --- | --- |
+| Cidade | Carros, caçambas de lixo, ônibus, postes, portões, semáforos, hidrantes, contêineres, estruturas de construção e elevadores. |
+| Floresta | Pedras, troncos, galhos, árvores caídas, raízes, barrancos, cursos de água e formações rochosas. |
+| Dentro da água | Rochas submersas, âncoras, destroços, correntes, algas e objetos flutuantes. |
+| Bunker subaquático inimigo | Comportas, tubulações, válvulas, cabos, tanques, turbinas, guindastes e máquinas. |
+| Planeta de origem | Objetos, materiais, estruturas e mecanismos próprios da civilização local; a identidade visual e tecnológica ainda depende de definição. |
+
+Os exemplos além dos fornecidos pelo diretor constituem repertório de produção sugerido, não uma lista obrigatória nem um roteiro aprovado. Dar aos objetos interativos propriedades coerentes de massa, resistência, dimensões e comportamento usando os sistemas existentes. Nem todo elemento precisa ser destrutível ou móvel. O jogador deve reconhecer o objeto e compreender sua possível utilidade no combate ou no puzzle a partir da aparência e da situação. Não adicionar poderes, comandos ou restrições artificiais para justificar o repertório.
+
 ## 5. Ritmo, exploração e apresentação
 Alternar superioridade, tensão, ação intensa, descoberta, respiro intelectual e clímax. Não repetir a mesma tarefa com pequenas mudanças, alongar corredores, multiplicar inimigos ou elevar HP para fabricar duração. Recompensar curiosidade com rotas, segredos, vistas, descobertas e consequências.
 Cenários têm função própria e destruição altera cobertura, rotas e oportunidades. Garantir leitura de ameaças, continuidade espacial e causal, impacto audiovisual proporcional, boa câmera, som e ergonomia mobile. Arte, áudio, animação e acabamento fazem parte do produto desde o início, não são prêmio por concluir uma etapa de mecânicas.
