@@ -9,6 +9,102 @@ const RED=Color("a7464b")
 const DRESS=preload("res://scripts/runtime/phase01_set_dressing.gd")
 var dress=DRESS.new()
 
+# Static architecture is baked into bounded, reusable viewport textures.
+# Dynamic walls, switches, hazards, and combat never use this cache.
+const TILE_CELLS: int=4
+const TILE_CACHE_LIMIT: int=18
+var tile_cache: Dictionary={}
+var tile_pending: Dictionary={}
+var tile_prepare_frame: int=-1
+
+func mark_tile_ready(key: String, viewport: SubViewport) -> void:
+	if tile_cache.has(key) and tile_cache[key].viewport==viewport:
+		tile_cache[key].ready=true
+
+func prepare(g) -> void:
+	var frame: int=Engine.get_process_frames()
+	if tile_prepare_frame==frame: return
+	tile_prepare_frame=frame
+	# At most one new texture per rendered frame; discard requests left behind by a dash.
+	var chosen: String=""
+	for key in tile_pending.keys():
+		if frame-int(tile_pending[key].seen)>3:
+			tile_pending.erase(key)
+		elif chosen.is_empty():
+			chosen=key
+	if chosen.is_empty(): return
+	while tile_cache.size()>=TILE_CACHE_LIMIT:
+		var oldest: String=""
+		var age: int=frame
+		for key in tile_cache:
+			if int(tile_cache[key].seen)<age:
+				oldest=key
+				age=int(tile_cache[key].seen)
+		if oldest.is_empty() or frame-age<3: return
+		var old_viewport: SubViewport=tile_cache[oldest].viewport
+		tile_cache.erase(oldest)
+		old_viewport.queue_free()
+	var item: Dictionary=tile_pending[chosen]
+	tile_pending.erase(chosen)
+	var rect: Rect2=item.rect
+	var density: float=1.0 if g.touch_mode else 1.5
+	var vp:=SubViewport.new()
+	vp.disable_3d=true
+	vp.transparent_bg=true
+	vp.size=Vector2i(ceili(rect.size.x*density),ceili(rect.size.y*density))
+	vp.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	g.add_child(vp)
+	var canvas:=Node2D.new()
+	vp.add_child(canvas)
+	var paint: Callable=item.paint
+	canvas.draw.connect(func():
+		canvas.draw_set_transform(-rect.position*density,0.0,Vector2.ONE*density)
+		paint.call(canvas)
+	)
+	tile_cache[chosen]={"viewport":vp,"ready":false,"seen":frame}
+	RenderingServer.frame_post_draw.connect(mark_tile_ready.bind(chosen,vp),CONNECT_ONE_SHOT)
+	vp.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func cached_tile(g,key: String,r: Rect2,paint: Callable) -> void:
+	var frame: int=Engine.get_process_frames()
+	if tile_cache.has(key):
+		var item: Dictionary=tile_cache[key]
+		item.seen=frame
+		if item.ready:
+			var vp: SubViewport=item.viewport
+			g.draw_texture_rect(vp.get_texture(),r,false)
+			return
+	else:
+		tile_pending[key]={"rect":r,"paint":paint,"seen":frame}
+	# First exposure retains the original art while the texture is prepared.
+	paint.call(g)
+
+func sky_chunk(canvas,first: int,layer: int,step: float) -> void:
+	for k in range(first,first+TILE_CELLS):
+		var h: float=[125.0,195.0][layer]+float(posmod(k*71+layer*37,128))
+		facade(canvas,float(k)*step,0.0,step-10.0,h,k,layer)
+
+func street_chunk(canvas,g,first: int,floor: float) -> void:
+	for k in range(first,first+TILE_CELLS):
+		var x: float=float(k)*190.0
+		var sector: int=g.zone(x+90)
+		var h: float=110.0+float(posmod(k*43,100))
+		if sector in [0,1]:
+			dress.house(canvas,x+85,floor-12,145.0,h*0.48,posmod(k,3))
+		elif sector in [2,3,5,6,7]:
+			facade(canvas,x+4,floor-16,177,h*0.82,k,2)
+			var sign_text: String={2:"ENERGIA",3:"TERMINAL",5:"OBRAS",6:"GARAGEM",7:"ACESSO"}.get(sector,"")
+			if posmod(k,3)==0: draw_sign(canvas,Vector2(x+28,floor-66),sign_text,124.0)
+		else:
+			facade(canvas,x+4,floor-16,177,h+70,k,2)
+			if posmod(k,3)==0: draw_sign(canvas,Vector2(x+22,floor-65),"COMERCIO" if sector==4 else "CENTRO",124.0)
+		if posmod(k,2)==0:
+			dress.lamp(canvas,x+177,floor-13,108.0)
+		canvas.draw_rect(Rect2(x,floor-16,190,12),Color("6d6b64"))
+		canvas.draw_line(Vector2(x,floor-5),Vector2(x+190,floor-5),Color("9b9583"),2)
+		canvas.draw_line(Vector2(x+5,floor-9),Vector2(x+5,floor-4),Color("46484a"),0.8)
+
+
 func box(g,r: Rect2,c: Color,outline: float=1.0) -> void:
 	g.draw_rect(r,c)
 	if outline>0.0: g.draw_rect(r,INK,false,outline)
@@ -72,31 +168,20 @@ func back(g,visible: Rect2) -> void:
 		var first: int=floori(base_x/step)-2
 		var last: int=first+ceili(screen.x/scale/step)+5
 		g.draw_set_transform(Vector2(-base_x*scale,y),0.0,Vector2.ONE*scale)
-		for k in range(first,last):
-			var h: float=[125.0,195.0][layer]+float(posmod(k*71+layer*37,128))
-			facade(g,float(k)*step,0.0,step-10.0,h,k,layer)
+		for chunk in range(floori(float(first)/TILE_CELLS),ceili(float(last)/TILE_CELLS)):
+			var k: int=chunk*TILE_CELLS
+			var area:=Rect2(float(k)*step-4.0,-335.0,float(TILE_CELLS)*step+8.0,337.0)
+			var paint: Callable=func(canvas): sky_chunk(canvas,k,layer,step)
+			cached_tile(g,"sky_%d_%d"%[layer,chunk],area,paint)
 		g.draw_rect(Rect2(base_x-2,0,screen.x/scale+4,screen.y/scale+400),Color("28333c"))
 	g.draw_set_transform(g.sd_draw_offset(),0.0,Vector2.ONE*scale)
 	var a: int=floori(visible.position.x/190.0)-1
 	var b: int=ceili(visible.end.x/190.0)+1
-	for k in range(a,b):
-		var x: float=float(k)*190.0
-		var sector: int=g.zone(x+90)
-		var h: float=110.0+float(posmod(k*43,100))
-		if sector in [0,1]:
-			dress.house(g,x+85,floor-12,145.0,h*0.48, posmod(k,3))
-		elif sector in [2,3,5,6,7]:
-			facade(g,x+4,floor-16,177,h*0.82,k,2)
-			var sign_text: String={2:"ENERGIA",3:"TERMINAL",5:"OBRAS",6:"GARAGEM",7:"ACESSO"}.get(sector,"")
-			if posmod(k,3)==0: draw_sign(g,Vector2(x+28,floor-66),sign_text,124.0)
-		else:
-			facade(g,x+4,floor-16,177,h+70,k,2)
-			if posmod(k,3)==0: draw_sign(g,Vector2(x+22,floor-65),"COMERCIO" if sector==4 else "CENTRO",124.0)
-		if posmod(k,2)==0:
-			dress.lamp(g,x+177,floor-13,108.0)
-		g.draw_rect(Rect2(x,floor-16,190,12),Color("6d6b64"))
-		g.draw_line(Vector2(x,floor-5),Vector2(x+190,floor-5),Color("9b9583"),2)
-		g.draw_line(Vector2(x+5,floor-9),Vector2(x+5,floor-4),Color("46484a"),0.8)
+	for chunk in range(floori(float(a)/TILE_CELLS),ceili(float(b)/TILE_CELLS)):
+		var k: int=chunk*TILE_CELLS
+		var area:=Rect2(float(k)*190.0-18.0,floor-310.0,float(TILE_CELLS)*190.0+65.0,312.0)
+		var paint: Callable=func(canvas): street_chunk(canvas,g,k,floor)
+		cached_tile(g,"street_%d"%chunk,area,paint)
 	# Shadow strip and road markings live behind the playable plane.
 	g.draw_rect(Rect2(visible.position.x,floor-3,visible.size.x,3),Color("242d35"))
 	g.draw_set_transform(g.sd_draw_offset(),0.0,Vector2.ONE*scale)
