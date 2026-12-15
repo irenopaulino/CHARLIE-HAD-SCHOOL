@@ -2132,13 +2132,15 @@ func _draw() -> void:
 	draw_environment_feedback()
 	for d in debris:
 		var p: Vector2 = d.pos
+		if not visible.has_point(p): continue
 		var size: float = d.size
 		var c: Color = d.color
 		c.a = minf(1.0, d.life * 2)
 		draw_rect(Rect2(p, Vector2(size, size)), c)
 	for w in wrecks:
-		draw_wreck(w)
+		if visible.grow(float(w.radius)).has_point(w.pos): draw_wreck(w)
 	for b in bullets:
+		if not visible.has_point(b.pos): continue
 		var shot_color: Color = b.get("color", GOLD)
 		if b.get("missile", false):
 			var d: Vector2 = b.vel.normalized()
@@ -2149,7 +2151,7 @@ func _draw() -> void:
 			draw_circle(b.pos, 4.5 if b.has("damage") else 3.0, shot_color)
 			draw_line(b.pos, b.pos - b.vel * 0.015, shot_color, 2)
 	for e in enemies:
-		if e.alive: draw_enemy(e)
+		if e.alive and visible.grow(e.radius+80.0).has_point(e.pos): draw_enemy(e)
 	if sd_state == 0: draw_dash_visuals()
 	for i in range(trail.size() - 1):
 		var alpha: float = 1.0 - float(i) / trail.size()
@@ -2164,6 +2166,7 @@ func _draw() -> void:
 			var front: Vector2 = pos - direction * (20.0 + i * 7.0) + offset
 			draw_line(front, front - direction * (24.0 + i * 6.0), Color(1.0, 0.45, 0.35, 0.22), 1.5)
 	for r in rings:
+		if not visible.grow(float(r.radius)+8.0).has_point(r.pos): continue
 		var progress: float = 1.0 - r.life / 0.3
 		var color: Color = r.color
 		color.a = (1.0 - progress) * 0.8
