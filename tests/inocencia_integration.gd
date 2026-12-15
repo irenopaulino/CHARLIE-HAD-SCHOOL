@@ -21,7 +21,7 @@ func fixture(game,x: float) -> void:
 	game.update_camera(0.0)
 
 func run() -> void:
-	var scene: PackedScene=load("res://scenes/fase_01_inocencia.tscn")
+	var scene: PackedScene=load("res://tests/fixtures/inocencia_exploratoria.tscn")
 	var game=scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)

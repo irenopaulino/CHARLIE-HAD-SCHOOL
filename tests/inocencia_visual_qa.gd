@@ -43,7 +43,7 @@ func run() -> void:
 	await shot(game,"00_quarto")
 	for sector in range(8):
 		var x: float=lerpf(float(game.BOUNDS[sector]),float(game.BOUNDS[sector+1]),0.47)
-		game.stream(game.chunk_index(x))
+		game.enter_room(sector)
 		game.act=sector
 		game.pos=game.point(x)
 		game.vel=Vector2.ZERO

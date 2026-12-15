@@ -36,7 +36,7 @@ func cut(game,key: String) -> void:
 	game.break_wall(game.marks[key],Vector2.RIGHT,1000.0,false)
 
 func run() -> void:
-	var scene: PackedScene=load("res://scenes/fase_01_inocencia.tscn")
+	var scene: PackedScene=load("res://tests/fixtures/inocencia_exploratoria.tscn")
 	var game=scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)

@@ -26,7 +26,7 @@ func visible_actor(game,e) -> bool:
 	return e!=null and e.alive and Rect2(game.presentation_origin(),game.presentation_visible_size()).has_point(e.pos) and e.pos.distance_to(game.pos)<900.0
 
 func run() -> void:
-	var scene: PackedScene=load("res://scenes/fase_01_inocencia.tscn")
+	var scene: PackedScene=load("res://tests/fixtures/inocencia_exploratoria.tscn")
 	var game=scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)

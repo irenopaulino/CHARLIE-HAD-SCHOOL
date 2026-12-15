@@ -1,7 +1,7 @@
 extends "res://tests/phase_integration.gd"
 # Direct input regression, no teleport, no fixture destruction or mission flags.
 func run() -> void:
-	var scene: PackedScene=load("res://scenes/fase_01_inocencia.tscn")
+	var scene: PackedScene=load("res://tests/fixtures/inocencia_exploratoria.tscn")
 	var game=scene.instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)

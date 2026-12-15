@@ -31,7 +31,7 @@ jobs:
         run: |
           set -o pipefail
           failures=0
-          for test in parallax_art_smoke inocencia_home_exit inocencia_rail_clearance inocencia_integration inocencia_presence inocencia_field_content; do
+          for test in beat_em_up_integration parallax_art_smoke inocencia_home_exit inocencia_rail_clearance inocencia_integration inocencia_presence inocencia_field_content; do
             echo "::group::$test"
             if ! timeout 90 Godot_v4.5-stable_linux.x86_64 --headless --path . --script "res://tests/${test}.gd" 2>&1 | tee "${test}.log"; then failures=1; fi
             if grep -E 'ERROR:|Parse Error:|FAIL:|ObjectDB instances leaked|resources still in use at exit' "${test}.log"; then failures=1; fi
@@ -58,8 +58,9 @@ jobs:
           path: qa-captures/
           if-no-files-found: warn
 
-      - name: End-to-end A Inocencia traversal
-        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
+      - name: Historical exploratory traversal (diagnostic only; retired product)
+        if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && steps.import_resources.outcome == 'success' }}
+        continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
