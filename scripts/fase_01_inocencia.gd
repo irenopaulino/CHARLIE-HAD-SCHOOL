@@ -686,7 +686,7 @@ func reset() -> void:
 	progress_saved=false
 	story_left=0.0
 	actor_counter=0
-	pos=Vector2(882.0,home_ground()-62.0)
+	pos=Vector2(950.0,home_ground()-62.0)
 	stream(0)
 	rig_height=maxf(1.0,charlie_visual.standing_bounds().size.y)
 	update_camera(0.0)
@@ -1949,6 +1949,28 @@ func update_fields(dt: float) -> void:
 			"swarm":
 				if op.dead.has(str(op.get("primary",""))) or op.dead.size()>=op.roles.size(): field_complete(op)
 
+func horde_spawn_point(preferred: Vector2,radius: float) -> Vector2:
+	# A single clamped spawn point was reused in the tighter flight camera.
+	# Search the full visible lane, then the near-screen reinforcement fringe.
+	var view: Rect2=Rect2(presentation_origin(),presentation_visible_size())
+	var clear_dist: float=PLAYER_R+radius+38.0
+	var best:=Vector2.INF
+	var best_cost: float=INF
+	for margin in [0.0,70.0,140.0]:
+		var area: Rect2=view.grow(float(margin)).grow(-radius-8.0)
+		if not area.has_area(): continue
+		for row in range(5):
+			for col in range(9):
+				var q: Vector2=area.position+area.size*Vector2(float(col)/8.0,float(row)/4.0)
+				if q.x<radius or q.x>LENGTH-radius or q.y<radius or q.y>FLOOR_Y-radius: continue
+				if q.distance_to(pos)<clear_dist or not encounter_clear(q,radius): continue
+				var cost: float=q.distance_squared_to(preferred)
+				if cost<best_cost:
+					best=q
+					best_cost=cost
+		if best!=Vector2.INF: return best
+	return Vector2.INF
+
 func update_horde(op: Dictionary,dt: float) -> void:
 	if op.result!="active": return
 	var i: int=int(op.index)
@@ -1988,8 +2010,8 @@ func update_horde(op: Dictionary,dt: float) -> void:
 			role="striker"
 			hp=115.0
 			radius=27.0
-		var q: Vector2=encounter_point(preferred,radius)
-		if not encounter_clear(q,radius): break
+		var q: Vector2=horde_spawn_point(preferred,radius)
+		if q==Vector2.INF: break
 		var e=add_actor(q,3,"field_%d_%s_%d_%d"%[i,role,wave,slot],hp,radius,5500.0)
 		op.roles.append(e.role)
 		e.phase=float(slot)*TAU/float(op.budget)

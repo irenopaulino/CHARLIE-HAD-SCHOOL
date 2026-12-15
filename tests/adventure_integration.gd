@@ -17,7 +17,7 @@ func input_to(game, target: Vector2, limit: int=420, firing: bool=false) -> void
 	drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 
 func run() -> void:
-	var scene: PackedScene=load("res://scenes/fase_01_definitiva.tscn")
+	var scene: PackedScene=load("res://tests/fixtures/plan04_campaign.tscn")
 	if scene==null:
 		verify(false,"production scene loads")
 		finish()

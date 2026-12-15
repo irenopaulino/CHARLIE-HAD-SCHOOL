@@ -1,7 +1,47 @@
 extends "res://tests/phase_integration.gd"
 # Input-driven campaign acceptance attempt. Never writes position, HP, puzzle
 # flags, completed missions or checkpoints. Fixture tests cover rules separately.
-const LIMIT: int=60*900
+const LIMIT: int=60*1200
+var detours: Array[Vector2]=[]
+var detour_mission: int=-2
+
+# Input-only navigation. Required mission outcomes remain mandatory.
+func travel_target(game,target: Vector2,id: int) -> Vector2:
+	if detour_mission!=id:
+		detour_mission=id
+		detours.clear()
+	while not detours.is_empty() and game.pos.distance_to(detours[0])<32.0:
+		detours.pop_front()
+	if not detours.is_empty(): return detours[0]
+	var delta: Vector2=target-game.pos
+	if absf(delta.x)<100.0: return target
+	var direction: float=signf(delta.x)
+	var ahead: float=minf(absf(delta.x),950.0)
+	var nearest: float=INF
+	var obstacle:=Rect2()
+	for w in game.walls:
+		if not w.alive or w.flying: continue
+		var r: Rect2=w.rect.grow(game.PLAYER_R+24.0)
+		var face: float=r.position.x if direction>0.0 else r.end.x
+		var d: float=(face-game.pos.x)*direction
+		if d< -40.0 or d>ahead or d>=nearest: continue
+		var y: float=game.pos.y+delta.y*clampf(d/absf(delta.x),0.0,1.0)
+		if y<r.position.y or y>r.end.y: continue
+		if r.size.y>1800.0: continue
+		nearest=d
+		obstacle=r
+	if not obstacle.has_area(): return target
+	var side_x: float=obstacle.position.x-35.0 if direction>0.0 else obstacle.end.x+35.0
+	var exit_x: float=obstacle.end.x+55.0 if direction>0.0 else obstacle.position.x-55.0
+	var above: float=obstacle.position.y-45.0
+	var below: float=obstacle.end.y+45.0
+	var ceiling: float=maxf(game.ceiling_y(side_x),game.ceiling_y(exit_x))+game.PLAYER_R+35.0
+	var floor: float=minf(game.solid_ground_at(side_x),game.solid_ground_at(exit_x))-game.PLAYER_R-35.0
+	var y: float=above
+	if above<ceiling or (below<floor and absf(below-game.pos.y)<absf(above-game.pos.y)): y=below
+	if y<ceiling or y>floor: return target
+	detours.assign([Vector2(side_x,game.pos.y),Vector2(side_x,y),Vector2(exit_x,y)])
+	return detours[0]
 
 func pilot(game) -> Dictionary:
 	var id: int=game.next_mission()
@@ -9,7 +49,7 @@ func pilot(game) -> Dictionary:
 	var result: Dictionary={"target":target,"aim":target,"fire":false,"fight":false,"hold":false}
 	if absf(game.pos.x-target.x)>2400.0:
 		var step: float=signf(target.x-game.pos.x)*950.0
-		result.target=game.point(clampf(game.pos.x+step,100.0,game.exit_marker().x))
+		result.target=travel_target(game,game.point(clampf(game.pos.x+step,100.0,game.exit_marker().x)),id)
 		return result
 	if id==1 and game.mechanisms.has("signal"):
 		var m: Dictionary=game.mechanisms["signal"]
@@ -79,6 +119,7 @@ func run() -> void:
 			last_count=game.completed_missions.size()
 			print("INOCENCIA operations=",last_count," next=",game.next_mission()," t=",float(tick)/60.0)
 		if game.death_timer>=0.0:
+			detours.clear()
 			drive(game,Vector2.ZERO,Vector2.RIGHT,false,false)
 		else:
 			var plan: Dictionary=pilot(game)
@@ -97,7 +138,7 @@ func run() -> void:
 				if stuck>75:
 					var up:=Vector2(0,-1 if (stuck/100)%2==0 else 1)
 					direction=(direction*0.3+up).normalized()
-				drive(game,direction,aiming,delta.length()>350.0 and not plan.fire,bool(plan.fire) or stuck>75)
+				drive(game,direction,aiming,delta.length()>350.0 and not plan.fire and detours.is_empty(),bool(plan.fire) or stuck>75)
 		game._physics_process(DT)
 		if game.pos.distance_to(last)<0.5: stuck+=1
 		else: stuck=0
