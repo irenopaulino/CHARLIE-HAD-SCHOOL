@@ -3,7 +3,7 @@
 Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição física, exploração e puzzles de raciocínio.
 
 ## Sinopse
-Charlie é um menino com superpoderes que descobre não ser humano ao mesmo tempo em que passa a ser perseguido por um exército de robôs. Enquanto enfrenta e destrói essas máquinas, busca compreender sua verdadeira origem. No final, Charlie descobre que sua origem não define quem ele é: o que importa é onde ele deseja estar.
+Charlie é um menino com superpoderes que descobre não ser humano ao mesmo tempo em que passa a ser perseguido por um exército de robôs. Enquanto enfrenta e destrói essas máquinas, descobre pistas sobre sua verdadeira origem e sobre a origem dos próprios robôs. No final, Charlie descobre que sua origem não define quem ele é: o que importa é onde ele deseja estar.
 
 **O jogo é o produto. A mecânica trabalha para o jogo, nunca o contrário.**
 
