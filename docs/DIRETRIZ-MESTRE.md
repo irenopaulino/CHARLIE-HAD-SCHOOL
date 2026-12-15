@@ -6,6 +6,8 @@
 Esta é a diretriz soberana de produção, juntamente com AGENTS.md e o protocolo vigente. Revoga todas as ordens anteriores que tratavam o projeto como laboratório, protótipo de poderes, sequência de provas de domínio ou programa de fechamento mecânico. Documentos históricos não têm autoridade operacional.
 
 ## 2. Identidade
+**Direção explícita do diretor (15/12): beat 'em up side-scrolling com puzzles ambientais. Não existe investigação principal, rastreamento de alvos, perseguição de pistas, leitura de arquivos ou campanha de detetive.** A progressão é espacial: combate, travessia, puzzles e chefe. Roteiros históricos de investigação ficam sem autoridade sobre a cena ativa.
+
 Beat 'em up side-scrolling de ação, combate aéreo, superpoderes, destruição física, aventura, exploração, puzzles de raciocínio e acontecimentos cinematográficos. Charlie já é poderoso. O jogador deve sentir liberdade, impacto, surpresa, perigo, curiosidade e vontade de continuar.
 
 Não é casual de transporte e encaixe, nem tutorial permanente. A campanha não é organizada por habilidades, quotas de uso, contrafactuais de omissão obrigatória, fases exclusivas de poderes ou matrizes de demonstração. Nenhuma situação existe apenas para justificar um comando. Especialistas e combinações são aceitáveis quando surgem de conflitos, propriedades físicas e objetivos que fazem sentido no mundo, não para cumprir uma lista.
